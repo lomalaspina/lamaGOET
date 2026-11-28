@@ -2,7 +2,7 @@
 from pathlib import Path
 import math
 import numpy as np
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Qt
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Slot, Qt
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox, QComboBox, QCheckBox, QPushButton, QFileDialog, QMessageBox
 from .adp_cloud import CloudModel, model_paths
 from .crystal import Cell, DisplayAtom
@@ -76,8 +76,10 @@ class AdpCloudDialog(QDialog):
         self.zoom_out = QPushButton('Zoom out −')
         self.zoom_in = QPushButton('Zoom in +')
         self.zoom_reset = QPushButton('Fit view')
-        self.zoom_out.clicked.connect(lambda: self.viewer.zoom_by(1/1.25))
-        self.zoom_in.clicked.connect(lambda: self.viewer.zoom_by(1.25))
+        # Bound QObject slots avoid a Python closure retaining the dialog
+        # through its own child button until after QApplication teardown.
+        self.zoom_out.clicked.connect(self._zoom_out)
+        self.zoom_in.clicked.connect(self._zoom_in)
         self.zoom_reset.clicked.connect(self.viewer.reset_framing)
         for button in (self.zoom_out, self.zoom_in, self.zoom_reset): zoom_row.addWidget(button)
         zoom_row.addWidget(QLabel('Mouse wheel: zoom; left drag: rotate; right drag: pan'))
@@ -85,6 +87,14 @@ class AdpCloudDialog(QDialog):
         layout.addWidget(self.viewer, 1)
         self._set_structure()
         self.rebuild()
+
+    @Slot()
+    def _zoom_in(self):
+        self.viewer.zoom_by(1.25)
+
+    @Slot()
+    def _zoom_out(self):
+        self.viewer.zoom_by(1/1.25)
 
     def _context_style(self):
         self.viewer.wireframe_atoms=self.wireframe.isChecked()

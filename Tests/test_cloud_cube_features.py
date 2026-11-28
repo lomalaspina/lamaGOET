@@ -1,5 +1,5 @@
 """No experimental refinement: display accuracy, cube units/geometry and Qt controls."""
-import copy,json,os,tempfile,unittest
+import copy,json,os,tempfile,unittest,weakref
 from pathlib import Path
 from unittest.mock import patch
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
@@ -11,6 +11,24 @@ from lamagoet_qt.cube_grid import CubeGrid,read_cube,write_probability_cube,BOHR
 from lamagoet_qt.overtone_cloud import QuadratureConvergenceError,overtone_nodes
 
 class CubeFeatureTests(unittest.TestCase):
+    def test_zoom_connections_do_not_keep_closed_dialogs_alive(self):
+        from PySide6.QtWidgets import QApplication
+        from lamagoet_qt.adp_cloud_dialog import AdpCloudDialog
+        from lamagoet_qt.residual_cube_dialog import ResidualCubeDialog
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'model.json';path.write_text(json.dumps(artifact()))
+            with patch.object(AdpCloudDialog,'rebuild'):
+                dialog=AdpCloudDialog(path)
+            dialog.zoom_in.click();dialog.zoom_out.click()
+            ref=weakref.ref(dialog);dialog.close();del dialog
+            self.assertIsNone(ref(), 'A child-button callback retained the closed cloud dialog')
+            cube=Path(d)/'r.cube'
+            cube.write_text('one\ntwo\n0 0 0 0\n2 1 0 0\n2 0 1 0\n2 0 0 1\n-1 -1 -1 -1 1 1 1 1\n')
+            dialog=ResidualCubeDialog(cube)
+            ref=weakref.ref(dialog);dialog.close();del dialog
+            self.assertIsNone(ref(), 'A child-button callback retained the closed residual dialog')
+
     def test_probability_roundtrip_and_no_overwrite(self):
         m=CloudModel(artifact());m.surface(.5)
         with tempfile.TemporaryDirectory() as d:

@@ -1,7 +1,7 @@
 """Read-only signed residual-density cube surfaces with explicit scalar units."""
 from pathlib import Path
 import numpy as np
-from PySide6.QtCore import QObject,QRunnable,QThreadPool,Signal
+from PySide6.QtCore import QObject,QRunnable,QThreadPool,Signal,Slot
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QLabel,QComboBox,QDoubleSpinBox,QCheckBox,QPushButton
 from .cube_grid import read_cube,ELEMENTS
 from .crystal import DisplayAtom
@@ -39,14 +39,18 @@ class ResidualCubeDialog(QDialog):
         self.status=QLabel('Select the density units, then Update surfaces.');self.status.setWordWrap(True);layout.addWidget(self.status)
         self.viewer=StructureView();self.viewer.show_cell=False;self.viewer.wireframe_atoms=True;self.viewer.show_labels=True
         zoom_row=QHBoxLayout()
-        for label,factor in (('Zoom out −',1/1.25),('Zoom in +',1.25)):
-            button=QPushButton(label);button.clicked.connect(lambda checked=False,f=factor:self.viewer.zoom_by(f));zoom_row.addWidget(button)
+        for label,slot in (('Zoom out −',self._zoom_out),('Zoom in +',self._zoom_in)):
+            button=QPushButton(label);button.clicked.connect(slot);zoom_row.addWidget(button)
         reset=QPushButton('Fit view');reset.clicked.connect(self.viewer.reset_framing);zoom_row.addWidget(reset);layout.addLayout(zoom_row)
         self.labels.toggled.connect(self._labels_changed)
         atoms=[DisplayAtom(ELEMENTS[z]+str(i+1),ELEMENTS[z],(0,0,0),tuple(p),i,0,occupancy=1)
                for i,(z,_,p) in enumerate(self.cube.atoms)]
         self.viewer.set_structure(None,atoms);layout.addWidget(self.viewer,1)
         if self.cube.value_units!='unspecified':self.rebuild()
+    @Slot()
+    def _zoom_in(self):self.viewer.zoom_by(1.25)
+    @Slot()
+    def _zoom_out(self):self.viewer.zoom_by(1/1.25)
     def _labels_changed(self,value):self.viewer.show_labels=value;self.viewer.update()
     def _show_meshes(self):
         self.viewer.set_scalar_meshes([(v,f,'#31ba68' if sign==1 else '#e74755') for sign,v,f in self.meshes

@@ -313,6 +313,10 @@ convergence checks remain active. Undamped steps can fail on a nonlinear
 model, so inspect the final fit status before using its parameters or ESDs.
 The default remains guarded LM for anharmonic fits.
 
+After updating lamaGOET, open a new window to load the new controls. A window
+that was already open retains its previously loaded Python code. Do not close
+a window managing a running refinement just to refresh the interface.
+
 For an $F^2$/SHELXL calculation, Tonto reports a variance-flattening A--B
 recommendation for the **next** least-squares fit.  lamaGOET never adopts it
 silently during the fit that generated it; copy the proposed values into the
