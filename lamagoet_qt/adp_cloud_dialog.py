@@ -3,7 +3,7 @@ from pathlib import Path
 import math
 import numpy as np
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Qt
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox, QComboBox, QCheckBox
+from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox, QComboBox, QCheckBox, QPushButton, QFileDialog, QMessageBox
 from .adp_cloud import CloudModel, model_paths
 from .crystal import Cell, DisplayAtom
 from .viewer import StructureView
@@ -59,13 +59,49 @@ class AdpCloudDialog(QDialog):
         self.probability.valueChanged.connect(self.rebuild)
         row.addWidget(self.probability);layout.addLayout(row)
         self.local_view = QCheckBox("Local environment within 4 Å of the modelled atom")
-        self.local_view.setChecked(True);self.local_view.toggled.connect(self._set_structure)
+        self.local_view.setChecked(False);self.local_view.toggled.connect(self._set_structure)
+        self.local_view.setToolTip('Unchecked: all asymmetric-unit atoms supplied by the native model, without changing their representatives. Checked: local4Å subset. Missing atoms are never borrowed from another job.')
         layout.addWidget(self.local_view)
+        row=QHBoxLayout()
+        self.wireframe=QCheckBox('Wireframe atom/bond context (all supplied asymmetric-unit atoms)')
+        self.wireframe.setChecked(True);self.wireframe.toggled.connect(self._context_style)
+        row.addWidget(self.wireframe)
+        self.export_cube=QPushButton('Export probability cube…');self.export_cube.clicked.connect(self._export_cube)
+        row.addWidget(self.export_cube);layout.addLayout(row)
         self.status = QLabel();self.status.setWordWrap(True);layout.addWidget(self.status)
         self.viewer = StructureView();self.viewer.show_labels = True;self.viewer.show_ellipsoids = True;self.viewer.show_cell = False
+        self.viewer.wireframe_atoms=True
+        self.viewer.ellipsoid_only_labels={self.model.data['target_label']}
+        zoom_row = QHBoxLayout()
+        self.zoom_out = QPushButton('Zoom out −')
+        self.zoom_in = QPushButton('Zoom in +')
+        self.zoom_reset = QPushButton('Fit view')
+        self.zoom_out.clicked.connect(lambda: self.viewer.zoom_by(1/1.25))
+        self.zoom_in.clicked.connect(lambda: self.viewer.zoom_by(1.25))
+        self.zoom_reset.clicked.connect(self.viewer.reset_framing)
+        for button in (self.zoom_out, self.zoom_in, self.zoom_reset): zoom_row.addWidget(button)
+        zoom_row.addWidget(QLabel('Mouse wheel: zoom; left drag: rotate; right drag: pan'))
+        layout.addLayout(zoom_row)
         layout.addWidget(self.viewer, 1)
         self._set_structure()
         self.rebuild()
+
+    def _context_style(self):
+        self.viewer.wireframe_atoms=self.wireframe.isChecked()
+        self.viewer.ellipsoid_only_labels={self.model.data['target_label']} if self.wireframe.isChecked() else None
+        self.viewer.update()
+
+    def _export_cube(self):
+        if self.mesh is None:return
+        filename,_=QFileDialog.getSaveFileName(self,'Export normalized displacement probability (not electron density)',
+            self.model.data['target_label']+'.probability.cube','Gaussian cube (*.cube *.cub)')
+        if not filename:return
+        try:
+            from .cube_grid import write_probability_cube
+            result=write_probability_cube(filename,self.model)
+            self.status.setText(self.status.text()+f" Exported probability cube: {result['path']}; integral {result['integral']:.8f}. Coordinates Bohr, probability/Bohr³.")
+        except (OSError,ValueError) as exc:
+            QMessageBox.warning(self,'Probability cube not exported',str(exc))
 
     def _target_changed(self, index):
         try:
@@ -74,6 +110,7 @@ class AdpCloudDialog(QDialog):
             if model.data['target_label'] != label:
                 raise ValueError("Joint manifest and model atom identities disagree")
             self.model = model
+            self.viewer.ellipsoid_only_labels={model.data['target_label']} if self.wireframe.isChecked() else None
             self._model_title()
             self.mesh = None;self.viewer.probability_meshes.clear()
             self.source.setText(f"{path}\nModel: {model.data['model']} — status: {model.data.get('fit_status', 'unknown')}")
@@ -115,6 +152,7 @@ class AdpCloudDialog(QDialog):
         self.viewer.update()
 
     def rebuild(self):
+        self.export_cube.setEnabled(False)
         self.target_selector.setEnabled(False)
         self.probability.setEnabled(False);self.mode.setEnabled(False)
         # Do not display the preceding percentage's cloud under a new label.
@@ -136,11 +174,15 @@ class AdpCloudDialog(QDialog):
                             "The equivalent ellipsoid shows only the second moment, not this complete distribution.")
         if mesh.quadrature_relative_change is not None:
             self.status.setText(self.status.text()+f" N/2N phase-quadrature change: {mesh.quadrature_relative_change:.3g} of the surface level.")
+        if mesh.display_phase_order is not None:
+            self.status.setText(self.status.text()+f" Automatic display phase order: {mesh.display_phase_order}; fitted parameters unchanged.")
+        self.export_cube.setEnabled(True)
         self.probability.setEnabled(True);self.mode.setEnabled(True);self.viewer.setEnabled(True)
         self.viewer.setVisible(True)
         self._mode_changed()
 
     def _failed(self, message):
+        self.export_cube.setEnabled(False)
         self.target_selector.setEnabled(True)
         self.status.setText("Cloud NOT displayed: " + message)
         self.probability.setEnabled(True)

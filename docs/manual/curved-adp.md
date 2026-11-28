@@ -1032,6 +1032,41 @@ identical reflections, electronic factors, phase convention, scale treatment,
 grid, view and positive/negative electron-density isovalues. The same-looking
 50% probability surface is not a substitute for a matched residual comparison.
 
+### Wireframe, zoom and cube controls
+
+The viewer defaults to a wireframe of **all asymmetric-unit atom
+representatives supplied in the model artifact**, with inferred bonds, so the
+cloud can be interpreted relative to its neighbours. It does not invent
+missing atoms or silently load a different CIF. The local-environment checkbox
+restricts this to 4 Å around the target. **Zoom in**, **Zoom out** and **Fit
+view** change the camera only; the mouse wheel also zooms, left drag rotates
+and right drag pans. None of these actions changes the distribution or fit.
+
+For independent-overtone artifacts, display phase quadrature is automatically
+increased from the recorded order through 16/32/64 if the original N/2N
+accuracy test fails. The acceptance threshold is unchanged. The display
+order and error are reported; fitted amplitudes, covariances and the source
+artifact remain unchanged. A memory-limit or final accuracy failure produces
+no surface, not an ellipsoid fallback.
+
+**Export probability cube…** exports the numerically verified normalized
+three-dimensional displacement PDF, not electron density. The cube records
+Bohr coordinates and probability/Bohr³, includes the supplied atoms, and
+cannot overwrite an existing file. The PDF is not rescaled to hide a failed
+normalization check. Export is unavailable until the grid and surface pass.
+
+**Open residual cube…** opens a separate, read-only signed scalar-density
+viewer. Select the cube's density units explicitly if they are not recorded,
+then choose a positive magnitude for the ± isovalue, in e/Å³. Positive
+surfaces are green and negative surfaces red. Coordinate units alone do not
+specify the scalar units. Non-orthogonal voxel vectors are preserved;
+multi-orbital/multi-field cubes are rejected. Atom labels in an ordinary cube
+identify element and record number, not necessarily the original CIF labels.
+The viewer uses the cube's own coordinates and does not align an unrelated CIF.
+It does not calculate new Fourier coefficients or establish spatial-grid
+convergence for a supplied map. A displacement-probability cube is explicitly
+rejected as a residual-density input.
+
 ## Limitations and validation checklist
 
 Current supported scope is one selected target, planar or two-direction

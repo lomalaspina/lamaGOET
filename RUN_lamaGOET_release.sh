@@ -1135,6 +1135,9 @@ NORMALISE_ANHARMONIC_SOLVER_OPTIONS(){
 	case "$solver" in
 		""|gauss-newton) TONTO_LEAST_SQUARES_SOLVER="levenberg-marquardt" ;;
 		levenberg-marquardt) ;;
+		gauss-newton-direct)
+			echo "lamaGOET: WARNING: explicit undamped Gauss-Newton selected for anharmonicity; convergence is not guaranteed." >&2
+			return 0 ;;
 		*) return 0 ;;
 	esac
 
@@ -1543,6 +1546,21 @@ WRITE_TONTO_CUTOFF_OPTION(){
 	fi
 }
 
+VALIDATE_TONTO_SOLVER_CAPABILITY(){
+	local solver executable
+	solver=$(_lower "${TONTO_LEAST_SQUARES_SOLVER:-gauss-newton}")
+	solver=${solver//_/-}
+	[[ "$solver" == "gauss-newton-direct" ]] || return 0
+	executable=$(command -v "${TONTO:-tonto}") || executable=""
+	# Reject old executables before spending time on QC. The native parser
+	# still validates the value; this marker is emitted by the explicit route.
+	if [[ ! -f "$executable" || ! -x "$executable" ]] ||
+	   ! LC_ALL=C grep -a -F -q 'gauss-newton-direct explicitly selects the same undamped' "$executable"; then
+		echo "lamaGOET: ERROR: explicit Gauss-Newton needs an updated native Tonto binary. Select that binary (not an unchecked wrapper), or use adaptive LM. No calculation started." >&2
+		return 1
+	fi
+}
+
 WRITE_TONTO_SOLVER_OPTIONS(){
 	local solver
 	solver=$(_lower "${TONTO_LEAST_SQUARES_SOLVER:-gauss-newton}")
@@ -1552,6 +1570,9 @@ WRITE_TONTO_SOLVER_OPTIONS(){
 			# Preserve the established Tonto solver and compatibility with
 			# executables that predate selectable nonlinear LS solvers.
 			return 0
+			;;
+		gauss-newton-direct)
+			echo "         least_squares_solver= gauss-newton-direct" >> stdin
 			;;
 		shelxl-damped)
 			echo "         least_squares_solver= shelxl-damped" >> stdin
@@ -1566,7 +1587,7 @@ WRITE_TONTO_SOLVER_OPTIONS(){
 			echo "         lm_max_trials= ${LM_MAX_TRIALS:-8}" >> stdin
 			;;
 		*)
-			echo "ERROR: Unsupported TONTO_LEAST_SQUARES_SOLVER '${TONTO_LEAST_SQUARES_SOLVER}'. Use gauss-newton, shelxl-damped, or levenberg-marquardt." | tee -a "${JOBNAME:-lamaGOET}.lst" >&2
+			echo "ERROR: Unsupported TONTO_LEAST_SQUARES_SOLVER '${TONTO_LEAST_SQUARES_SOLVER}'. Use gauss-newton, gauss-newton-direct, shelxl-damped, or levenberg-marquardt." | tee -a "${JOBNAME:-lamaGOET}.lst" >&2
 			return 1
 			;;
 	esac
@@ -2683,6 +2704,17 @@ TONTO_TO_CRYSTAL(){
         fi
        	echo "END"  >> $JOBNAME.d12
 #       I=$"1"
+	if [[ "$I" == "1" && -n "${QC_REUSE_DIRECTORY:-}" ]]; then
+		CRYSTAL_GRED_IMPORT_SUPPORTED || { echo "ERROR: QC reuse requires a GRED-capable Tonto" >&2; exit 2; }
+		PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" python3 -m lamagoet_qt.qc_reuse stage \
+			--options ./job_options.txt --destination . \
+			--input "$JOBNAME.d12" --cif "0.tonto_cycle.$JOBNAME/0.$JOBNAME.fractional.cif1" --job-name "$JOBNAME" || exit 2
+		ENERGIA=$(grep "TOTAL ENERGY" "$JOBNAME.out" | tail -n1 | awk '{print $4}')
+		RMSD=$(grep "TOTAL ENERGY" "$JOBNAME.out" | tail -n1 | awk '{print $5}' | sed 's/DE//g')
+		echo "Starting geometry: Energy= $ENERGIA, RMSD= $RMSD (reused completed QC; see qc-reuse.json)" | tee -a "$JOBNAME.lst"
+		_lamagoet_report_crystal_energy "$JOBNAME.out" "$I"
+		return 0
+	fi
 	if ! _lamagoet_crystal_cycle_zero "$JOBNAME" "$I" "$SCFCALC_BIN" "$NUMPROC"; then
 		echo "ERROR: Crystal23 geometry/atom-order preparation failed; SCF was not started" | tee -a "$JOBNAME.lst" >&2
 		exit 1
@@ -5100,6 +5132,11 @@ if [ "$GAUSSREL" = "true" ]; then
 fi
 
 source ./job_options.txt
+VALIDATE_TONTO_SOLVER_CAPABILITY || exit 2
+if [[ -n "${QC_REUSE_DIRECTORY:-}" ]]; then
+    PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" python3 -m lamagoet_qt.qc_reuse check-options \
+        --options ./job_options.txt --destination . || exit 2
+fi
 : "${XCW_MODE:=molecular}"
 : "${PERIODIC_XCW_REFERENCE_DFT:=BLYP}"
 : "${PERIODIC_XCW_REFERENCE_BASIS:=POB-TZVP-REV2}"

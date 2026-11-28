@@ -452,6 +452,14 @@ class MainWindow(QMainWindow):
         self.program.currentIndexChanged.connect(self._program_changed)
         self.program.activated.connect(self._program_activated)
         job_form.addRow("SCF program", self.program)
+        qc_row = QWidget();qc_layout = QHBoxLayout(qc_row);qc_layout.setContentsMargins(0,0,0,0)
+        self.qc_reuse_directory = QLineEdit()
+        self.qc_reuse_directory.setPlaceholderText('Optional: completed Crystal23/GRED job folder')
+        self.qc_reuse_directory.setToolTip('Skip only the first single point and properties calculation. Requires a new result folder, converged archived cycle 1, matching ordered geometry, labels, cell, basis and SCF settings. Later HAR cycles calculate normally. Other QC backends are not yet supported.')
+        qc_layout.addWidget(self.qc_reuse_directory)
+        qc_browse=QPushButton('Browse…');qc_browse.clicked.connect(self._choose_qc_reuse);qc_layout.addWidget(qc_browse)
+        qc_clear=QPushButton('Clear');qc_clear.clicked.connect(self.qc_reuse_directory.clear);qc_layout.addWidget(qc_clear)
+        job_form.addRow('Reuse completed first QC',qc_row)
 
         cif_row = QWidget()
         cif_layout = QHBoxLayout(cif_row)
@@ -1637,7 +1645,10 @@ class MainWindow(QMainWindow):
         solver_form = QFormLayout(self.tonto_solver_group)
         self.tonto_least_squares_solver = QComboBox()
         self.tonto_least_squares_solver.addItem(
-            "Gauss-Newton (Tonto default)", "gauss-newton"
+            "Automatic (Gauss-Newton; LM for anharmonicity)", "gauss-newton"
+        )
+        self.tonto_least_squares_solver.addItem(
+            "Gauss-Newton (explicit undamped)", "gauss-newton-direct"
         )
         self.tonto_least_squares_solver.addItem(
             "SHELXL-style fixed damping", "shelxl-damped"
@@ -2390,6 +2401,10 @@ class MainWindow(QMainWindow):
         self.open_adp_cloud.setToolTip("Open a native Tonto curved.model.json artifact in a separate probability-cloud view. Does not change the loaded CIF or refinement model.")
         self.open_adp_cloud.clicked.connect(self._open_adp_cloud)
         display_controls.addWidget(self.open_adp_cloud, 1, 5)
+        self.open_residual_cube = QPushButton('Open residual cube…')
+        self.open_residual_cube.setToolTip('Read-only signed density surfaces from a scalar Gaussian cube. Explicit scalar units and adjustable isovalue; does not change the refinement.')
+        self.open_residual_cube.clicked.connect(self._open_residual_cube)
+        display_controls.addWidget(self.open_residual_cube, 2, 5)
         self.structure_status = QLabel("Structure: no CIF loaded")
         self.structure_status.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
@@ -2458,6 +2473,7 @@ class MainWindow(QMainWindow):
         index = self.program.findData(program)
         self.program.setCurrentIndex(max(0, index))
         self.job_name.setText(self._option("JOBNAME", "my_job"))
+        self.qc_reuse_directory.setText(self._option('QC_REUSE_DIRECTORY'))
         self.cif_path.setText(self._option("CIF"))
         self.hkl_path.setText(self._option("HKL"))
         self.complete_structure.setChecked(self._bool_option("COMPLETESTRUCT"))
@@ -3414,6 +3430,14 @@ class MainWindow(QMainWindow):
                 "steps and adapting lambda. It is safer for difficult or "
                 "oscillating fits; use a final Gauss-Newton cycle for "
                 "reported uncertainties when practical."
+            )
+        elif solver == "gauss-newton-direct":
+            explanation = (
+                "Explicit undamped Gauss-Newton, including Gram-Charlier "
+                "anharmonicity. Requires an updated Tonto executable. "
+                "This bypasses automatic LM selection, not step-rejection or "
+                "convergence checks. Difficult fits may fail; inspect the "
+                "reported convergence before using parameters or uncertainties."
             )
         else:
             explanation = (
@@ -4463,6 +4487,7 @@ class MainWindow(QMainWindow):
                 raise ValueError(str(exc)) from exc
         result: dict[str, object] = {
             "SCFCALCPROG": program,
+            "QC_REUSE_DIRECTORY": self.qc_reuse_directory.text().strip(),
             "JOBNAME": self.job_name.text().strip() or "my_job",
             "CIF": self.cif_path.text().strip(),
             "HKL": self.hkl_path.text().strip(),
@@ -4861,6 +4886,8 @@ class MainWindow(QMainWindow):
             )
         result.update(self.curved_controls.values())
         validate_curved_options(result)
+        from .qc_reuse import validate_options as validate_qc_reuse
+        validate_qc_reuse(result, self.option_path.parent)
         return result
 
     def _prepare_basis_definition(self) -> None:
@@ -5426,6 +5453,11 @@ class MainWindow(QMainWindow):
             15000,
         )
 
+    def _choose_qc_reuse(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, 'Completed Crystal23 job (source remains untouched)',
+            self.qc_reuse_directory.text() or str(self.option_path.parent), options=_dialog_options())
+        if folder:self.qc_reuse_directory.setText(folder)
+
     def choose_options(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(
             self, "Open lamaGOET options", str(self.option_path.parent), "Text files (*.txt)",
@@ -5445,6 +5477,21 @@ class MainWindow(QMainWindow):
         if filename:
             self.cif_path.setText(filename)
             self._load_cif_from_field()
+
+            if self.structure is not None:
+                self._offer_existing_qc(filename)
+
+    def _offer_existing_qc(self, filename) -> None:
+        if self.qc_reuse_directory.text().strip():return
+        from .qc_reuse import discover_near_cif
+        source=discover_near_cif(filename)
+        if source is None:return
+        answer=QMessageBox.question(self,'Matching completed Crystal23 calculation found',
+            f'A converged first-cycle Crystal23/GRED archive with the same labelled geometry, cell and symmetry was found in:\n{source}\n\n'
+            'Use these files for the first SCF step? This skips only the initial single point and properties calculation, not later HAR cycles. '
+            'Select Crystal23 with the original basis/settings and a NEW result folder. Exact ordered input is checked again before reuse; mismatches stop the job. '
+            'No original files will be modified.',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)
+        if answer==QMessageBox.StandardButton.Yes:self.qc_reuse_directory.setText(str(source))
 
     def choose_hkl(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(
@@ -5598,6 +5645,17 @@ class MainWindow(QMainWindow):
             dialog.show()
         except (OSError, ValueError, KeyError, TypeError) as exc:
             QMessageBox.warning(self, "Cannot open displacement cloud", str(exc))
+
+    def _open_residual_cube(self) -> None:
+        filename,_=QFileDialog.getOpenFileName(self,'Open residual electron-density cube','',
+            'Gaussian cube (*.cube *.cub)',options=_dialog_options())
+        if not filename:return
+        try:
+            from .residual_cube_dialog import ResidualCubeDialog
+            dialog=ResidualCubeDialog(filename,self)
+            dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose);dialog.show()
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            QMessageBox.warning(self,'Cannot open residual cube',str(exc))
 
     def _display_changed(self) -> None:
         self.viewer.show_cell = self.show_cell.isChecked()

@@ -52,6 +52,7 @@ class ProbabilityMesh:
     grid_size: int
     level_relative_change: float
     quadrature_relative_change: float | None = None
+    display_phase_order: int | None = None
 
 
 class CloudModel:
@@ -61,6 +62,10 @@ class CloudModel:
         if data.get("length_unit") != "angstrom":
             raise ValueError("Displacement model must explicitly use Angstrom")
         self.data = data
+        self.display_phase_order = data.get('phase_order') if data.get('schema')=='tonto.independent-overtone-adp' else None
+        self.accuracy_attempts = []
+        self._verified_grid = None
+        self._density_grids = {}
         self.local_u = self._array("local_covariance", (3, 3))
         self.total_u = self._array("total_covariance", (3, 3))
         self.mean = self._array("mean_cartesian", (3,))
@@ -202,6 +207,29 @@ class CloudModel:
         return result * (self.norm / len(self.nodes) if self.weights is None else self.norm)
 
     def surface(self, probability=.5, grids=(33, 49, 65, 81, 97)):
+        """Increase only display integration order, preserving all fit metadata."""
+        from .overtone_cloud import QuadratureConvergenceError, overtone_nodes
+        self._verified_grid = None
+        while True:
+            try:
+                return self._surface(probability,grids)
+            except QuadratureConvergenceError:
+                old=self.display_phase_order
+                if old is None or old>=64:
+                    raise ValueError('Display phase accuracy unresolved at the bounded maximum; no cloud or cube exported')
+                self.accuracy_attempts.append(dict(order=old,status='phase_accuracy_rejected'))
+                nodes=overtone_nodes(self.data,self.rotations,order=old*2)
+                self.nodes=nodes;self.display_phase_order=old*2
+                self._density_grids.clear()
+
+    def verified_grid(self):
+        """Copy the tested PDF grid in absolute Cartesian Å and Å^-3."""
+        if self._verified_grid is None:
+            raise ValueError('No accuracy-verified probability grid; build a successful surface first')
+        origin,spacing,field=self._verified_grid
+        return self.mean+origin.copy(),np.diag(spacing),field.copy()
+
+    def _surface(self, probability, grids):
         if not .01 <= probability <= .99:
             raise ValueError("Enclosed probability must be between 1% and 99%")
         padding = 6.5 * np.sqrt(np.diag(self.local_u))
@@ -211,7 +239,9 @@ class CloudModel:
             axes = [np.linspace(low[i], high[i], n) for i in range(3)]
             spacing = (high - low) / (n - 1)
             positions = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1)
-            field = self.density(positions.reshape(-1, 3)).reshape(n, n, n)
+            if n not in self._density_grids:
+                self._density_grids[n] = self.density(positions.reshape(-1, 3)).reshape(n, n, n)
+            field = self._density_grids[n]
             dv = np.prod(spacing)
             mass = field.sum() * dv
             ordered = np.sort(field.ravel())[::-1]
@@ -230,7 +260,9 @@ class CloudModel:
                     index = np.linspace(0, len(vertices)-1, min(257,len(vertices))).astype(int)
                     probes = np.r_[vertices[index], [[0,0,0]], self.nodes[::max(1,len(self.nodes)//31)]]
                     quadrature_change = check_overtone_density(self, probes, level)
-                return ProbabilityMesh(vertices, faces, probability, level, float(mass), enclosed, n, float(change),quadrature_change)
+                self._verified_grid=(low.copy(),spacing.copy(),field)
+                self.accuracy_attempts.append(dict(order=self.display_phase_order,status='passed',grid=n))
+                return ProbabilityMesh(vertices, faces, probability, level, float(mass), enclosed, n, float(change),quadrature_change,self.display_phase_order)
             previous = level
         raise ValueError("Probability grid did not converge; no approximate shape displayed")
 
@@ -242,6 +274,8 @@ def _isosurface(field, level, origin, spacing):
     n = np.array(field.shape) - 1
     values = np.stack([field[o[0]:o[0] + n[0], o[1]:o[1] + n[1], o[2]:o[2] + n[2]] for o in offsets], axis=-1)
     active = (values.min(axis=-1) < level) & (values.max(axis=-1) >= level)
+    if np.count_nonzero(active)>100000:
+        raise ValueError('Surface exceeds the bounded mesh complexity; use a smaller cube or a higher isovalue (no silent decimation)')
     cells = np.argwhere(active)
     values = values[active]
     xyz = origin + (cells[:, None, :] + offsets[None, :, :]) * spacing

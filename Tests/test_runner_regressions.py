@@ -1466,6 +1466,7 @@ class RunnerRegressionTest(unittest.TestCase):
             )
             cases = (
                 ("gauss-newton", (), False),
+                ("gauss-newton-direct", ("least_squares_solver= gauss-newton-direct",), True),
                 (
                     "shelxl-damped",
                     (

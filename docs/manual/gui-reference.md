@@ -283,7 +283,7 @@ finite `.47`/WFN/WFX exports.
 | Least-squares target | `TONTO_REFINEMENT_TARGET` | refine against $F$ amplitudes (default) or $F^2$ intensities independently of the weighting law |
 | Weighting scheme | `TONTO_WEIGHTING_SCHEME` | keep Tonto inverse-sigma weighting (default, supports either target) or use SHELXL WGHT, which automatically requires $F^2$ |
 | WGHT parameters A--F | `SHELXL_WEIGHT_A` ... `SHELXL_WEIGHT_F` | complete coefficients from the corresponding SHELXL `WGHT` instruction; shown only for the SHELXL scheme |
-| Nonlinear least-squares solver | `TONTO_LEAST_SQUARES_SOLVER` | established full-matrix Gauss--Newton, SHELXL-style fixed damping, or adaptive Levenberg--Marquardt; applies to the Tonto geometry fit for every HAR backend; enabling anharmonic ADPs promotes the unsafe undamped default to adaptive LM |
+| Nonlinear least-squares solver | `TONTO_LEAST_SQUARES_SOLVER` | automatic (Gauss--Newton for harmonic fits; LM for anharmonic fits), explicit undamped Gauss--Newton, SHELXL-style fixed damping, or adaptive Levenberg--Marquardt; applies to the Tonto geometry fit for every HAR backend |
 | DAMP / LIMSE | `SHELXL_DAMP`, `SHELXL_LIMSE` | fixed diagonal multiplier control and uniform structural shift/esd ceiling; visible only for SHELXL-style damping |
 | LM initial lambda / up / down / maximum trials | `LM_INITIAL_LAMBDA`, `LM_LAMBDA_UP`, `LM_LAMBDA_DOWN`, `LM_MAX_TRIALS` | adaptive retry controls; visible only for Levenberg--Marquardt |
 | Calculate post-refinement Flack x | `CALCULATE_FLACK_PARAMETER` | apply the Parsons quotient estimator after the accepted structural fit; default off |
@@ -303,6 +303,15 @@ finite `.47`/WFN/WFX exports.
 | Becke pruning scheme | `BECKEPRUNINGSCHEME` | `none`, `sg1`, or `robust` |
 | Stationary-wavefunction energy tolerance | `HAR_ENERGY_REPEAT_TOL` | repeated-cycle energy threshold |
 | Stationary-wavefunction RMSD tolerance | `HAR_SCF_RMSD_TOL` | repeated-cycle SCF-density threshold |
+
+For Gram--Charlier refinement, **Gauss-Newton (explicit undamped)** writes
+`least_squares_solver= gauss-newton-direct`. Unlike the automatic/default
+choice, it is not changed to LM when anharmonicity is enabled. It requires a
+Tonto binary supporting that explicit value; the runner rejects an older
+binary before starting a QC calculation. The existing rejection and
+convergence checks remain active. Undamped steps can fail on a nonlinear
+model, so inspect the final fit status before using its parameters or ESDs.
+The default remains guarded LM for anharmonic fits.
 
 For an $F^2$/SHELXL calculation, Tonto reports a variance-flattening A--B
 recommendation for the **next** least-squares fit.  lamaGOET never adopts it
@@ -464,6 +473,40 @@ der Waals neighbors. Press **Apply** before **Export grown CIF**. The source
 space group and cell are retained.
 
 ## Save, run, submit, and cancel
+
+### Reuse a completed first QC calculation
+
+**Reuse completed first QC** accepts a previous lamaGOET job folder. The first
+validated backend is **Crystal23 with native GRED**. Select the folder, the
+matching starting CIF and original electronic settings, and a **new result
+directory**. This is not the previous-cycle GUESSP option: it skips the first
+single-point and properties calculations entirely, imports their existing
+density into the first HAR refinement, and calculates new densities normally
+in subsequent HAR cycles.
+
+When **Open CIF** finds a completed first-cycle CRYSTAL archive in the same
+folder (or in the parent of a `0.tonto_cycle.*` folder), it compares labelled
+mean positions, elements, occupancies, cell and symmetry, then offers reuse.
+The default answer is **No**. It does not search other directories, run a
+calculation, silently select a density or change the QC method/basis. An
+explicit folder selection remains available when the files are elsewhere.
+
+Before import, the runner requires the archived input, converged output,
+GRED, restart files, cycle-zero CIF and atom-order provenance. The newly
+generated ordered CRYSTAL input must match the archived geometry, basis and
+SCF settings exactly, apart from title and whitespace. Labels/elements and
+source hashes are checked as well. Changed geometry, order, basis, settings,
+missing evidence or a loose GRED belonging to another cycle cause a clear
+failure; the runner does not silently fall back to an expensive SCF. Source
+files remain untouched and existing results cannot be overwritten.
+`qc-reuse.json` records the source and hashes. This does not certify GUESSP
+compatibility for later cycles.
+
+At present, arbitrary standalone QC output files, Gaussian/ORCA/CP2K reuse,
+legacy XML, grown/embedded fragments and the separate non-Gaussian ADP
+commands are not enabled by this option. Their format/geometry/provenance
+contracts need separate validation; selecting one of those combinations fails
+explicitly rather than reusing an unchecked density.
 
 **Save without running/submitting** writes only `job_options.txt` and any
 prepared sidecars. **OK - run locally** writes options and starts

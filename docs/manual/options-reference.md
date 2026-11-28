@@ -65,6 +65,7 @@ The ordinary workflow is unchanged when `CURVED_MODEL=off`.
 | `CURVED_TIME_LIMIT` | `3600` | native angular ADP refinement time limit, seconds, 1–86400 |
 | `CURVED_JOB_TIMEOUT` | `86400` | whole-job time bound including SCF/capture, seconds, 1–604800 |
 | `CURVED_OUTPUT` | `curved-refinement` | new result subdirectory; existing directories are refused |
+| `QC_REUSE_DIRECTORY` | empty | optional completed Crystal23/GRED lamaGOET job folder; exact geometry/order/basis/settings validation before skipping only the first single point; new result folder required; other QC backends not yet supported |
 
 ### Ordinary workflow resources
 
@@ -256,7 +257,7 @@ subsequent calculation only after inspecting the model and data quality.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TONTO_LEAST_SQUARES_SOLVER` | `gauss-newton` | `gauss-newton`, `shelxl-damped`, or `levenberg-marquardt`; all minimize the same selected weighted objective |
+| `TONTO_LEAST_SQUARES_SOLVER` | `gauss-newton` | automatic/default `gauss-newton` (promoted to LM for Gram--Charlier), explicit undamped `gauss-newton-direct`, `shelxl-damped`, or `levenberg-marquardt`; all minimize the same selected weighted objective. Explicit GN requires an updated native binary and retains rejection/convergence checks. |
 | `SHELXL_DAMP` | `0.7` | nonnegative SHELXL-style diagonal damping coefficient $d$; the multiplier is $1+d/1000$ |
 | `SHELXL_LIMSE` | `15` | nonnegative ceiling on the largest structural shift/esd for a fixed-damping step; zero computes uncertainties without applying a shift |
 | `LM_INITIAL_LAMBDA` | `1.0E-3` | positive initial Levenberg--Marquardt trust/damping parameter |

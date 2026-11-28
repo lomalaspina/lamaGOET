@@ -48,6 +48,7 @@ OPTION_DEFAULTS: dict[str, str] = {
     "CHARGE": "0",
     "CHBOND": "1.083",
     "CIF": "",
+    "QC_REUSE_DIRECTORY": "",
     "CURVED_MODEL": "off",
     "CURVED_ELECTRONIC_SOURCE": "iam",
     "CURVED_TARGET": "",

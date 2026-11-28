@@ -9,7 +9,11 @@ from __future__ import annotations
 import numpy as np
 
 
-def overtone_nodes(data, rotations, *, doubled=False):
+class QuadratureConvergenceError(ValueError):
+    """Only this accuracy failure permits an automatic order increase."""
+
+
+def overtone_nodes(data, rotations, *, doubled=False, order=None):
     dim=data.get('dimensions');mask=data.get('overtone_enabled');n=data.get('phase_order')
     if data.get('model')!='independent_axis_overtone' or type(dim) is not int or dim not in (2,3):
         raise ValueError('Invalid independent-overtone model/dimensions')
@@ -44,8 +48,16 @@ def overtone_nodes(data, rotations, *, doubled=False):
         for s in rotations:
             if not any(np.allclose(r@s,t,atol=1e-9,rtol=0) for t in rotations):
                 raise ValueError('Incomplete site group')
+    if order is not None:
+        if type(order) is not int or order not in (16,32,64):
+            raise ValueError('Invalid automatic display phase order')
+        n=order
     if doubled:n*=2
-    if n**dim*len(rotations) > (1048576 if doubled else 131072):
+    # A zero-amplitude axis integrates a constant. Collapse exact duplicates,
+    # never small/nonzero amplitudes; the normalized product measure is identical.
+    counts=[1 if a[j]==0 and d[j]==0 else n for j in range(dim)]
+    size=int(np.prod(counts))
+    if size*len(rotations) > (1048576 if doubled else 131072):
         raise ValueError('Overtone display quadrature exceeds the memory limit')
     angle=np.linalg.norm(w)
     skew=np.array([[0,-w[2],w[1]],[w[2],0,-w[0]],[-w[1],w[0],0]])
@@ -55,14 +67,19 @@ def overtone_nodes(data, rotations, *, doubled=False):
     else:c1=np.sin(angle)/angle;c2=(1-np.cos(angle))/angle**2
     rotation=np.eye(3)+c1*skew+c2*skew@skew
     tau=2*np.pi*np.arange(n)/n
-    axes=[a[j]*np.cos(tau)+d[j]*np.cos(2*tau) for j in range(dim)]
-    seed=np.zeros((n**dim,3))
+    axes=[np.zeros(1) if counts[j]==1 else a[j]*np.cos(tau)+d[j]*np.cos(2*tau) for j in range(dim)]
+    seed=np.zeros((size,3))
     seed[:,:dim]=np.stack(np.meshgrid(*axes,indexing='ij'),axis=-1).reshape(-1,dim)
     seed=seed@rotation.T
     nodes=np.concatenate([seed@r.T for r in rotations])
-    if not doubled and 'displacement_nodes' in data:
+    if not doubled and order is None and 'displacement_nodes' in data:
+        if n**dim*len(rotations)>131072:
+            raise ValueError('Supplied overtone quadrature exceeds the memory limit')
         supplied=np.asarray(data['displacement_nodes'],dtype=float)
-        if supplied.shape!=nodes.shape or not np.allclose(supplied,nodes,atol=2e-12,rtol=1e-12):
+        full=np.zeros((n**dim,3))
+        full[:,:dim]=np.stack(np.meshgrid(*[a[j]*np.cos(tau)+d[j]*np.cos(2*tau) for j in range(dim)],indexing='ij'),axis=-1).reshape(-1,dim)
+        full=full@rotation.T;full=np.concatenate([full@r.T for r in rotations])
+        if supplied.shape!=full.shape or not np.allclose(supplied,full,atol=2e-12,rtol=1e-12):
             raise ValueError('Supplied overtone nodes disagree with its independent product measure')
     target=[a for a in data.get('atoms',[]) if a.get('label')==data.get('target_label')]
     if len(target)!=1:raise ValueError('Missing or ambiguous overtone target identity')
@@ -75,7 +92,8 @@ def overtone_nodes(data, rotations, *, doubled=False):
 
 def check_overtone_density(model, points, level):
     """N/2N PDF check at deterministic contour probes, not renormalization."""
-    nodes=overtone_nodes(model.data,model.rotations,doubled=True)
+    nodes=overtone_nodes(model.data,model.rotations,doubled=True,
+                         order=getattr(model,'display_phase_order',None))
     points=np.asarray(points,dtype=float)
     reference=np.zeros(len(points))
     xx=np.sum((points@model.inverse)*points,axis=1)
@@ -86,5 +104,5 @@ def check_overtone_density(model, points, level):
     reference*=model.norm/len(nodes)
     error=float(np.max(abs(reference-model.density(points)))/level)
     if not np.isfinite(error) or error>=1e-4:
-        raise ValueError('Overtone phase quadrature did not converge; increase display phase order')
+        raise QuadratureConvergenceError('Overtone phase quadrature did not converge; increase display phase order')
     return error

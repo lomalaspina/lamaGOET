@@ -118,6 +118,9 @@ class StructureView(QWidget):
         self.depth_cueing = True
         self.show_probability_clouds = False
         self.probability_meshes = {}
+        self.wireframe_atoms = False
+        self.ellipsoid_only_labels = None
+        self.scalar_meshes = []
 
     def set_structure(
         self, cell: Cell, atoms: Sequence[DisplayAtom], *, refit: bool = True
@@ -126,6 +129,7 @@ class StructureView(QWidget):
         self.atoms = list(atoms)
         # Never attach a cloud from a different structure to a matching label.
         self.probability_meshes.clear()
+        self.scalar_meshes.clear()
         self.bonds = infer_bonds(self.atoms) if len(self.atoms) <= 1400 else []
         self._selected_indices.clear()
         self.atom_selected.emit(None)
@@ -158,7 +162,25 @@ class StructureView(QWidget):
     def _draw_probability_cloud(self, painter, atom, color, center, extent):
         import numpy as np
         vertices, faces = self.probability_meshes[atom.label]
-        relative = vertices + np.asarray(atom.cartesian) - np.asarray(center)
+        self._draw_world_mesh(painter,vertices+np.asarray(atom.cartesian),faces,color,center,extent)
+        scale = max(80., min(self.width(), self.height()) - 70.) * .46 * self.zoom / extent
+        return max(4., float(np.max(np.linalg.norm(vertices, axis=1))) * scale)
+
+    def set_scalar_meshes(self, meshes):
+        """World-coordinate signed surfaces; independent from displacement PDFs."""
+        import numpy as np
+        checked=[]
+        for vertices,faces,color in meshes:
+            v=np.asarray(vertices,float);f=np.asarray(faces,int)
+            if v.ndim!=2 or v.shape[1]!=3 or f.ndim!=2 or f.shape[1]!=3 or not np.isfinite(v).all():
+                raise ValueError('Invalid scalar surface geometry')
+            if len(f) and (f.min()<0 or f.max()>=len(v)):raise ValueError('Invalid surface faces')
+            checked.append((v,f,QColor(color)))
+        self.scalar_meshes=checked;self.update()
+
+    def _draw_world_mesh(self,painter,vertices,faces,color,center,extent):
+        import numpy as np
+        relative = vertices - np.asarray(center)
         cy, sy = math.cos(self.yaw), math.sin(self.yaw)
         cp, sp = math.cos(self.pitch), math.sin(self.pitch)
         rotation = np.array([[cy, 0, sy], [sp * sy, cp, -sp * cy], [-cp * sy, sp, cp * cy]])
@@ -180,7 +202,6 @@ class StructureView(QWidget):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(shade)
             painter.drawPolygon(QPolygonF([QPointF(*p) for p in pixels[faces[face]]]))
-        return max(4., float(np.max(np.linalg.norm(vertices, axis=1))) * scale)
 
     @property
     def selected_indices(self) -> tuple[int, ...]:
@@ -235,6 +256,11 @@ class StructureView(QWidget):
 
     def _center_and_extent(self) -> tuple[tuple[float, float, float], float]:
         if not self.atoms:
+            if self.scalar_meshes:
+                import numpy as np
+                v=np.concatenate([m[0] for m in self.scalar_meshes])
+                center=(v.min(0)+v.max(0))/2
+                return tuple(center),max(1.,float(np.linalg.norm(v-center,axis=1).max()))
             return (0.0, 0.0, 0.0), 1.0
         center = tuple(
             sum(atom.cartesian[axis] for atom in self.atoms) / len(self.atoms)
@@ -672,7 +698,7 @@ class StructureView(QWidget):
         background.setColorAt(0, QColor("#111821"))
         background.setColorAt(1, QColor("#202b36"))
         painter.fillRect(self.rect(), background)
-        if not self.atoms:
+        if not self.atoms and not self.scalar_meshes:
             painter.setPen(QColor("#b7c4cf"))
             painter.drawText(
                 self.rect(),
@@ -704,11 +730,13 @@ class StructureView(QWidget):
             right_color = self._depth_color(
                 QColor(_COLORS.get(self.atoms[right].element, "#b286c7")), z2, extent
             ).lighter(125)
-            painter.setPen(QPen(left_color, 5.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.setPen(QPen(left_color, 1.2 if self.wireframe_atoms else 5.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             painter.drawLine(QPointF(x1, y1), midpoint)
-            painter.setPen(QPen(right_color, 5.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.setPen(QPen(right_color, 1.2 if self.wireframe_atoms else 5.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             painter.drawLine(midpoint, QPointF(x2, y2))
 
+        for vertices,faces,color in self.scalar_meshes:
+            self._draw_world_mesh(painter,vertices,faces,color,center,extent)
         order = sorted(range(len(self.atoms)), key=lambda index: self._projected[index][2])
         for index in order:
             atom = self.atoms[index]
@@ -722,13 +750,21 @@ class StructureView(QWidget):
             if self.show_probability_clouds and atom.label in self.probability_meshes:
                 label_extent = self._draw_probability_cloud(painter, atom, color, center, extent)
                 ellipsoid_drawn = True
-            if not ellipsoid_drawn and self.show_ellipsoids and (atom.u_aniso or atom.u_iso is not None):
+            if (not ellipsoid_drawn and self.show_ellipsoids and
+                    (self.ellipsoid_only_labels is None or atom.label in self.ellipsoid_only_labels) and
+                    (atom.u_aniso or atom.u_iso is not None)):
                 rendered_extent = self._draw_ellipsoid(
                     painter, atom, index, color, center, extent
                 )
                 if rendered_extent is not None:
                     label_extent = rendered_extent
                     ellipsoid_drawn = True
+            if not ellipsoid_drawn and self.wireframe_atoms:
+                painter.setPen(QPen(color.lighter(155),1.2))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                radius=3.;label_extent=4.
+                painter.drawEllipse(QPointF(x,y),radius,radius)
+                ellipsoid_drawn=True
             if not ellipsoid_drawn:
                 if index in self._selected_indices:
                     painter.setPen(QPen(QColor("#ffd35a"), 3.0))
@@ -816,6 +852,15 @@ class StructureView(QWidget):
         # MoleCool-style normal lighting at the final orientation.
         self.update()
 
-    def wheelEvent(self, event) -> None:
-        self.zoom = max(0.15, min(8.0, self.zoom * (1.15 ** (event.angleDelta().y() / 120))))
+    def zoom_by(self, factor: float) -> None:
+        """Magnify the view only; probability levels and coordinates are unchanged."""
+        self.zoom = max(0.15, min(8.0, self.zoom * factor))
         self.update()
+
+    def reset_framing(self) -> None:
+        self.zoom = 1.0
+        self.pan = QPointF()
+        self.update()
+
+    def wheelEvent(self, event) -> None:
+        self.zoom_by(1.15 ** (event.angleDelta().y() / 120))

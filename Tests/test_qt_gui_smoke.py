@@ -228,8 +228,8 @@ def main() -> int:
         )
         assert window.lm_max_trials.value() == 20
         assert window.max_ls_cycles.value() == 200
-        # The unsafe undamped choice cannot silently be restored while the
-        # high-order model is active.
+        # The legacy default still promotes, but an explicit undamped choice
+        # must remain selected, including after toggling the high-order model.
         window.tonto_least_squares_solver.setCurrentIndex(
             window.tonto_least_squares_solver.findData("gauss-newton")
         )
@@ -237,6 +237,15 @@ def main() -> int:
             window.tonto_least_squares_solver.currentData()
             == "levenberg-marquardt"
         )
+        window.tonto_least_squares_solver.setCurrentIndex(
+            window.tonto_least_squares_solver.findData("gauss-newton-direct")
+        )
+        assert window.tonto_least_squares_solver.currentData() == "gauss-newton-direct"
+        assert window._current_values()["TONTO_LEAST_SQUARES_SOLVER"] == "gauss-newton-direct"
+        window.refine_anharmonic.setChecked(False)
+        window.refine_anharmonic.setChecked(True)
+        assert window.tonto_least_squares_solver.currentData() == "gauss-newton-direct"
+        assert "not step-rejection" in window.tonto_solver_explanation.text()
         window.refine_anharmonic.setChecked(False)
         window.tonto_least_squares_solver.setCurrentIndex(
             window.tonto_least_squares_solver.findData("levenberg-marquardt")
