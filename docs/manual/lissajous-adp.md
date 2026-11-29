@@ -366,6 +366,42 @@ from convergence alone. Compatible-shape profiles and prediction on held-out
 reflections are complementary checks, not substitutes for a validated
 model-specific scientific validation.
 
+#### Boundary profiles: what is, and is not, an uncertainty estimate
+
+At an amplitude boundary, a symmetric estimate such as $A_3\pm\sigma(A_3)$
+is not an adequate summary. Instead, a profile fixes a proposed shape value
+and refines the remaining shape and structural parameters, including the
+conditional intensity scale. For the current uncertainty tests, the reference
+weights are held fixed throughout each profile. This defines a comparable
+weighted objective; it is not a new outer-IRLS convergence claim.
+
+The profile difference $\Delta Q=Q_{\mathrm{restricted}}-Q_{\mathrm{full}}$
+measures how much worse the candidate is under that objective. A collection
+of small-$\Delta Q$ clouds can illustrate shapes compatible with a chosen
+**support threshold**, but that threshold is not automatically a 95%
+confidence level. Noise simulation is needed to check its coverage under
+the stated error assumptions. Scalar amplitude profiles also do not provide
+simultaneous confidence coverage for the entire three-dimensional cloud.
+
+Equivalent labels must be handled consistently. For the three-axis model
+with an overtone on axis 1 only, the two pure-sinusoid axes can exchange
+labels with a corresponding frame rotation, without changing the probability
+distribution. Testing whether one pure amplitude is zero must not accidentally
+zero both merely because their labels exchanged. Signed overtone coefficients
+can likewise change under equivalent frame conventions; a label change is
+not by itself a different physical shape.
+
+The separate native frozen-weight profile API has passed numerical and
+special-position checks, including recovery of an independently verified
+CuCl synthetic solution from a perturbed start. The six-draw pilot is
+complete, but is much too small to calibrate confidence tails. Larger
+calibration remains in progress, with failed fits retained and alternative
+noise assumptions kept separate. **There is not yet a lamaGOET command that
+produces a calibrated confidence region for the Cl cloud.** The existing
+`constrained_converged` status still carries no ordinary boundary ESDs;
+neither a clean residual map nor successful numerical convergence changes
+that limitation.
+
 ### Using the independent-phase overtone selector
 
 Choose **Independent-phase overtone (experimental)**, one asymmetric target
