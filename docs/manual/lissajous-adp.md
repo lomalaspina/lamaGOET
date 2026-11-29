@@ -393,14 +393,63 @@ not by itself a different physical shape.
 
 The separate native frozen-weight profile API has passed numerical and
 special-position checks, including recovery of an independently verified
-CuCl synthetic solution from a perturbed start. The six-draw pilot is
-complete, but is much too small to calibrate confidence tails. Larger
-calibration remains in progress, with failed fits retained and alternative
-noise assumptions kept separate. **There is not yet a lamaGOET command that
+CuCl synthetic solution from a perturbed start. The six-draw pilot and the
+registered expanded calibration below are complete; neither establishes
+precise confidence tails. **There is not yet a lamaGOET command that
 produces a calibrated confidence region for the Cl cloud.** The existing
 `constrained_converged` status still carries no ordinary boundary ESDs;
 neither a clean residual map nor successful numerical convergence changes
 that limitation.
+
+#### Expanded boundary calibration
+
+The registered batch of **64 new simulated datasets** is complete. It used
+one known CuCl boundary distribution, the same 10,593 reflection indices and
+electronic factors, native structural constraints and profiled intensity
+scale. Simulated signed F² observations were retained without clipping.
+Each dataset required two full-fit starts and
+the scalar profiles. Every certified endpoint was checked by Tonto and an
+independent factor, rank and convergence audit. These are uncertainty tests,
+not additional refinements of the measured CuCl reflections or new residual
+maps.
+
+Two independent Gaussian-noise assumptions were tested separately, with the
+same reference refinement weights held fixed: standard deviations
+$1/\sqrt{w_{\mathrm{reference}}}$, and the reported experimental
+$\sigma(F^2)$. They must not be pooled.
+
+The compatibility counts below use $\Delta Q\leq4$ at the known scalar
+values. Only datasets passing the **complete protocol** contribute to those
+counts; the others conservatively remain unresolved here, even if some of
+their individual profiles succeeded.
+
+Each row contains 32 datasets. The counts happen to agree for the two scalar
+tests; they are not a test of joint coverage.
+
+| Simulated noise | Complete protocol | Compatible at $\Delta Q\leq4$, per scalar |
+|---|---|---|
+| Reference-weight variance | 27 certified; 5 failed | 26 known; 5 unresolved |
+| Reported experimental sigma | 30 certified; 2 failed | 30 known; 2 unresolved |
+
+Thus **57 of 64 datasets passed the complete protocol; seven did not**.
+The unresolved outcomes give compatibility fractions of 81.25-96.875% for
+each scalar under reference-weight noise, and 93.75-100% under reported-sigma
+noise. These are bounds from unresolved fits in this finite batch, **not
+confidence intervals**; sampling uncertainty is additional. The smaller
+pure-axis amplitude is tested at zero, with equivalent pure-axis labels
+handled consistently, and the first overtone is tested at its known value.
+
+The unsuccessful cases expose different limitations: actual orientation
+rank loss, approach to a local-covariance boundary, or failure of the full
+convergence certificate. They are not discarded, replaced by easier noise
+draws, or assigned ordinary ESDs. Separate solver investigations retain their
+own provenance and do not replace this registered batch's failures.
+
+**Practical conclusion:** use the displayed family of shapes as support
+under a stated $\Delta Q$ threshold and noise/weight assumptions. This batch
+does not validate a universal 95% threshold, simultaneous confidence coverage
+for the whole probability cloud, or a particular physical motion mechanism.
+No extra draws or repeated measured-data fits are implied by this report.
 
 ### Using the independent-phase overtone selector
 
