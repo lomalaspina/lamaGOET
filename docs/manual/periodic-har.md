@@ -73,6 +73,10 @@ does not certify arbitrary `GUESSP` reuse: geometry changes can affect
 integral bookkeeping even when atom order is unchanged. `USEGUESS=true`
 therefore retains the separate provenance/compatibility check and falls back
 to a fresh SCF when that check fails. No binary restart matrix is permuted.
+The tested Natrolite PBE0/two-rank installation additionally supports guarded
+`GUESSYMP` reuse of a source-bound `.f9`/reducible-density pair, with explicit
+mapping checks and a logged cold retry for the known missing-vector refusal
+before SCF. See [restart safety and its limited validation scope](gui-reference.md#restart-safety-and-validated-natrolite-reuse).
 Existing interrupted jobs without a cycle-zero record use the fresh-SCF
 fallback. Restart their workflow from cycle zero to establish an ordering
 record; do not invent one for an unverified restart.

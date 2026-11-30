@@ -523,6 +523,8 @@ _lamagoet_invalidate_crystal_restart() {
     record=$(_lamagoet_crystal_restart_record_path "$1")
     mkdir -p "$(dirname "$record")" || return 1
     printf '%s\n' 'INVALID: no completed SCF recorded' > "$record"
+    printf '%s\n' '{"status":"invalid_no_completed_source_pair"}' > \
+        ".lamagoet_crystal_mpi/$1.guessymp-provenance.json"
 }
 
 _lamagoet_record_crystal_restart() {
@@ -543,10 +545,15 @@ _lamagoet_record_crystal_restart() {
         rm -f -- "$temporary"
         return 1
     fi
-    mv -f -- "$temporary" "$record"
+    mv -f -- "$temporary" "$record" || return 1
+    # Retain the unchanged-input record when the narrower route is unsupported.
+    # Pair preparation never performs an SCF.
+    _lamagoet_guessymp_tool record "$job" "$context" \
+        > /dev/null 2> ".lamagoet_crystal_mpi/$job.guessymp-record.log" || true
+    return 0
 }
 
-_lamagoet_can_reuse_crystal_restart() {
+_lamagoet_can_reuse_unchanged_crystal_restart() {
     local job=$1 context=$2 record input_hash restart_hash context_hash
     LAMAGOET_CRYSTAL_RESTART_REASON='no valid record of a previous successful SCF'
     record=$(_lamagoet_crystal_restart_record_path "$job")
@@ -566,6 +573,73 @@ _lamagoet_can_reuse_crystal_restart() {
     [ "$restart_hash" = "$(sed -n '3p' "$record")" ] || return 1
     LAMAGOET_CRYSTAL_RESTART_REASON='unchanged ordered input and verified restart'
     return 0
+}
+
+# GUESSYMP support is restricted by source-pair provenance and the exact tested
+# runtime. Unknown cases retain the cold-start path.
+_lamagoet_guessymp_tool() {
+    local python_command
+    if [ -x "$LAMAGOET_DIR/.venv-qt/bin/python" ]; then
+        python_command=$LAMAGOET_DIR/.venv-qt/bin/python
+    else
+        python_command=$(command -v python3) || return 2
+    fi
+    PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" \
+        "$python_command" -m lamagoet_tools.crystal_restart "$@"
+}
+
+_lamagoet_can_reuse_crystal_restart() {
+    local job=$1 context=$2 previous_reason
+    LAMAGOET_CRYSTAL_RESTART_KIND=GUESSP
+    if _lamagoet_can_reuse_unchanged_crystal_restart "$job" "$context"; then
+        return 0
+    fi
+    previous_reason=$LAMAGOET_CRYSTAL_RESTART_REASON
+    mkdir -p .lamagoet_crystal_mpi || return 1
+    if _lamagoet_guessymp_tool prepare "$job" "$context" \
+        > /dev/null 2> ".lamagoet_crystal_mpi/$job.guessymp-prepare.log"; then
+        LAMAGOET_CRYSTAL_RESTART_KIND=GUESSYMP
+        LAMAGOET_CRYSTAL_RESTART_REASON='verified source pair and identities/basis/cell; destination integral mapping will be checked'
+        return 0
+    fi
+    LAMAGOET_CRYSTAL_RESTART_REASON="$previous_reason; $(tail -n 1 ".lamagoet_crystal_mpi/$job.guessymp-prepare.log")"
+    return 1
+}
+
+_lamagoet_promote_crystal_restart() {
+    local job=$1 context=$2 folder
+    if [ "${LAMAGOET_CRYSTAL_RESTART_KIND:-GUESSP}" = GUESSYMP ]; then
+        _lamagoet_guessymp_tool promote "$job" "$context"
+        return $?
+    fi
+    # Keep an unrelated .f13 out of the legacy GUESSP staging path.
+    folder=$(mktemp -d ".lamagoet_crystal_mpi/$job.guessp-source.XXXXXX") || return 2
+    cp -- "$job.f9" "$folder/restart.f9" || return 2
+    sed -i '$iGUESSP' "$job.d12" || return 2
+    printf '%s/restart\n' "$folder"
+}
+
+_lamagoet_run_crystal23_verified() {
+    local configured=$1 nproc=$2 job=$3 restart=$4 adapter launched_ok
+    if [ -z "$restart" ] || [ "${LAMAGOET_CRYSTAL_RESTART_KIND:-GUESSP}" != GUESSYMP ]; then
+        _lamagoet_run_crystal23 "$configured" "$nproc" "$job" "$restart"
+        return $?
+    fi
+    adapter=$(_lamagoet_guessymp_tool driver "$job" "$configured|$nproc") || return 2
+    launched_ok=true
+    (export CRYSTAL_PARALLEL_BIN="$adapter"
+     _lamagoet_run_crystal23 "$configured" "$nproc" "$job" "$restart") || launched_ok=false
+    if [ "$launched_ok" = true ] &&
+       _lamagoet_guessymp_tool verify "$job" "$configured|$nproc"; then
+        return 0
+    fi
+    if _lamagoet_guessymp_tool rollback "$job" "$configured|$nproc"; then
+        printf '%s\n' 'WARNING: CRYSTAL23 could not map the previous density before SCF. Failed-attempt logs were preserved; retrying the identical geometry with a cold guess.' >&2
+        _lamagoet_run_crystal23 "$configured" "$nproc" "$job" ""
+        return $?
+    fi
+    printf '%s\n' 'ERROR: GUESSYMP failed outside the validated cold-fallback condition; inspect the retained output.' >&2
+    return 2
 }
 
 # Capture CRYSTAL's own primitive geometry before the first SCF, then keep the

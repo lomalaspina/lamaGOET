@@ -109,7 +109,7 @@ expert Crystal controls are grouped on **Advanced HAR**.
 | Crystal23 density interface | `LAMAGOET_CRYSTAL_DENSITY_INTERFACE` | native GRED (recommended) or legacy XML |
 | Overlap-eigenvector removal | `CRYSTAL_LDREMO` | expert LDREMO integer; blank disables it |
 
-### Restart safety and current limitation
+### Restart safety and validated Natrolite reuse
 
 `USEGUESS` is a request, not an instruction to reuse an arbitrary `.f9` file.
 CRYSTAL's `GUESSP` requires compatible symmetry and atom, shell and basis-function
@@ -118,17 +118,52 @@ Even a geometry change with unchanged atom order can change integral-distributio
 indexing. See `GUESSP` and `FIXINDEX` in the
 [CRYSTAL23 manual](https://www.crystal.unito.it/include/manuals/crystal23.pdf).
 
-For now, lamaGOET permits reuse only when its record of a successful preceding
-SCF matches the current `.f9` checksum, launcher/processor configuration, and
-the complete ordered input (apart from title, whitespace and the `GUESSP`
-keyword). Changed coordinates, atom order, basis or settings, or missing
-provenance, produce a warning and a fresh atomic-density SCF guess. The saved
-`USEGUESS` preference is not changed. This conservative safeguard therefore
-normally disables restart acceleration between changing HAR geometries; it does
-not alter the requested physical model or refinement target. A complete
-reference-geometry `FIXINDEX` workflow still needs separate validation before
-safe inter-cycle acceleration can be enabled. No binary restart is permuted,
-and this check does not read XML or GRED data.
+For unchanged inputs, lamaGOET retains the checksum- and provenance-guarded
+`GUESSP` route. The complete ordered input must match, apart from title,
+whitespace and the `GUESSP` keyword.
+
+For changed geometries, a separate, narrowly validated **GUESSYMP** route is
+available for the tested Natrolite PBE0 setup. It requires the exact validated
+cell, space group, ordered elements, explicit basis and SCF settings, the
+validated CRYSTAL23 v1.0.1 Linux binaries and launcher, and **two MPI ranks**.
+This is not a general permission to reuse arbitrary Crystal wavefunctions.
+Different settings or installations continue to use the cold-start safeguard.
+
+With **Reuse previous-cycle guess** enabled, a successfully completed supported
+SCF is bound to its input, effective geometry, atom labels and `.f9` checksum.
+A small, density-only properties calculation prepares the matching reducible
+density (`fort.13`); this is not another SCF. For the next supported geometry,
+lamaGOET verifies both files, unchanged labels/order, cell, basis, symmetry-site
+multiplicities and runtime. It stages a private matching pair and submits
+`GUESSYMP` plus `SAVEPRED`, retaining the destination's ordinary integral
+classification. CRYSTAL's initial mapping report and final geometry and SCF
+completion must pass explicit checks. No binary density matrix is permuted.
+
+The two tested small Natrolite updates each required **3 SCF cycles instead of
+11** for their saved cold starts. Final energy differences were
+$8.00\times10^{-10}$ and $9.91\times10^{-11}$ hartree; density and precise
+structure-factor comparisons also passed the predeclared tolerances. These
+tests support this scoped acceleration, not a guarantee for every geometry.
+The larger tested LM update was refused by CRYSTAL with `PGGP: G-VECTOR NOT
+FOUND IN PREVIOUS DENSITY MATRIX` **before any SCF iteration**.
+
+For exactly that pre-SCF missing-vector refusal, lamaGOET preserves the failed
+output and launcher log, restores the original cold input byte-for-byte, and
+tries one cold SCF. Other failures, including a failure after SCF has begun,
+stop for diagnosis; they are not automatically retried or treated as converged.
+Unsupported inputs, ambiguous labels or mismatched provenance fall back to a
+cold start before launching the restart. The saved `USEGUESS` preference and
+scientific model are unchanged.
+
+Evidence is retained in `.lamagoet_crystal_mpi/`: source-pair preparation logs,
+checksummed provenance, per-attempt inputs and restart pairs, completion checks,
+and any failed-restart/fallback records. Existing jobs without this provenance
+must establish it with a completed supported SCF; do not fabricate it from an
+arbitrary `.f9`. A known `fort.13` staging typo in the tested vendor launcher is
+handled by a hash-checked job-local copy; the installed CRYSTAL scripts are not
+modified. `FIXINDEX` changed-geometry reuse remains disabled: a converged test
+failed the cold-reference energy/density checks. This mechanism does not read
+XML or GRED and does not change the density importer.
 
 ## Density partition
 

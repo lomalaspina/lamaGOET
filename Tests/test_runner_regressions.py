@@ -17,7 +17,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNNERS = (ROOT / "lamaGOET.sh", ROOT / "RUN_lamaGOET_release.sh")
+RUNNER_ROOT = Path(os.environ.get("LAMAGOET_TEST_RUNNER_ROOT", ROOT))
+RUNNERS = (RUNNER_ROOT / "lamaGOET.sh", RUNNER_ROOT / "RUN_lamaGOET_release.sh")
 
 
 def function_body(text: str, name: str) -> str:

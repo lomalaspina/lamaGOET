@@ -2723,19 +2723,18 @@ TONTO_TO_CRYSTAL(){
 	crystal_restart=""
 	if [[ $I -ge 2 && "$USEGUESS" == "true" ]]; then
 		if _lamagoet_can_reuse_crystal_restart "$JOBNAME" "${SCFCALC_BIN}|${NUMPROC}"; then
-			# The same decision controls both GUESSP and the driver's restart argument.
-			if ! sed -i '$iGUESSP' "$JOBNAME.d12"; then
+			# Promote the checked input and matching restart prefix together.
+			if ! crystal_restart=$(_lamagoet_promote_crystal_restart "$JOBNAME" "${SCFCALC_BIN}|${NUMPROC}"); then
 				echo "ERROR: could not prepare Crystal23 restart input" >&2
 				exit 1
 			fi
-			crystal_restart=$JOBNAME
 		else
 			echo "WARNING: Crystal23 USEGUESS not applied: $LAMAGOET_CRYSTAL_RESTART_REASON. Starting a fresh SCF guess; USEGUESS preference is unchanged." | tee -a "$JOBNAME.lst" >&2
 		fi
 	fi
 	_lamagoet_invalidate_crystal_restart "$JOBNAME" || \
 		echo "WARNING: could not invalidate Crystal23 restart provenance" >&2
-	if ! _lamagoet_run_crystal23 "$SCFCALC_BIN" "$NUMPROC" \
+	if ! _lamagoet_run_crystal23_verified "$SCFCALC_BIN" "$NUMPROC" \
 		"$JOBNAME" "$crystal_restart"; then
 		echo "ERROR: Crystal23 launcher failed for cycle $I" | tee -a "$JOBNAME.lst" >&2
 		exit 1

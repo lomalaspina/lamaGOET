@@ -10,6 +10,7 @@ import unittest
 from test_runner_regressions import RUNNERS, function_body
 
 ROOT = Path(__file__).resolve().parent.parent
+SHELL_ROOT = Path(os.environ.get("LAMAGOET_TEST_RUNNER_ROOT", ROOT))
 INPUT = """restart test
 CRYSTAL
 0 0 0
@@ -46,8 +47,8 @@ class RestartGuard(unittest.TestCase):
 
     def shell(self, code):
         return subprocess.run(["bash", "-c", 'source "$1"\n' + code, "test",
-                               str(ROOT / "lamagoet_shell_env.sh")], cwd=self.work,
-                              text=True, capture_output=True)
+                               str(SHELL_ROOT / "lamagoet_shell_env.sh")], cwd=self.work,
+                              text=True, capture_output=True, env=dict(os.environ,LAMAGOET_DIR=str(ROOT)))
 
     def decision(self, context="runcry23|1"):
         result = self.shell(f'_lamagoet_can_reuse_crystal_restart job "{context}"\n'
@@ -126,14 +127,12 @@ class RestartGuard(unittest.TestCase):
                 body = function_body(runner.read_text(), "TONTO_TO_CRYSTAL")
                 self.assertEqual(body.count('_lamagoet_can_reuse_crystal_restart'), 1)
                 guard = body.index('_lamagoet_can_reuse_crystal_restart')
-                keyword = body.index("sed -i '$iGUESSP'")
-                argument = body.index('crystal_restart=$JOBNAME')
+                promotion = body.index('crystal_restart=$(_lamagoet_promote_crystal_restart')
                 invalidate = body.index('_lamagoet_invalidate_crystal_restart')
-                launch = body.index('_lamagoet_run_crystal23 ')
+                launch = body.index('_lamagoet_run_crystal23_verified ')
                 record = body.index('_lamagoet_record_crystal_restart')
-                self.assertLess(guard, keyword)
-                self.assertLess(keyword, argument)
-                self.assertLess(argument, invalidate)
+                self.assertLess(guard, promotion)
+                self.assertLess(promotion, invalidate)
                 self.assertLess(invalidate, launch)
                 self.assertLess(launch, record)
                 self.assertNotIn('echo "GUESSP"', body)
@@ -169,7 +168,7 @@ _lamagoet_run_crystal23() { printf 'RESTART_ARGUMENT=%s\\n' "${4:-}"; exit 0; }
                 self.assertEqual(self.shell('_lamagoet_record_crystal_restart job "runcry23|1"').returncode, 0)
                 result = self.shell(function + setup + '\nUSEGUESS=true\nTONTO_TO_CRYSTAL\n')
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("RESTART_ARGUMENT=job", result.stdout)
+                self.assertIn("RESTART_ARGUMENT=.lamagoet_crystal_mpi/job.guessp-source.", result.stdout)
                 self.assertTrue((self.work / "job.d12").read_text().endswith("GUESSP\nEND\n"))
                 self.assertEqual(self.shell('_lamagoet_record_crystal_restart job "runcry23|1"').returncode, 0)
                 (self.work / "job.xyz").write_text("2\ncomment\n1 0.4 0.2 0.3\n1 0.1 0.2 0.3\n")
