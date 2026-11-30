@@ -468,6 +468,8 @@ CIFs. It does not scan the working directory for an arbitrary structure.
 - a fourth click begins a new selection; Esc clears it;
 - **ADP ellipsoids** use the CIF Uij tensor and selected probability, not an
   element-radius sphere;
+- native Tonto Cartesian CIF2 ADP tensors are converted to the same Cartesian
+  ellipsoids as conventional fractional CIFs (including nonorthogonal cells);
 - **Follow latest Tonto CIF** monitors only files belonging to the current job;
 - after an external final residual calculation without ADPs, the viewer retains
   the ADPs from the last refinement cycle at the final coordinates.
@@ -475,6 +477,19 @@ CIFs. It does not scan the working directory for an arbitrary structure.
 The grow controls can complete connected fragments or add short-contact/van
 der Waals neighbors. Press **Apply** before **Export grown CIF**. The source
 space group and cell are retained.
+
+**Asymmetric unit → Apply** reduces a grown Tonto fragment to its independent
+sites for display. It does not rewrite the source CIF, discard atoms from the
+stored QM fragment, or change the running calculation. These viewing controls
+remain usable during refinement. **Follow latest Tonto CIF** reloads a completed
+cycle's geometry; uncheck it to keep a manually grown view while later cycles
+arrive. Do not restart a GUI that owns a running job just to load a viewer update.
+
+In **Open residual cube**, **Atom labels** toggles the labels without rebuilding
+the density surfaces. Standard cube files do not contain crystallographic labels:
+the displayed names are the element and cube atom order. The mouse wheel (or
+touchpad) zooms, left-drag rotates, and right/middle-drag pans, just as in the
+structure viewer. These actions do not change the grid or chosen isovalue.
 
 ## Save, run, submit, and cancel
 

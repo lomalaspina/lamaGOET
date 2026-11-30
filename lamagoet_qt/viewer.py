@@ -863,4 +863,8 @@ class StructureView(QWidget):
         self.update()
 
     def wheelEvent(self, event) -> None:
-        self.zoom_by(1.15 ** (event.angleDelta().y() / 120))
+        delta = event.angleDelta().y()
+        if not delta:
+            delta = event.pixelDelta().y()  # high-resolution touchpads
+        self.zoom_by(1.15 ** (delta / 120))
+        event.accept()  # do not also scroll an enclosing dialog/area

@@ -35,9 +35,12 @@ class ResidualCubeDialog(QDialog):
         self.apply=QPushButton('Update surfaces');self.apply.clicked.connect(self.rebuild);row.addWidget(self.apply);layout.addLayout(row)
         row=QHBoxLayout();self.positive=QCheckBox('Positive — green');self.negative=QCheckBox('Negative — red')
         for box in (self.positive,self.negative):box.setChecked(True);box.toggled.connect(self._show_meshes);row.addWidget(box)
-        self.labels=QCheckBox('Atom labels (element + cube order)');self.labels.setChecked(True);row.addWidget(self.labels);layout.addLayout(row)
+        self.labels=QCheckBox('Atom labels');self.labels.setChecked(True)
+        self.labels.setToolTip('Cube files do not carry CIF labels: displayed labels are element + cube atom order.')
+        row.addWidget(self.labels);layout.addLayout(row)
         self.status=QLabel('Select the density units, then Update surfaces.');self.status.setWordWrap(True);layout.addWidget(self.status)
         self.viewer=StructureView();self.viewer.show_cell=False;self.viewer.wireframe_atoms=True;self.viewer.show_labels=True
+        self.viewer.setToolTip('Wheel: zoom • left drag: rotate • right/middle drag: pan. Display only; the density grid is unchanged.')
         zoom_row=QHBoxLayout()
         for label,slot in (('Zoom out −',self._zoom_out),('Zoom in +',self._zoom_in)):
             button=QPushButton(label);button.clicked.connect(slot);zoom_row.addWidget(button)

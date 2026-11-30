@@ -458,6 +458,18 @@ class Cell:
             _matrix_multiply(direct, covariance), _matrix_transpose(direct)
         )
 
+    def cartesian_covariance_to_uij(self, values: AdpValues) -> AdpValues:
+        """Convert Tonto's Cartesian U (Å²), not fractional U, to CIF Uij."""
+        inverse = _matrix_transpose(tuple(
+            self.cartesian_to_fractional(unit)
+            for unit in ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))
+        ))
+        fractional = _matrix_multiply(
+            _matrix_multiply(inverse, _matrix_from_adp(values)),
+            _matrix_transpose(inverse),
+        )
+        return self.fractional_covariance_to_uij(fractional)
+
     def transform_uij(
         self, values: AdpValues, operation: SymmetryOperation
     ) -> tuple[AdpValues, AdpValues]:
@@ -518,8 +530,7 @@ def _element(value: str) -> str:
 
 def _periodically_equal(left: Vector, right: Vector, tolerance: float = 1.0e-6) -> bool:
     for a, b in zip(left, right):
-        difference = abs(a - b)
-        difference = min(difference, abs(1.0 - difference))
+        difference = abs((a - b) - round(a - b))
         if difference > tolerance:
             return False
     return True
@@ -696,16 +707,15 @@ class CrystalStructure:
         uiso_tag = next(
             (
                 tag
-                for tag in ("_atom_site_u_iso_or_equiv", "_atom_site_b_iso_or_equiv")
+                for tag in ("_atom_site_u_iso_or_equiv", "_atom_site_b_iso_or_equiv",
+                            "_atom_site_cartn_u_iso_or_equiv")
                 if tag in columns
             ),
             None,
         )
-        disorder_tag = (
-            "_atom_site_disorder_group"
-            if "_atom_site_disorder_group" in columns
-            else None
-        )
+        disorder_tag = next((tag for tag in (
+            "_atom_site_disorder_group", "_atom_site_cartn_disorder_group"
+        ) if tag in columns), None)
         atoms: list[AtomSite] = []
         for row_number, row in enumerate(rows, 1):
             raw_symbol = row[columns[symbol_tag]]
@@ -755,13 +765,16 @@ class CrystalStructure:
             str, tuple[float, float, float, float, float, float]
         ] = {}
         for aniso_tags, aniso_rows in loops:
-            if "_atom_site_aniso_label" not in aniso_tags:
+            cartesian_adp = "_atom_site_cartn_adp2_u_label" in aniso_tags
+            label_key = ("_atom_site_cartn_adp2_u_label" if cartesian_adp
+                         else "_atom_site_aniso_label")
+            if label_key not in aniso_tags:
                 continue
             aniso_columns = {
                 tag: index for index, tag in enumerate(aniso_tags)
             }
             u_tags = tuple(
-                f"_atom_site_aniso_u_{left}{right}"
+                f"{'_atom_site_cartn_adp2' if cartesian_adp else '_atom_site_aniso'}_u_{left}{right}"
                 for left, right in ((1, 1), (2, 2), (3, 3), (1, 2), (1, 3), (2, 3))
             )
             b_tags = tuple(tag.replace("_u_", "_b_") for tag in u_tags)
@@ -770,12 +783,14 @@ class CrystalStructure:
                 continue
             scale = 1.0 if selected_tags is u_tags else 1.0 / (8.0 * math.pi * math.pi)
             for row in aniso_rows:
-                label = row[aniso_columns["_atom_site_aniso_label"]]
+                label = row[aniso_columns[label_key]]
                 try:
                     anisotropic[label] = tuple(
                         _number(row[aniso_columns[tag]]) * scale
                         for tag in selected_tags
                     )  # type: ignore[assignment]
+                    if cartesian_adp:
+                        anisotropic[label] = cell.cartesian_covariance_to_uij(anisotropic[label])
                 except CifError:
                     continue
             break
@@ -856,6 +871,18 @@ class CrystalStructure:
         )
         result: list[DisplayAtom] = []
         for index, atom in enumerate(self.asymmetric_atoms):
+            # Tonto fragment CIFs contain symmetry-generated atoms as well as
+            # the independent sites. Reduce only the DISPLAY, never the stored
+            # input/QM fragment, and never merge distinct disorder components.
+            if any(
+                old.element == atom.element
+                and old.disorder_group == atom.disorder_group
+                and abs(old.occupancy - atom.occupancy) < 1.e-8
+                and any(_periodically_equal(op.apply(old.fractional), atom.fractional)
+                        for op in self.symmetry_operations)
+                for old in result
+            ):
+                continue
             uij = atom.u_aniso
             u_cartesian = None
             if uij:
