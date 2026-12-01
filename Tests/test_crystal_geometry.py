@@ -136,6 +136,100 @@ class Geometry(unittest.TestCase):
         audit = json.loads(Path(str(self.input)+".atom-order.json").read_text())
         self.assertEqual(audit["current_label_for_initial_label"]["N1"], "N")
 
+    @staticmethod
+    def grown_cif():
+        return CIF.replace("loop_\n_atom_site_aniso_label",
+            "H99 1.117100000000 .365300000000 .270600000000\n"
+            "N99 .210560000000 -.789440000000 .210560000000\n"
+            "loop_\n_atom_site_aniso_label")
+
+    def test_grown_translation_images_do_not_compete_with_original_labels(self):
+        self.prepare_accept()
+        self.cif.write_text(self.grown_cif())
+        with self.assertRaises(ValueError):
+            cg.identify(self.input, self.cif)
+        rows = INPUT.splitlines(keepends=True)
+        rows[6], rows[7] = rows[7], rows[6]
+        self.input.write_text("".join(rows))
+        cg.order(self.input, self.cif, self.record)
+        self.assertEqual(self.input.read_text(), INPUT)
+        self.assertEqual(self.cif.read_text(), self.grown_cif())
+        audit = json.loads(Path(str(self.input) + ".atom-order.json").read_text())
+        self.assertEqual(audit["excluded_grown_atom_count"], 2)
+        self.assertEqual(audit["mapping_policy"], "cycle_zero_original_labels_only")
+        self.assertFalse(audit["restart_certified"])
+
+    def test_added_image_cannot_replace_moved_or_renamed_original(self):
+        self.prepare_accept()
+        for text in (
+            self.grown_cif().replace("H1 .117100000000", "H1 .119100000000"),
+            self.grown_cif().replace("H1 .117100000000", "Hnew .117100000000"),
+        ):
+            self.cif.write_text(text)
+            with self.assertRaises(ValueError):
+                cg.order(self.input, self.cif, self.record)
+            self.assertEqual(self.input.read_text(), INPUT)
+
+    def test_ambiguity_between_original_same_element_atoms_still_rejected(self):
+        self.input.write_text(INPUT.replace("7 0.210", "1 0.210"))
+        self.cif.write_text(CIF.replace("N1", "H2"))
+        cg.prepare(self.input, self.cif, self.work)
+        (self.work / "geometry.gui").write_text(GUI.replace("7 1.0528", "1 1.0528"))
+        (self.work / "geometry.out").write_text("TESTGEOM completed\n")
+        cg.accept(self.work, self.record)
+        self.cif.write_text(self.cif.read_text().replace(
+            "H2 .210560000000 .210560000000 .210560000000",
+            "H2 1.117100000000 .365300000000 .270600000000"))
+        before = self.input.read_bytes()
+        with self.assertRaises(ValueError):
+            cg.order(self.input, self.cif, self.record)
+        self.assertEqual(self.input.read_bytes(), before)
+
+    @unittest.skipUnless(os.name == "posix", "bash workflow")
+    def test_grown_images_preserve_provenance_in_actual_shell_chain(self):
+        self.prepare_accept()
+        grown = self.root / "job.fractional.cif1"
+        grown.write_text(self.grown_cif())
+        evidence = self.root / ".lamagoet_crystal_cycle0"
+        evidence.mkdir()
+        (evidence / "job.order.json").write_bytes(self.record.read_bytes())
+        (self.root / "job.f9").write_bytes(b"synthetic restart fixture; no QC")
+        (self.root / "job.out").write_text("SCF ENDED - CONVERGENCE ON ENERGY\n")
+        source = Path(__file__).resolve().parents[1] / "lamagoet_shell_env.sh"
+        preamble = '''source "$1"
+_lamagoet_run_crystal23() { echo UNEXPECTED_SCF >&2; return 99; }
+_lamagoet_guessymp_tool() {
+ case "$1" in
+ record) printf '%s\\n' '{"status":"synthetic_verified_pair","source_pair_file":"fixture"}' > .lamagoet_crystal_mpi/job.guessymp-provenance.json ;;
+ prepare) grep -q synthetic_verified_pair .lamagoet_crystal_mpi/job.guessymp-provenance.json ;;
+ *) return 2 ;;
+ esac
+}
+'''
+
+        def shell(body):
+            result = subprocess.run(["bash", "-c", preamble + body, "test", str(source)],
+                                    cwd=self.root, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("UNEXPECTED_SCF", result.stderr)
+
+        shell('''_lamagoet_record_crystal_restart job mock || exit 10
+_lamagoet_crystal_cycle_zero job 2 /bin/true 2 || exit 11
+_lamagoet_can_reuse_crystal_restart job mock || exit 12
+test "$LAMAGOET_CRYSTAL_RESTART_KIND" = GUESSP || exit 13
+''')
+        self.input.write_text(INPUT.replace("0.117100000000", "0.118100000000"))
+        grown.write_text(self.grown_cif().replace("H1 .117100000000", "H1 .118100000000"))
+        shell('''_lamagoet_crystal_cycle_zero job 3 /bin/true 2 || exit 20
+_lamagoet_can_reuse_crystal_restart job mock || exit 21
+test "$LAMAGOET_CRYSTAL_RESTART_KIND" = GUESSYMP || exit 22
+''')
+        grown.write_text(grown.read_text().replace("H1 .118100000000", "renamed .118100000000"))
+        shell('''_lamagoet_crystal_cycle_zero job 4 /bin/true 2 || exit 30
+if _lamagoet_can_reuse_crystal_restart job mock; then exit 31; fi
+grep -q invalid_no_completed_source_pair .lamagoet_crystal_mpi/job.guessymp-provenance.json || exit 32
+''')
+
     @unittest.skipUnless(os.name == "posix", "bash workflow")
     def test_child_shell_reloads_helpers_despite_inherited_loaded_flag(self):
         source = Path(__file__).resolve().parents[1] / "lamagoet_shell_env.sh"

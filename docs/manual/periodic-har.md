@@ -60,7 +60,13 @@ retain that labelled order, even if Tonto prints the atoms in a different
 order. Only complete input rows are reordered: coordinates are not rounded
 or moved, and the CIF, ADPs and quantum-chemical basis are not rewritten.
 Grown-fragment CIFs are permitted; their extra symmetry-related atoms do not
-become additional independent input atoms. Invalid cycle-zero geometry stops
+become additional independent input atoms. On later cycles, matching uses
+only the original asymmetric-unit labels recorded at cycle zero. Added images
+can coincide modulo a lattice translation and must not compete with these
+original atoms. All grown atoms remain in the CIF for molecular workflows;
+this selection affects only the Crystal input-order check. Missing original
+labels or ambiguous original-atom geometry still cause a safe refusal.
+Invalid cycle-zero geometry stops
 before SCF. If a later mapping is ambiguous or legacy Tonto has renamed the
 fragment, the current input is left unchanged and restart provenance is
 invalidated: SCF starts afresh, with a warning, rather than guessing a mapping.

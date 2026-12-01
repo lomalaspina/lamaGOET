@@ -99,9 +99,28 @@ def labelled_atoms(cif):
     return result
 
 
-def identify(path, cif):
+def identify(path, cif, original_identities=None):
     rows, atoms, end = input_geometry(path)
     labelled = labelled_atoms(cif)
+    if original_identities is not None:
+        # Tonto preserves the original asymmetric labels while assigning new
+        # labels to grown images. Those extra images can coincide modulo a
+        # lattice translation: they must not compete with an original label.
+        # Missing/changed original identities still fail closed. The only alias
+        # is the existing unambiguous singleton N/N1-style legacy convention.
+        selected = []
+        for atom in original_identities:
+            label, z = atom["label"], atom["atomic_number"]
+            if label not in labelled:
+                require(1 <= z < len(ELEMENTS), "Invalid original atom element")
+                sole = sum(item["atomic_number"] == z for item in original_identities) == 1
+                aliases = {ELEMENTS[z], ELEMENTS[z] + "1"}
+                alternatives = (aliases - {label}) & labelled.keys() if sole and label in aliases else set()
+                require(len(alternatives) == 1, "Original asymmetric CIF label missing or changed: " + label)
+                label = alternatives.pop()
+            selected.append(label)
+        require(len(set(selected)) == len(selected), "Non-bijective original CIF identities")
+        labelled = {label: labelled[label] for label in selected}
     # put_cif can contain a grown molecular fragment while write_xtal23_xyz_file
     # contains only the asymmetric unit. Identify that subset, do not expand it.
     require(len(atoms) <= len(labelled), "CIF has fewer atoms than the CRYSTAL asymmetric unit")
@@ -186,11 +205,11 @@ def accept(folder, record_path):
 
 
 def order(input_path, cif, record_path):
-    rows, current, _ = identify(input_path, cif)
     record = json.loads(Path(record_path).read_text())
     require(record["version"] == VERSION and record["status"] == "geometry_exported_and_input_order_recorded",
             "Unvalidated cycle-zero ordering record")
     wanted = record["atoms"]
+    rows, current, _ = identify(input_path, cif, original_identities=wanted)
     require(len(current) == len(wanted), "Asymmetric atom count changed since cycle zero")
     by_label = {atom["label"]: row for atom, row in zip(current, rows[6:6+len(current)])}
     aliases = {}
@@ -215,6 +234,8 @@ def order(input_path, cif, record_path):
     Path(str(input_path) + ".atom-order.json").write_text(json.dumps({
         "cycle_zero_record": str(Path(record_path).resolve()), "current_label_for_initial_label": aliases,
         "input_order": current, "output_order": wanted, "ordered_input_sha256": digest(input_path),
+        "mapping_policy": "cycle_zero_original_labels_only",
+        "excluded_grown_atom_count": len(labelled_atoms(cif)) - len(current),
         "source_cif_sha256": digest(cif), "restart_certified": False}, indent=2) + "\n")
 
 
