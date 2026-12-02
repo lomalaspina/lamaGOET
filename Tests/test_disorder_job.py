@@ -1,0 +1,120 @@
+"""GUI continuation lifecycle and provenance; never run an SCF/refinement."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch,MagicMock
+os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+from lamagoet_qt import disorder_job as job
+
+
+def preview():
+    return dict(schema='lamagoet_disorder_preview_v1',verified=True,states=2,
+        free_population_parameters=1,reflections=100,independent_parameters=20,
+        orbits=[dict(index=1,population=.35,conditional_esd=.02,configuration_count=1),
+                dict(index=2,population=.65,conditional_esd=.02,configuration_count=1)],
+        sites=[dict(label='C1A',q=.35,conditional_esd=.02),dict(label='H1A',q=.35,conditional_esd=.02),
+               dict(label='C1B',q=.65,conditional_esd=.02),dict(label='N1',q=1.,conditional_esd=0.)],
+        uncertainty='Conditional-density covariance, not calibrated intervals',can_continue=True)
+
+
+class DisorderJob(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup);self.root=Path(temp.name)
+        self.tools=self.root/'tools';self.tools.mkdir();self.previous=self.root/'previous';self.previous.mkdir()
+        (self.previous/'workflow.json').write_text('{}');self.out=self.root/'new'
+        for name in ('disorder_har.py','disorder_har_consistency.py'):(self.tools/name).write_text('# fake test tool\n')
+        self.data=dict(installed_sha256={p.name:job.digest(p) for p in self.tools.iterdir()},
+            python=sys.executable,source_executable=sys.executable,fit_executable=sys.executable,
+            source_executable_sha256=job.digest(sys.executable),fit_executable_sha256=job.digest(sys.executable),
+            basis_library=str(self.root))
+        self.manifest=self.tools/'deployment.json';self.save()
+    def save(self):self.manifest.write_text(json.dumps(self.data))
+    def test_hashes_and_old_deployment_are_enforced(self):
+        job.deployment(self.manifest)
+        self.data['installed_sha256'].pop('disorder_har.py');self.save()
+        with self.assertRaisesRegex(ValueError,'complete molecular'):job.deployment(self.manifest)
+    def test_changed_files_and_paths_rejected(self):
+        (self.tools/'disorder_har.py').write_text('changed')
+        with self.assertRaisesRegex(ValueError,'changed'):job.deployment(self.manifest)
+        self.data['installed_sha256']['disorder_har.py']=job.digest(self.tools/'disorder_har.py')
+        self.data['installed_sha256']['../external.py']='irrelevant';self.save()
+        with self.assertRaisesRegex(ValueError,'file name'):job.deployment(self.manifest)
+    def test_changed_binary_rejected(self):
+        self.data['fit_executable_sha256']='0'*64;self.save()
+        with self.assertRaisesRegex(ValueError,'Executable differs'):job.deployment(self.manifest)
+    def test_native_inspection_does_not_start_QM_or_claim_seed(self):
+        with patch.object(job.subprocess,'run',return_value=subprocess.CompletedProcess([],0,json.dumps(preview()),'')) as run:
+            p=job.inspect_workflow(self.manifest,self.previous)
+        self.assertTrue(p['can_continue']);self.assertEqual(p['free_population_parameters'],1)
+        self.assertIn('verified_workflow',run.call_args.args[0][2])
+        self.assertFalse((self.previous/'outer-har-execution.lock').exists());self.assertFalse(self.out.exists())
+        (self.previous/'outer-har-execution.lock').write_text('retained')
+        with patch.object(job.subprocess,'run',return_value=subprocess.CompletedProcess([],0,json.dumps(preview()),'')):
+            self.assertFalse(job.inspect_workflow(self.manifest,self.previous)['can_continue'])
+    def test_native_verification_failure_is_not_hidden(self):
+        with patch.object(job.subprocess,'run',return_value=subprocess.CompletedProcess([],1,'','identity failed')):
+            with self.assertRaisesRegex(ValueError,'identity failed'):job.inspect_workflow(self.manifest,self.previous)
+    def test_bounds_and_output_guards(self):
+        for count in (0,101,True,1.5):
+            with self.assertRaises(ValueError):job.bounds(count,1,1,1)
+        for values in ((1,0,1,1),(1,1,False,1),(1,1,1,-2)):
+            with self.assertRaises(ValueError):job.bounds(*values)
+        self.out.mkdir()
+        with self.assertRaisesRegex(ValueError,'already exists'):job.run_job(self.manifest,self.previous,self.out)
+        with self.assertRaisesRegex(ValueError,'outside'):job.run_job(self.manifest,self.previous,self.previous/'new')
+    def test_duplicate_seed_rejected_before_new_output(self):
+        with patch.object(job,'inspect_workflow',return_value=preview()|{'can_continue':False}):
+            with self.assertRaisesRegex(ValueError,'already started'):job.run_job(self.manifest,self.previous,self.out)
+        self.assertFalse(self.out.exists())
+    def fake_popen(self,command,**kwargs):
+        self.assertTrue(kwargs['start_new_session']);self.assertNotIn('shell',kwargs)
+        (self.out/'HAR').mkdir();(self.out/'HAR/har.json').write_text(json.dumps(self.native))
+        p=MagicMock();p.pid=123456789;p.wait.return_value=self.rc;return p
+    def test_only_authoritative_outer_success_is_reported(self):
+        for i,(status,consistent,rc,accepted) in enumerate([
+            ('converged_complete_molecular_disorder_HAR',True,0,True),
+            ('not_converged_outer_cycle_limit',False,2,False),
+            ('running',False,0,False),('converged_complete_molecular_disorder_HAR',False,0,False),
+            ('converged_complete_molecular_disorder_HAR',True,1,False)]):
+            self.out=self.root/f'new{i}';self.rc=rc
+            self.native=dict(schema='tonto_complete_molecular_disorder_HAR_v1',status=status,self_consistent_HAR=consistent)
+            with patch.object(job,'inspect_workflow',return_value=preview()),patch.object(job.subprocess,'Popen',side_effect=self.fake_popen):
+                result=job.run_job(self.manifest,self.previous,self.out)
+            self.assertEqual(result['status']=='converged',accepted)
+            self.assertTrue((self.out/'job.json').exists());self.assertTrue((self.out/'process.log').exists())
+    def test_timeout_preserves_records_and_targets_only_owned_group(self):
+        process=MagicMock();process.pid=123456789
+        process.wait.side_effect=[subprocess.TimeoutExpired('fake',1),0,0]
+        with patch.object(job,'inspect_workflow',return_value=preview()),patch.object(job.subprocess,'Popen',return_value=process),patch.object(job.os,'killpg') as kill:
+            with self.assertRaises(subprocess.TimeoutExpired):job.run_job(self.manifest,self.previous,self.out,job_timeout=1)
+        self.assertTrue(kill.called);self.assertTrue(all(c.args[0]==process.pid for c in kill.call_args_list))
+        result=json.loads((self.out/'job.json').read_text());self.assertEqual(result['status'],'interrupted_or_failed_requires_inspection')
+
+
+class DisorderDialogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        # Match the application lifecycle: the app outlives the dialog and
+        # its QProcess/queued signals, including unittest's own teardown.
+        cls.app=QApplication.instance() or QApplication([])
+
+    def test_preview_and_opt_in_without_modifying_main_job(self):
+        from PySide6.QtCore import QEvent
+        from lamagoet_qt.disorder_dialog import DisorderHarDialog
+        d=DisorderHarDialog()
+        self.assertFalse(d.start.isEnabled());d.output.setText('/tmp/fresh-disorder-test')
+        d.show_preview(preview());self.assertFalse(d.start.isEnabled())
+        d.confirm.setChecked(True);self.assertEqual(d.start.isEnabled(),os.name!='nt')
+        text=d.summary.toPlainText();self.assertIn('independent population parameters: 1',text)
+        self.assertIn('NOT independent atomic variables',text);self.assertIn('C1A: 0.35',text)
+        d.show_preview(preview()|{'can_continue':False});self.assertFalse(d.start.isEnabled())
+        d.show_preview(preview());d.previous.setText('/changed');self.assertFalse(d.start.isEnabled())
+        d.close();d.deleteLater();self.app.sendPostedEvents(None,QEvent.Type.DeferredDelete);self.app.processEvents()
+
+
+if __name__=='__main__':unittest.main()

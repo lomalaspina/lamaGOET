@@ -151,6 +151,7 @@ sccc
 curved-adp
 lissajous-adp
 shared-u-mixture-adp
+disorder-har
 plots
 ```
 

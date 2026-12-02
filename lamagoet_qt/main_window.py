@@ -386,6 +386,10 @@ class MainWindow(QMainWindow):
         export_action = QAction("Export grown CIF", self)
         export_action.triggered.connect(self.export_grown_cif)
         toolbar.addAction(export_action)
+        experimental_menu = self.menuBar().addMenu("Experimental")
+        disorder_action = QAction("Molecular disorder HAR continuation…", self)
+        disorder_action.triggered.connect(self._open_disorder_har)
+        experimental_menu.addAction(disorder_action)
 
         central = QWidget()
         central_layout = QVBoxLayout(central)
@@ -5630,6 +5634,12 @@ class MainWindow(QMainWindow):
             f"Angle {first.label}–{vertex.label}–{third.label} "
             f"(vertex {vertex.label}): {angle:.3f}°"
         )
+
+    def _open_disorder_har(self) -> None:
+        from .disorder_dialog import DisorderHarDialog
+        folder = Path(self.tonto_bin.text().strip()).expanduser().parent / 'experimental'
+        dialog = DisorderHarDialog(self, folder)
+        dialog.exec()
 
     def _open_adp_cloud(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(
