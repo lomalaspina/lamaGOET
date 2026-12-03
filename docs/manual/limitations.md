@@ -28,7 +28,7 @@ are part of the method definition, not merely software caveats.
 | Workflow | Program/interface | Present boundary |
 |---|---|---|
 | Molecular HAR | Tonto, Gaussian, ORCA, OCC, ELMOdb | Established orchestration; external-program/version coverage is not exhaustive |
-| Molecular disorder HAR continuation | Separate validated Tonto tools | Experimental complete neutral RHF molecules; accepted explicit ensemble required; not periodic disorder or automatic PART/FVAR import. See {doc}`disorder-har` |
+| Molecular disorder HAR | Separate validated Tonto tools | Experimental complete neutral RHF molecules; verified initial plan or accepted fit required; not periodic disorder or automatic PART/FVAR import. See {doc}`disorder-har` |
 | Periodic HAR | Crystal23 restricted all-electron native GRED | Validated against legacy XML for retained NH3, Diamond, Quartz, and Natrolite controls |
 | Periodic HAR | Crystal23 legacy XML | Compatibility path; still required for unsupported states/features |
 | Periodic HAR | CP2K restricted all-electron native matrices/MOKP | One-cycle native-versus-XML controls for NH3 and Diamond; no universal basis/material validation |

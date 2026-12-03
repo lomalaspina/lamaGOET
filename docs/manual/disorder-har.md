@@ -2,16 +2,17 @@
 
 ## What is available
 
-The separate **Experimental → Molecular disorder HAR continuation** window
-continues an explicitly configured, accepted molecular disorder fit using the
-compatible private Tonto tools. It alternates complete molecular RHF densities
+The separate **Experimental → Molecular disorder HAR** window starts from an
+explicit verified-source fit plan or continues an accepted molecular disorder
+fit using the compatible private Tonto tools. It alternates complete molecular RHF densities
 with joint structural/population refinements and checks an independent outer
 fixed point. It does **not** alter the ordinary HAR panel, loaded CIF or normal
 Tonto executable.
 
 :::{warning}
-This is not yet a general disorder job builder. The window needs an accepted
-verified-source fit and its original provenance files. It does not infer complete
+This is not yet a general disorder job builder. The window needs a verified
+initial source/fit plan or an accepted fit, with original provenance files.
+It does not infer complete
 molecules from a split-site CIF or import SHELXL PART/FVAR instructions.
 Periodic, charged, open-shell and external-QC disorder sources are not supported
 by this continuation. The ordinary partial-occupancy molecular-SCF safeguard
@@ -173,23 +174,34 @@ Conditional factors are compared separately, not averaged first to conceal
 compensating changes. Identity, symmetry, electronic model, observations,
 weights, priors and scale policy must remain unchanged.
 
-## Using the continuation window
+## Using the molecular disorder window
 
 1. Start lamaGOET inside Linux/WSL and open **Experimental → Molecular disorder
-   HAR continuation**. Native-Windows execution is not offered by this route.
+   HAR**. Native-Windows execution is not offered by this route.
 2. Select the compatible isolated tools' `deployment.json`. The launcher checks
    installed Python tool hashes and both native endpoint hashes. It does not
    substitute the ordinary Tonto executable.
-3. Select an accepted fit directory containing `workflow.json`, its numerical
-   result and all original source/input receipts. This is not just a reporting
-   CIF, a generic wavefunction file or a `har.json` directory.
+3. Choose the **Starting point**:
+   - **Continue an accepted fit** takes the fit directory containing
+     `workflow.json`, its numerical result and all original source/input receipts.
+   - **Initial fit from verified completed QM sources** takes an explicit
+     `tonto_verified_fullcell_fixed_density_fit_v1` JSON plan. Its initial
+     complete conditional densities must already have passed source verification.
+     This mode requires a deployment that includes `disorder_har_start.py`.
+   Neither input is just a reporting CIF, a generic wavefunction file or a
+   `har.json` directory. Changing the mode clears the old selection/preview.
 4. Click **Verify and preview populations**. This is read-only: it verifies
-   source provenance, geometry, symmetry, covariance and model identity without
-   starting an SCF or fit. The display separates complete orbit populations from
-   their linked asymmetric-unit site occupancies.
+   source provenance and model identity without starting an SCF or fit.
+   Accepted fits also undergo native symmetry/covariance verification and show
+   conditional ESDs. Initial plans show **starting values, not fitted estimates**,
+   with no ESDs or claim of structural rank. Orbit populations are distinct from
+   their linked site occupancies; initial-plan sites are explicitly full-cell
+   sites, while an accepted-fit preview lists the asymmetric unit.
 5. Choose a new, nonexistent result directory outside the accepted input and
    deployment. Set finite cycle, per-source, per-fit and whole-job time bounds.
    Confirm that this explicit complete-molecule model is intended, then start.
+   Initial mode reuses the completed source densities for the first joint fit;
+   only after that fit is accepted does it enter the outer QM/refinement loop.
 6. Monitor the recorded status. **Stop this continuation** terminates only this
    launcher's private process group and retains its logs. It does not stop
    unrelated ordinary HAR calculations. Keep the window open while it runs.
@@ -201,14 +213,21 @@ initial model, not an undocumented change halfway through a continuation.
 ## Records, bounded stops and restarts
 
 The new directory retains `job.json` and `process.log`; `HAR/har.json` is the
-native outer status, with per-cycle source receipts, accepted fits and outer
-certificates below it. Only `converged_complete_molecular_disorder_HAR` with
+native outer status for continuation. Initial mode instead retains
+`initial-HAR/start.json`, `initial-HAR/initial-fit/` and
+`initial-HAR/HAR/har.json`. `job.json` identifies the authoritative record.
+Per-cycle source receipts, accepted fits and outer certificates are retained.
+Only `converged_complete_molecular_disorder_HAR` with
 `self_consistent_HAR=true` and successful process completion is accepted by the
 launcher. A cycle limit, timeout, interrupted process, failed SCF or missing
 record is not success.
 
 An exclusive seed lock prevents a second continuation from repeating the same
-run. To continue a genuinely bounded, unfinished calculation, first inspect its
+run. Initial mode similarly retains a `.initial-har.lock` sidecar beside the
+generated input plan, including after failure; the plan contents and original
+CIF are not changed. The first fit must pass before any new source cycle starts.
+Changed input provenance or executable hashes are rejected at that handoff.
+To continue a genuinely bounded, unfinished calculation, first inspect its
 records and select its **last accepted fit** as the new seed, with a fresh
 output directory. Do not delete locks, edit acceptance flags, or reuse an
 incomplete source family. The previous bounded/failed record is retained.
@@ -233,6 +252,10 @@ alternatives, not claimed as an experimental disorder result:
 - GUI lifecycle tests check provenance failures, duplicate seeds, output
   protection, authoritative status, timeouts and previewed linked populations.
   Read-only previews are checked against both saved native examples.
+- Initial-plan lifecycle tests distinguish starting populations from fitted
+  ESDs, reject input changes before outer cycling, and preserve an accepted
+  first fit if a later step fails. They do not repeat the completed QM sources
+  or constitute a new experimental validation.
 
 Still required are the initial-model/group-building GUI, matched experimental
 restrained comparisons, broader electronic-source support and appropriate

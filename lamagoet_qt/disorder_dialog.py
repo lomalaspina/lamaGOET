@@ -1,4 +1,4 @@
-"""Separate experimental disorder-HAR continuation, never ordinary job settings."""
+"""Separate experimental disorder HAR, never ordinary job settings."""
 import json
 import os
 from pathlib import Path
@@ -6,24 +6,27 @@ import sys
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QFileDialog, QSpinBox, QPlainTextEdit,
-    QCheckBox, QMessageBox, QWidget)
+    QCheckBox, QMessageBox, QWidget, QComboBox)
 
 
 class DisorderHarDialog(QDialog):
     def __init__(self, parent=None, deployment_directory=''):
         super().__init__(parent)
-        self.setWindowTitle('Molecular disorder HAR continuation — experimental')
+        self.setWindowTitle('Molecular disorder HAR — experimental')
         self.resize(850, 700);self.preview=None;self.action=None;self.buffer='';self.active_output=None
         layout=QVBoxLayout(self)
-        note=QLabel('Continue an accepted, explicitly configured molecular disorder fit. '
+        note=QLabel('Use an explicit verified-source initial plan or continue an accepted molecular disorder fit. '
             'Complete neutral RHF molecules only — not periodic disorder, automatic SHELXL PART/FVAR import, '
             'or the ordinary HAR options. The main job/CIF is not changed.')
         note.setWordWrap(True);layout.addWidget(note)
         self.inputs=QWidget();form=QFormLayout(self.inputs);layout.addWidget(self.inputs)
+        self.mode=QComboBox();self.mode.addItem('Continue an accepted fit','continue')
+        self.mode.addItem('Initial fit from verified completed QM sources','initial');form.addRow('Starting point',self.mode)
         self.deployment=QLineEdit();self.previous=QLineEdit();self.output=QLineEdit()
+        self.previous_label=QLabel('Accepted fit directory (workflow.json)')
         self.deployment_directory=str(deployment_directory)
         for label,field,kind in [('Validated deployment.json',self.deployment,'deployment'),
-                                 ('Accepted fit directory (workflow.json)',self.previous,'previous'),
+                                 (self.previous_label,self.previous,'previous'),
                                  ('New result directory (must not exist)',self.output,'output')]:
             row=QHBoxLayout();row.addWidget(field);button=QPushButton('Browse…')
             button.clicked.connect(lambda checked=False,k=kind:self.browse(k));row.addWidget(button);form.addRow(label,row)
@@ -35,7 +38,7 @@ class DisorderHarDialog(QDialog):
         for label,widget in [('Maximum additional HAR cycles',self.cycles),('Per-configuration SCF time limit (s)',self.source_seconds),
                              ('Per-fit time limit (s)',self.fit_seconds),('Whole-job time limit (s)',self.job_seconds)]:
             form.addRow(label,widget)
-        self.confirm=QCheckBox('I am continuing this explicit complete-molecule model, not the main job/CIF settings')
+        self.confirm=QCheckBox('Use this explicit complete-molecule model, not the main job/CIF settings')
         self.confirm.toggled.connect(self.update_buttons);layout.addWidget(self.confirm)
         self.summary=QPlainTextEdit();self.summary.setReadOnly(True);layout.addWidget(self.summary)
         self.status=QLabel('Inspect the accepted ensemble before starting. No calculation has been launched.')
@@ -50,6 +53,16 @@ class DisorderHarDialog(QDialog):
         self.process.readyReadStandardOutput.connect(self.read_output);self.process.finished.connect(self.finished)
         self.process.errorOccurred.connect(self.process_error)
         self.timer=QTimer(self);self.timer.setInterval(1000);self.timer.timeout.connect(self.poll_record)
+        self.mode.currentIndexChanged.connect(self.mode_changed)
+        self.update_buttons()
+
+    def mode_changed(self):
+        initial=self.mode.currentData()=='initial'
+        self.previous.clear();self.preview=None;self.confirm.setChecked(False)
+        self.previous_label.setText('Verified initial fit-plan JSON' if initial else 'Accepted fit directory (workflow.json)')
+        self.start.setText('Start molecular disorder HAR' if initial else 'Continue molecular disorder HAR')
+        self.summary.clear()
+        self.status.setText('Verify the selected input before starting; initial sources are reused, not recalculated.')
         self.update_buttons()
 
     def busy(self):
@@ -70,7 +83,9 @@ class DisorderHarDialog(QDialog):
         if kind=='deployment':
             value,_=QFileDialog.getOpenFileName(self,'Select validated molecular disorder deployment',self.deployment_directory,'Deployment (deployment.json)')
         elif kind=='previous':
-            value=QFileDialog.getExistingDirectory(self,'Select accepted fit with workflow.json')
+            if self.mode.currentData()=='initial':
+                value,_=QFileDialog.getOpenFileName(self,'Select verified initial fit plan','','JSON plans (*.json)')
+            else:value=QFileDialog.getExistingDirectory(self,'Select accepted fit with workflow.json')
         else:
             value,_=QFileDialog.getSaveFileName(self,'Choose a NEW result directory name (not a file)','','All names (*)')
         if value:getattr(self,kind).setText(value)
@@ -78,9 +93,10 @@ class DisorderHarDialog(QDialog):
     def launch(self,action):
         if self.busy():return
         if not self.deployment.text().strip() or not self.previous.text().strip():
-            QMessageBox.warning(self,'Missing paths','Select deployment.json and the accepted fit directory.');return
+            QMessageBox.warning(self,'Missing paths','Select deployment.json and the input matching the starting-point mode.');return
         self.action=action;self.buffer=''
-        args=['-m','lamagoet_qt.disorder_job',action,self.deployment.text().strip(),self.previous.text().strip()]
+        args=['-m','lamagoet_qt.disorder_job',action,self.deployment.text().strip(),self.previous.text().strip(),
+              '--source-mode',self.mode.currentData()]
         if action=='run':
             self.active_output=Path(self.output.text().strip()).expanduser().resolve()
             args+=['--output',str(self.active_output),'--max-cycles',str(self.cycles.value()),
@@ -91,7 +107,7 @@ class DisorderHarDialog(QDialog):
         self.process.setProcessEnvironment(env);self.process.setProgram(sys.executable);self.process.setArguments(args)
         self.process.start();self.timer.start();self.update_buttons()
         self.status.setText('Verifying source, geometry, covariance and tool provenance…' if action=='inspect'
-                            else 'Starting guarded continuation; progress and logs are retained in the new result directory.')
+                            else 'Starting guarded HAR; progress and logs are retained in the new result directory.')
 
     def inspect_selected(self):self.launch('inspect')
 
@@ -103,23 +119,31 @@ class DisorderHarDialog(QDialog):
 
     def show_preview(self,data):
         self.preview=data
+        initial=data.get('source_mode')=='initial'
+        count=data['independent_parameters'] if data['independent_parameters'] is not None else 'checked during first native fit'
+        def esd(row):
+            value=row['conditional_esd']
+            return ' (starting value; not fitted)' if value is None else f" +/- {value:.3g}"
         lines=[f"Verified complete states: {data['states']}; independent population parameters: {data['free_population_parameters']}",
-               f"Reflections: {data['reflections']}; total independent parameters: {data['independent_parameters']}",
-               '', 'Whole-configuration orbit populations (conditional ESDs):']
+               f"Reflections: {data['reflections']}; total independent parameters: {count}",
+               '', 'Starting whole-configuration orbit populations:' if initial else 'Whole-configuration orbit populations (conditional ESDs):']
         for row in data['orbits']:
-            lines.append(f"  Orbit {row['index']}: {row['population']:.8g} +/- {row['conditional_esd']:.3g}; {row['configuration_count']} state(s)")
-        lines+=['','ASU site occupancies — linked marginals, NOT independent atomic variables:']
-        for row in data['sites']:lines.append(f"  {row['label']}: {row['q']:.8g} +/- {row['conditional_esd']:.3g}")
-        lines+=['',data['uncertainty'], 'An accepted inner fit does not certify outer HAR convergence.']
+            lines.append(f"  Orbit {row['index']}: {row['population']:.8g}{esd(row)}; {row['configuration_count']} state(s)")
+        lines+=['',data.get('site_scope','ASU sites')+' — linked marginals, NOT independent atomic variables:']
+        for row in data['sites']:lines.append(f"  {row['label']}: {row['q']:.8g}{esd(row)}")
+        lines+=['',data['uncertainty'], 'Only a completed outer certificate establishes HAR convergence.']
         if not data['can_continue']:lines.append('This seed already has a continuation lock. Inspect that output; do not repeat it.')
         self.summary.setPlainText('\n'.join(lines));self.update_buttons()
 
     def poll_record(self):
         if self.action!='run' or self.active_output is None:return
         try:
-            record=json.loads((self.active_output/'HAR/har.json').read_text())
-            self.status.setText(f"Native status: {record['status']}; additional cycles recorded: {len(record['cycles'])}. "
-                                f"Logs: {self.active_output}")
+            initial=self.mode.currentData()=='initial'
+            path=self.active_output/('initial-HAR/HAR/har.json' if initial else 'HAR/har.json')
+            if initial and not path.exists():path=self.active_output/'initial-HAR/start.json'
+            record=json.loads(path.read_text())
+            self.status.setText(f"Native status: {record['status']}; additional cycles recorded: {len(record.get('cycles',[]))}. "
+                               f"Logs: {self.active_output}")
         except (OSError,ValueError,KeyError):pass  # A record may be mid-write.
 
     def finished(self,code,exit_status):
@@ -129,7 +153,7 @@ class DisorderHarDialog(QDialog):
             except (ValueError,KeyError) as exc:self.preview=None;self.status.setText('Invalid preview: '+str(exc))
         else:
             self.preview=None;self.summary.setPlainText(self.buffer[-20000:])
-            self.status.setText('Process finished. Only an accepted outer HAR status means convergence; inspect job.json and HAR/har.json.'
+            self.status.setText('Process finished. Only an accepted outer HAR status means convergence; job.json identifies the native record.'
                                 if self.action=='run' else 'Verification failed; no calculation was started.')
         self.update_buttons()
 

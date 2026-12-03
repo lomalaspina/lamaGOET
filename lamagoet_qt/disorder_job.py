@@ -1,7 +1,7 @@
 """Guarded launcher for the separately validated molecular disorder tools.
 
 No ordinary job options, input CIF or Tonto executable is modified. This is
-continuation of an explicit accepted ensemble, not automatic PART/FVAR import.
+an explicit verified initial plan or accepted ensemble, not PART/FVAR import.
 """
 from pathlib import Path
 import argparse
@@ -72,20 +72,39 @@ print(json.dumps(dict(schema='lamagoet_disorder_preview_v1',
 '''
 
 
-def inspect_workflow(deployment_file, previous):
+INITIAL_INSPECT_CODE = '''
+import json,sys
+sys.path.insert(0,sys.argv[1])
+from disorder_har_start import inspect_initial_plan
+print(json.dumps(inspect_initial_plan(sys.argv[2]),allow_nan=False))
+'''
+
+
+def inspect_workflow(deployment_file, previous, source_mode='continue'):
+    require(source_mode in ('continue','initial'), 'Unknown disorder input mode')
     path, data = deployment(deployment_file)
     previous = Path(previous).expanduser().resolve()
-    require((previous/'workflow.json').is_file(), 'Choose the accepted fit directory containing workflow.json')
-    process = subprocess.run([data['python'], '-c', INSPECT_CODE, str(path.parent), str(previous)],
+    if source_mode == 'initial':
+        require(data.get('initial_plan_supported') is True and 'disorder_har_start.py' in data['installed_sha256'],
+                'This deployment supports continuation only. Select a validated initial-plan deployment.')
+        require(previous.is_file(), 'Choose a verified initial fit-plan JSON file')
+        code=INITIAL_INSPECT_CODE; expected_schema='tonto_disorder_initial_plan_preview_v1'
+    else:
+        require((previous/'workflow.json').is_file(), 'Choose the accepted fit directory containing workflow.json')
+        code=INSPECT_CODE; expected_schema='lamagoet_disorder_preview_v1'
+    process = subprocess.run([data['python'], '-c', code, str(path.parent), str(previous)],
         capture_output=True, text=True, timeout=120,
         env={**os.environ, 'OPENBLAS_NUM_THREADS':'1', 'OMP_NUM_THREADS':'1'})
     require(process.returncode == 0, 'Native provenance/symmetry/covariance verification failed:\n'+process.stderr[-6000:])
     result = json.loads(process.stdout)
-    require(result.get('schema') == 'lamagoet_disorder_preview_v1' and result.get('verified') is True,
+    require(result.get('schema') == expected_schema and result.get('verified') is True,
             'No authoritative native preview returned')
     result.update(deployment=str(path), deployment_sha256=digest(path),
-                  previous_workflow=str(previous), workflow_sha256=digest(previous/'workflow.json'),
-                  can_continue=not (previous/'outer-har-execution.lock').exists())
+                  input_path=str(previous), source_mode=source_mode,
+                  input_sha256=digest(previous if source_mode=='initial' else previous/'workflow.json'))
+    if source_mode=='continue':
+        result.update(previous_workflow=str(previous),workflow_sha256=result['input_sha256'],
+                      can_continue=not (previous/'outer-har-execution.lock').exists(), site_scope='ASU sites')
     return result
 
 
@@ -95,14 +114,16 @@ def bounds(max_cycles, source_timeout, fit_timeout, job_timeout):
         require(type(value) is int and value > 0, 'Positive integer time limits required')
 
 
-def accepted_status(returncode, result):
-    return (returncode == 0 and result.get('schema') == 'tonto_complete_molecular_disorder_HAR_v1'
+def accepted_status(returncode, result, source_mode='continue'):
+    schema=('tonto_complete_molecular_disorder_initial_HAR_v1' if source_mode=='initial'
+            else 'tonto_complete_molecular_disorder_HAR_v1')
+    return (returncode == 0 and result.get('schema') == schema
             and result.get('status') == 'converged_complete_molecular_disorder_HAR'
             and result.get('self_consistent_HAR') is True)
 
 
 def run_job(deployment_file, previous, output, max_cycles=20, source_timeout=600,
-            fit_timeout=3600, job_timeout=86400):
+            fit_timeout=3600, job_timeout=86400, source_mode='continue'):
     require(os.name != 'nt', 'Run this experimental local workflow from lamaGOET inside Linux/WSL.')
     bounds(max_cycles, source_timeout, fit_timeout, job_timeout)
     output = Path(output).expanduser().resolve(); previous = Path(previous).expanduser().resolve()
@@ -110,16 +131,19 @@ def run_job(deployment_file, previous, output, max_cycles=20, source_timeout=600
     path, data = deployment(deployment_file)
     require(not output.is_relative_to(previous) and not output.is_relative_to(path.parent),
             'Choose a new result directory outside the accepted input and deployment')
-    preview = inspect_workflow(path, previous)
+    preview = inspect_workflow(path, previous, source_mode=source_mode)
     require(preview['can_continue'], 'This seed already started a continuation; inspect its retained lock/output')
     output.mkdir(parents=True, exist_ok=False)
-    command = [data['python'], str(path.parent/'disorder_har.py'), str(previous), str(output/'HAR'),
+    script='disorder_har_start.py' if source_mode=='initial' else 'disorder_har.py'
+    native_dir=output/('initial-HAR' if source_mode=='initial' else 'HAR')
+    native_record=native_dir/('start.json' if source_mode=='initial' else 'har.json')
+    command = [data['python'], str(path.parent/script), str(previous), str(native_dir),
         '--source-executable', data['source_executable'], '--basis-library', data['basis_library'],
         '--fit-executable', data['fit_executable'], '--max-cycles', str(max_cycles),
         '--source-timeout', str(source_timeout), '--fit-timeout', str(fit_timeout)]
     record = dict(schema='lamagoet_molecular_disorder_job_v1', status='starting', pid=os.getpid(),
         started_UTC=datetime.datetime.now(datetime.timezone.utc).isoformat(), command=command,
-        preview=preview, job_timeout=job_timeout, authoritative_record=str(output/'HAR/har.json'))
+        preview=preview, source_mode=source_mode, job_timeout=job_timeout, authoritative_record=str(native_record))
     def save():
         (output/'job.json').write_text(json.dumps(record, indent=2)+'\n')
     def interrupted(signum, frame):
@@ -132,10 +156,10 @@ def run_job(deployment_file, previous, output, max_cycles=20, source_timeout=600
                 start_new_session=True, env={**os.environ, 'OPENBLAS_NUM_THREADS':'1', 'OMP_NUM_THREADS':'1'})
             record.update(status='running', child_pid=process.pid);save()
             rc=process.wait(timeout=job_timeout)
-        authoritative=json.loads((output/'HAR/har.json').read_text()) if (output/'HAR/har.json').exists() else {}
+        authoritative=json.loads(native_record.read_text()) if native_record.exists() else {}
         record.update(returncode=rc, native_status=authoritative.get('status','missing'),
-            status='converged' if accepted_status(rc,authoritative) else 'not_accepted_inspect_native_record')
-        if (output/'HAR/har.json').exists():record['native_record_sha256']=digest(output/'HAR/har.json')
+            status='converged' if accepted_status(rc,authoritative,source_mode) else 'not_accepted_inspect_native_record')
+        if native_record.exists():record['native_record_sha256']=digest(native_record)
     except BaseException as exc:
         record.update(status='interrupted_or_failed_requires_inspection',error=repr(exc))
         if process is not None:
@@ -157,13 +181,14 @@ def run_job(deployment_file, previous, output, max_cycles=20, source_timeout=600
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('action',choices=('inspect','run'));p.add_argument('deployment');p.add_argument('previous')
+    p.add_argument('--source-mode',choices=('continue','initial'),default='continue')
     p.add_argument('--output');p.add_argument('--max-cycles',type=int,default=20)
     p.add_argument('--source-timeout',type=int,default=600);p.add_argument('--fit-timeout',type=int,default=3600)
     p.add_argument('--job-timeout',type=int,default=86400);a=p.parse_args()
-    if a.action=='inspect':result=inspect_workflow(a.deployment,a.previous)
+    if a.action=='inspect':result=inspect_workflow(a.deployment,a.previous,a.source_mode)
     else:
         require(bool(a.output),'A new result directory is required')
-        result=run_job(a.deployment,a.previous,a.output,a.max_cycles,a.source_timeout,a.fit_timeout,a.job_timeout)
+        result=run_job(a.deployment,a.previous,a.output,a.max_cycles,a.source_timeout,a.fit_timeout,a.job_timeout,a.source_mode)
     print(json.dumps(result,indent=2))
     return 0 if a.action=='inspect' or result['status']=='converged' else 2
 

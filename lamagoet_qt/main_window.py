@@ -387,7 +387,7 @@ class MainWindow(QMainWindow):
         export_action.triggered.connect(self.export_grown_cif)
         toolbar.addAction(export_action)
         experimental_menu = self.menuBar().addMenu("Experimental")
-        disorder_action = QAction("Molecular disorder HAR continuation…", self)
+        disorder_action = QAction("Molecular disorder HAR…", self)
         disorder_action.triggered.connect(self._open_disorder_har)
         experimental_menu.addAction(disorder_action)
 

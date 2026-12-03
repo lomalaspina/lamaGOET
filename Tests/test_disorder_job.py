@@ -94,6 +94,47 @@ class DisorderJob(unittest.TestCase):
         self.assertTrue(kill.called);self.assertTrue(all(c.args[0]==process.pid for c in kill.call_args_list))
         result=json.loads((self.out/'job.json').read_text());self.assertEqual(result['status'],'interrupted_or_failed_requires_inspection')
 
+    def initial_deployment(self):
+        script=self.tools/'disorder_har_start.py';script.write_text('# fake initial test tool\n')
+        self.data['installed_sha256'][script.name]=job.digest(script)
+        self.data['initial_plan_supported']=True;self.save()
+        self.plan=self.root/'initial-plan.json';self.plan.write_text('{}')
+
+    def test_initial_preview_requires_compatible_deployment(self):
+        with self.assertRaisesRegex(ValueError,'continuation only'):
+            job.inspect_workflow(self.manifest,self.root/'plan.json','initial')
+        self.initial_deployment()
+        p=preview()|dict(schema='tonto_disorder_initial_plan_preview_v1',independent_parameters=None,
+                        site_scope='Full-cell sites')
+        with patch.object(job.subprocess,'run',return_value=subprocess.CompletedProcess([],0,json.dumps(p),'')) as run:
+            result=job.inspect_workflow(self.manifest,self.plan,'initial')
+        self.assertEqual(result['source_mode'],'initial');self.assertEqual(result['input_sha256'],job.digest(self.plan))
+        self.assertIn('inspect_initial_plan',run.call_args.args[0][2])
+        self.assertFalse(self.out.exists());self.assertFalse(self.plan.with_name(self.plan.name+'.initial-har.lock').exists())
+
+    def test_initial_dispatch_and_authoritative_status(self):
+        self.initial_deployment()
+        def popen(command,**kwargs):
+            self.assertEqual(command[1],str(self.tools/'disorder_har_start.py'))
+            self.assertEqual(command[2],str(self.plan));self.assertTrue(kwargs['start_new_session'])
+            (self.out/'initial-HAR').mkdir()
+            (self.out/'initial-HAR/start.json').write_text(json.dumps(self.native))
+            process=MagicMock();process.pid=123456789;process.wait.return_value=self.rc;return process
+        for i,(schema,status,consistent,rc,accepted) in enumerate([
+            ('tonto_complete_molecular_disorder_initial_HAR_v1','converged_complete_molecular_disorder_HAR',True,0,True),
+            ('tonto_complete_molecular_disorder_HAR_v1','converged_complete_molecular_disorder_HAR',True,0,False),
+            ('tonto_complete_molecular_disorder_initial_HAR_v1','running_outer_HAR',False,0,False),
+            ('tonto_complete_molecular_disorder_initial_HAR_v1','converged_complete_molecular_disorder_HAR',True,2,False)]):
+            self.out=self.root/f'initial-{i}';self.rc=rc
+            self.native=dict(schema=schema,status=status,self_consistent_HAR=consistent)
+            with patch.object(job,'inspect_workflow',return_value=preview()),patch.object(job.subprocess,'Popen',side_effect=popen):
+                result=job.run_job(self.manifest,self.plan,self.out,source_mode='initial')
+            self.assertEqual(result['status']=='converged',accepted)
+            self.assertEqual(result['authoritative_record'],str(self.out/'initial-HAR/start.json'))
+
+    def test_unknown_input_mode_rejected(self):
+        with self.assertRaisesRegex(ValueError,'input mode'):job.inspect_workflow(self.manifest,self.previous,'guess')
+
 
 class DisorderDialogTests(unittest.TestCase):
     @classmethod
@@ -114,6 +155,22 @@ class DisorderDialogTests(unittest.TestCase):
         self.assertIn('NOT independent atomic variables',text);self.assertIn('C1A: 0.35',text)
         d.show_preview(preview()|{'can_continue':False});self.assertFalse(d.start.isEnabled())
         d.show_preview(preview());d.previous.setText('/changed');self.assertFalse(d.start.isEnabled())
+        d.close();d.deleteLater();self.app.sendPostedEvents(None,QEvent.Type.DeferredDelete);self.app.processEvents()
+
+    def test_initial_mode_no_invented_esds_or_rank_and_invalidates_old_preview(self):
+        from PySide6.QtCore import QEvent
+        from lamagoet_qt.disorder_dialog import DisorderHarDialog
+        d=DisorderHarDialog();d.previous.setText('/old/accepted');d.output.setText('/new/result')
+        d.show_preview(preview());d.confirm.setChecked(True)
+        d.mode.setCurrentIndex(1)
+        self.assertFalse(d.start.isEnabled());self.assertEqual(d.previous.text(),'');self.assertFalse(d.confirm.isChecked())
+        p=preview()|dict(source_mode='initial',site_scope='Full-cell sites',independent_parameters=None,
+                        uncertainty='Starting populations only; no ESDs before fit')
+        for row in p['orbits']+p['sites']:row['conditional_esd']=None
+        d.show_preview(p);text=d.summary.toPlainText()
+        self.assertIn('starting value; not fitted',text);self.assertIn('checked during first native fit',text)
+        self.assertIn('Full-cell sites',text);self.assertNotIn('+/-',text)
+        d.confirm.setChecked(True);self.assertEqual(d.start.isEnabled(),os.name!='nt')
         d.close();d.deleteLater();self.app.sendPostedEvents(None,QEvent.Type.DeferredDelete);self.app.processEvents()
 
 
