@@ -2659,14 +2659,10 @@ TONTO_TO_CRYSTAL(){
 		echo "ERROR: invalid Crystal23 integral-screening setting" | tee -a "$JOBNAME.lst" >&2
 		exit 1
 	fi
-        if [[ "$METHOD" != "rhf" ]]; then
-                if [[ "$METHOD" == "uhf" ]]; then
-                        echo "$METHOD"  >> $JOBNAME.d12
-                else
-                        echo "DFT"  >> $JOBNAME.d12
-                        echo "$METHOD"  >> $JOBNAME.d12
-                        echo "END"  >> $JOBNAME.d12
-                fi
+        if ! _lamagoet_write_crystal_hamiltonian "$JOBNAME.d12" "$METHOD" \
+            "${MULTIPLICITY:-1}" "${CRYSTAL_SPINLOCK_CYCLES:-30}"; then
+            echo "ERROR: invalid Crystal23 spin/Hamiltonian settings" | tee -a "$JOBNAME.lst" >&2
+            exit 1
         fi
 ##      echo "END"  >> $JOBNAME.d12 is this extra??
 #       echo "XLGRID"  >> $JOBNAME.d12

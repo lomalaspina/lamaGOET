@@ -97,6 +97,7 @@ OPTION_DEFAULTS: dict[str, str] = {
     "CRYSTAL_LDREMO": "",
     "CRYSTAL_PARALLEL_BIN": "",
     "CRYSTAL_SETTING": "auto",
+    "CRYSTAL_SPINLOCK_CYCLES": "30",
     "CRYSTAL_TOLINTEG": "auto",
     "CRYSTAL_TONTO_BASIS_NAME": "",
     "DEFDEN": "false",

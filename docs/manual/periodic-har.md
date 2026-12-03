@@ -43,6 +43,53 @@ own import contracts; neither publication by itself validates these readers.
 
 ## Crystal23 interfaces
 
+### Open-shell DFT and spin locking
+
+With **Crystal23** selected and **Multiplicity** M greater than one, the
+**Crystal23 spin-lock cycles** entry appears directly below multiplicity.
+Its default is 30. Both local and cluster runners insert `SPIN` inside the
+`DFT` block for every selected DFT functional, and put `SPINLOCK` outside
+that block in the SCF controls. For PBE0, M=5 and 30 cycles:
+
+```text
+DFT
+SPIN
+PBE0
+END
+SPINLOCK
+4 30
+```
+
+The setting is applied to each newly generated HAR-cycle input, including
+restart attempts. Saved options use `CRYSTAL_SPINLOCK_CYCLES`; older option
+files without it default to 30. Only positive cycle counts are exposed here,
+not CRYSTAL's alternative negative energy-threshold convention. Singlet DFT
+inputs are unchanged. UHF also receives the lock for M>1; RHF with M>1 is
+rejected with a request to select UHF or DFT rather than silently changing
+the requested Hamiltonian.
+
+The [CRYSTAL23 manual](https://www.crystal.unito.it/include/manuals/crystal23.pdf)
+(SPINLOCK, pp. 128–129; SPIN, p. 140) defines the lock as the alpha-minus-beta
+electron count at all k points in the **calculation cell**, not the spin of
+each atom or each molecule. Its parity must match the cell electron count.
+lamaGOET does not infer a magnetic ordering, multiply a molecular spin by
+the number of molecules, or assign `ATOMSPIN` automatically. A centred
+conventional cell may be reduced by CRYSTAL: check the actual calculation
+cell and electronic occupations. Antiferromagnetic and broken-symmetry
+singlets require a separate explicit magnetic specification; M=1 here
+retains the existing restricted-DFT behavior.
+
+A finite lock is an initialization constraint, not evidence that the final
+state has the requested spin. The lock shifts orbital eigenvalues while
+active; convergence while still locked does not establish stability after
+release. Inspect the final spin and convergence, and choose suitable atomic
+spin initialization where needed. This input-writing feature does not remove
+Tonto's spin/import capability checks or certify a complete magnetic HAR.
+The existing changed-geometry Natrolite `GUESSYMP` validation is restricted
+to its closed-shell input contract. It is not extended by this option;
+unsupported spin-polarized restart attempts still fall back safely to a
+cold start rather than reusing an unvalidated density matrix.
+
 ### Geometry-only cycle zero and restart ordering
 
 Before the first Crystal23 SCF, both lamaGOET runners perform an isolated

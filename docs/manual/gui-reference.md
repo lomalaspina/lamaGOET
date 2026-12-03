@@ -83,7 +83,8 @@ compatible all-electron basis.
 | Entry | Key | Meaning |
 |---|---|---|
 | Charge | `CHARGE` | finite-fragment charge; also copied to CP2K cell charge |
-| Multiplicity | `MULTIPLICITY` | spin multiplicity; also copied to CP2K cell multiplicity |
+| Multiplicity | `MULTIPLICITY` | spin multiplicity; also copied to CP2K cell multiplicity; for Crystal23 M > 1 requests unrestricted DFT with cell spin difference M−1 |
+| Crystal23 spin-lock cycles | `CRYSTAL_SPINLOCK_CYCLES` | appears immediately below multiplicity only for Crystal23 and M > 1; default 30; see [spin-lock limitations](periodic-har.md#open-shell-dft-and-spin-locking) |
 | Wavelength | `WAVE` | diffraction wavelength in Å; opening a CIF adopts its `_diffrn_radiation_wavelength`, while reopening saved options preserves the explicitly saved value |
 | Significance cutoff | `FCUT` | before merging, applies as $F/u(F)$ for an $F$ target or $I/u(I)$ for an $F^2$ target with inverse-sigma weighting; SHELXL WGHT instead fits all merged observations and reports the conventional `gt` subset at $I>2u(I)$ |
 | SCF processors | `NUMPROC` | external electronic-structure process/thread count; selects parallel Crystal driver when >1 |

@@ -299,6 +299,7 @@ implements the algorithms introduced by [Levenberg
 | Variable | Default | Meaning |
 |---|---|---|
 | `CRYSTAL_SETTING` | `auto` | automatic, hexagonal (`h`), or rhombohedral (`r`) axes |
+| `CRYSTAL_SPINLOCK_CYCLES` | `30` | positive SCF cycle count for `SPINLOCK M-1 NCYC` when Crystal23 multiplicity M > 1; ignored for singlets and other engines |
 | `USEHMSYM` | `false` | use Hermann-Mauguin symbol route |
 | `DEFRAGNETW` | `false` | network-compound outputs/geometry path |
 | `USEGUESS` | `false` | request reuse of a verified compatible Crystal restart; otherwise start SCF afresh with a warning |

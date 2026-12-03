@@ -629,6 +629,21 @@ class MainWindow(QMainWindow):
         self.multiplicity.setRange(1, 50)
         self.multiplicity.setValue(1)
         form.addRow("Multiplicity", self.multiplicity)
+        self.crystal_spinlock_label = QLabel("Crystal23 spin-lock cycles")
+        self.crystal_spinlock_cycles = QSpinBox()
+        self.crystal_spinlock_cycles.setRange(1, 2147483647)
+        self.crystal_spinlock_cycles.setValue(30)
+        self.crystal_spinlock_cycles.setToolTip(
+            "For Crystal23 with multiplicity M > 1, use unrestricted DFT/SPIN "
+            "and lock alpha-minus-beta electrons to M-1 for this many SCF cycles "
+            "(SPINLOCK). M refers to the CRYSTAL calculation cell, not one atom "
+            "or molecule. The lock is not a guarantee of the final spin state; "
+            "check convergence and stability after release. RHF requires M=1; "
+            "choose UHF for open-shell Hartree-Fock."
+        )
+        form.addRow(self.crystal_spinlock_label, self.crystal_spinlock_cycles)
+        self.multiplicity.valueChanged.connect(self._crystal_spin_controls_changed)
+        self._crystal_spin_controls_changed()
         wave_row = QWidget()
         wave_layout = QHBoxLayout(wave_row)
         wave_layout.setContentsMargins(0, 0, 0, 0)
@@ -2511,6 +2526,7 @@ class MainWindow(QMainWindow):
         )
         self.charge.setValue(self._int_option("CHARGE", 0))
         self.multiplicity.setValue(self._int_option("MULTIPLICITY", 1))
+        self.crystal_spinlock_cycles.setValue(self._int_option("CRYSTAL_SPINLOCK_CYCLES", 30))
         self.wave.setText(self._option("WAVE", "0.71073"))
         dispersion_source = self._option("DISPERSION_SOURCE", "fprime")
         dispersion_source_index = self.dispersion_source.findData(
@@ -3498,8 +3514,14 @@ class MainWindow(QMainWindow):
         else:
             combo.setEditText(text)
 
+    def _crystal_spin_controls_changed(self, *_args) -> None:
+        visible = self.program.currentData() == "Crystal14" and self.multiplicity.value() > 1
+        self.crystal_spinlock_label.setVisible(visible)
+        self.crystal_spinlock_cycles.setVisible(visible)
+
     def _program_changed(self, *_args) -> None:
         program = self.program.currentData() or "Gaussian"
+        self._crystal_spin_controls_changed()
         old_method = self.method.currentText()
         if program in {"Gaussian", "optgaussian"}:
             old_method = gaussian_method_keyword(old_method)
@@ -4497,6 +4519,7 @@ class MainWindow(QMainWindow):
             "HKL": self.hkl_path.text().strip(),
             "CHARGE": self.charge.value(),
             "MULTIPLICITY": self.multiplicity.value(),
+            "CRYSTAL_SPINLOCK_CYCLES": self.crystal_spinlock_cycles.value(),
             "WAVE": self.wave.text().strip(),
             "FCUT": self.fcut.text().strip(),
             "NUMPROC": self.processors.value(),

@@ -302,6 +302,48 @@ _lamagoet_write_crystal_size() {
     printf '%s\n%s\n' "$keyword" "$requested" >> "$output_file"
 }
 
+# Write the Hamiltonian and optional SCF spin lock in one place for both
+# runners. CRYSTAL23 manual pp128-129/140: SPIN belongs INSIDE DFT, SPINLOCK
+# outside it. M-1 is alpha-beta electrons in the calculation cell, not per atom.
+# Validate before appending anything. Legacy singlet jobs keep their old input.
+_lamagoet_write_crystal_hamiltonian() {
+    local output_file=$1 method=$2 multiplicity=${3:-1} cycles=${4:-30}
+    local keyword
+    if [[ ! "$multiplicity" =~ ^[1-9][0-9]{0,9}$ ]] || \
+        (( multiplicity > 2147483647 )); then
+        printf 'lamaGOET: Crystal23 MULTIPLICITY must be a positive integer (at most 2147483647)\n' >&2
+        return 2
+    fi
+    keyword=$(_upper "$method")
+    if [[ -z "$method" || "$method" == *$'\n'* || "$method" == *$'\r'* ]]; then
+        printf 'lamaGOET: Crystal23 METHOD must be a single functional or HF keyword\n' >&2
+        return 2
+    fi
+    if (( multiplicity > 1 )); then
+        if [[ ! "$cycles" =~ ^[1-9][0-9]{0,9}$ ]] || (( cycles > 2147483647 )); then
+            printf 'lamaGOET: CRYSTAL_SPINLOCK_CYCLES must be a positive integer (at most 2147483647)\n' >&2
+            return 2
+        fi
+        case "$keyword" in
+            HF|RHF)
+                printf 'lamaGOET: restricted HF conflicts with MULTIPLICITY>1; choose UHF or a DFT functional\n' >&2
+                return 2 ;;
+        esac
+    fi
+    case "$keyword" in
+        HF|RHF) : ;; # CRYSTAL defaults to RHF.
+        UHF) printf '%s\n' "$method" >> "$output_file" ;;
+        *)
+            printf 'DFT\n' >> "$output_file"
+            if (( multiplicity > 1 )); then printf 'SPIN\n' >> "$output_file"; fi
+            printf '%s\nEND\n' "$method" >> "$output_file"
+            ;;
+    esac
+    if (( multiplicity > 1 )); then
+        printf 'SPINLOCK\n%d %d\n' "$((multiplicity - 1))" "$cycles" >> "$output_file"
+    fi
+}
+
 # Resolve an executable supplied either as a command name or as a path.  This
 # is kept separate from the Crystal launcher so it can be exercised with
 # harmless stub runners in the regression tests.
@@ -836,7 +878,7 @@ _lamagoet_report_crystal_energy() {
 
 export -f _upper _lower _lamagoet_gaussian_method_keyword \
     _lamagoet_crystal_tolinteg _lamagoet_write_crystal_ldremo \
-    _lamagoet_write_crystal_size \
+    _lamagoet_write_crystal_size _lamagoet_write_crystal_hamiltonian \
     _lamagoet_command_path _lamagoet_crystal_parallel_runner \
     _lamagoet_prepare_crystal_machinefile \
     _lamagoet_run_crystal_driver_quietly _lamagoet_run_crystal23 \
