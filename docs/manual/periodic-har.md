@@ -153,6 +153,48 @@ Crystal23 prediction was already good before atom-centred reconstruction; the
 loss appeared at this import boundary. The native path preserves the external
 basis and all retained off-cell blocks.
 
+#### Collinear unrestricted GRED
+
+The updated private Tonto reader accepts all-electron sources with either
+one or two collinear spin channels. For an unrestricted source the packed
+GRED density channels are **total** and **spin difference**, not alpha and
+beta individually:
+
+$$
+ P=P_\alpha+P_\beta,\qquad M=P_\alpha-P_\beta,\qquad
+ P_\alpha=(P+M)/2,\quad P_\beta=(P-M)/2.
+$$
+
+HAR evaluates the total charge density from $P$. The spin difference is
+retained separately. GRED's two Fock channels, in contrast, are alpha and
+beta; each is retained with the same atom/AO and lattice-block mapping.
+Neither is exposed as a closed-shell XCW reference. This is not an
+implementation of unrestricted periodic XCW or magnetic X-ray scattering.
+
+The native import rebuilds Tonto's **active in-memory Gaussian AO basis**
+from the source shells, primitive exponents and contractions. It does not
+edit the on-disk Tonto basis library. The separately selected Slater
+proatom library (normally Thakkar) remains in use for Hirshfeld partitioning.
+Reconstructed overlap is checked against CRYSTAL; matching a basis name or
+AO count is insufficient, and the overlap tolerance is not bypassed.
+
+Selecting **Native GRED** now means GRED for every multiplicity and method;
+there is **no automatic XML fallback**. An old Tonto executable may reject
+two-spin input with a closed-shell-only diagnostic: update Tonto as well as
+lamaGOET. A missing GRED file, ECP source, unsupported spin-channel count or
+inconsistent cell mapping fails explicitly. Select **Legacy XML** only when
+that compatibility path is actually intended and its source basis is matched.
+The previous silent multiplicity-dependent fallback could expose a basis
+ordering mismatch even though the preceding unrestricted SCF had converged.
+
+Both density channels are tested independently, including a compensated
+spin source with zero net spin but nonzero local spin density. These import
+checks do not establish a physical magnetic ordering, unlocked SCF stability,
+or permit an arbitrary magnetic supercell to be reduced to a smaller
+diffraction cell. Existing cell-consistency and closed-shell periodic-XCW
+guards remain in force. The separate restart-reuse restrictions above are
+unchanged.
+
 ### Legacy XML
 
 The XML path remains available for reproducibility and compatibility. When an

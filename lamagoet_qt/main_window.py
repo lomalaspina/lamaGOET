@@ -815,7 +815,10 @@ class MainWindow(QMainWindow):
         self.crystal_density_interface.addItem("Legacy XML", "xml")
         self.crystal_density_interface.setToolTip(
             "Native GRED imports Crystal23's atom-resolved periodic basis and "
-            "density directly. Legacy XML retains the former compatibility "
+            "total density directly, for one or two collinear spin channels "
+            "with an updated Tonto. Your selection is never changed to XML "
+            "because of multiplicity; unsupported input fails explicitly. "
+            "Legacy XML retains the former compatibility "
             "path and requires a matching Tonto library basis for external "
             "Crystal23 basis definitions."
         )

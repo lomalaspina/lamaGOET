@@ -1000,8 +1000,9 @@ class RunnerRegressionTest(unittest.TestCase):
             with self.subTest(runner=name):
                 support = function_body(text, "CRYSTAL_GRED_IMPORT_SUPPORTED")
                 self.assertIn("LAMAGOET_CRYSTAL_DENSITY_INTERFACE", support)
-                self.assertIn('MULTIPLICITY:-1', support)
-                self.assertIn("uhf|uks|ublyp", support)
+                self.assertNotIn('MULTIPLICITY', support)
+                self.assertNotIn('METHOD', support)
+                self.assertIn('no automatic fallback', support)
                 proatom = function_body(
                     text, "CRYSTAL_GRED_TONTO_PROATOM_BASIS"
                 )
@@ -1081,11 +1082,11 @@ class RunnerRegressionTest(unittest.TestCase):
         os.name == "posix" and shutil.which("bash"),
         "generated Crystal23 interface-selection test requires bash",
     )
-    def test_crystal_har_interface_falls_back_to_xml_for_unsupported_cases(self):
+    def test_crystal_har_interface_honors_explicit_selection_for_all_spins(self):
         cases = (
             ({"METHOD": "BLYP", "MULTIPLICITY": "1"}, "GRED"),
-            ({"METHOD": "UHF", "MULTIPLICITY": "1"}, "XML"),
-            ({"METHOD": "BLYP", "MULTIPLICITY": "3"}, "XML"),
+            ({"METHOD": "UHF", "MULTIPLICITY": "1"}, "GRED"),
+            ({"METHOD": "BLYP", "MULTIPLICITY": "3"}, "GRED"),
             (
                 {
                     "METHOD": "BLYP",

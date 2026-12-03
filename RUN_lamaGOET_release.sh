@@ -837,17 +837,13 @@ READ_ORCA_FCHK(){
 }
 
 CRYSTAL_GRED_IMPORT_SUPPORTED(){
-	# The compact native reader currently covers the all-electron restricted
-	# CRYSTAL23 contract.  Keep the established XML path for unrestricted jobs
-	# and as an explicit compatibility override.
+	# Honor the selected interface for both one- and two-spin calculations.
+	# Tonto validates the source capability; never silently substitute XML.
 	case "$(_lower "${LAMAGOET_CRYSTAL_DENSITY_INTERFACE:-gred}")" in
+		gred) return 0 ;;
 		xml) return 1 ;;
+		*) echo "ERROR: unknown CRYSTAL density interface; choose gred or xml (no automatic fallback)." >&2; exit 2 ;;
 	esac
-	[[ "${MULTIPLICITY:-1}" == "1" ]] || return 1
-	case "$(_lower "${METHOD:-rhf}")" in
-		uhf|uks|ublyp|ub3lyp|upbe|upbepbe|upbe0|upbe1pbe) return 1 ;;
-	esac
-	return 0
 }
 
 CRYSTAL_DENSITY_ARTIFACT_READY(){
