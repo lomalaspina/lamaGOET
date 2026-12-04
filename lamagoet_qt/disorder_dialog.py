@@ -43,6 +43,8 @@ class DisorderHarDialog(QDialog):
         self.summary=QPlainTextEdit();self.summary.setReadOnly(True);layout.addWidget(self.summary)
         self.status=QLabel('Inspect the accepted ensemble before starting. No calculation has been launched.')
         self.status.setWordWrap(True);layout.addWidget(self.status)
+        self.prepare_inputs=QPushButton('Prepare explicit configuration inputs… (no SCF)')
+        self.prepare_inputs.clicked.connect(self.prepare_selected);layout.addWidget(self.prepare_inputs)
         buttons=QHBoxLayout();layout.addLayout(buttons)
         self.inspect=QPushButton('Verify and preview populations');self.inspect.clicked.connect(self.inspect_selected)
         self.start=QPushButton('Continue molecular disorder HAR');self.start.clicked.connect(self.start_selected)
@@ -75,6 +77,7 @@ class DisorderHarDialog(QDialog):
         busy=self.busy() if hasattr(self,'process') else False
         self.inputs.setEnabled(not busy);self.confirm.setEnabled(not busy)
         self.inspect.setEnabled(not busy);self.close_button.setEnabled(not busy)
+        self.prepare_inputs.setEnabled(not busy and os.name!='nt')
         self.stop.setEnabled(busy and self.action=='run')
         self.start.setEnabled(not busy and bool(self.preview and self.preview.get('can_continue')) and
                               self.confirm.isChecked() and bool(self.output.text().strip()) and os.name!='nt')
@@ -110,6 +113,12 @@ class DisorderHarDialog(QDialog):
                             else 'Starting guarded HAR; progress and logs are retained in the new result directory.')
 
     def inspect_selected(self):self.launch('inspect')
+
+    def prepare_selected(self):
+        if self.busy():return
+        from .disorder_prepare_dialog import DisorderPrepareDialog
+        dialog=DisorderPrepareDialog(self,self.deployment.text().strip())
+        dialog.exec()  # Preparation cannot silently replace the accepted fit or main job.
 
     def start_selected(self):
         if self.start.isEnabled():self.launch('run')

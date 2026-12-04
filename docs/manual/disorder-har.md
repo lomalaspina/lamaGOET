@@ -2,16 +2,18 @@
 
 ## What is available
 
-The separate **Experimental → Molecular disorder HAR** window starts from an
-explicit verified-source fit plan or continues an accepted molecular disorder
+The separate **Experimental → Molecular disorder HAR** window can prepare
+explicit configuration recipes, start from a verified-source fit plan, or
+continue an accepted molecular disorder
 fit using the compatible private Tonto tools. It alternates complete molecular RHF densities
 with joint structural/population refinements and checks an independent outer
 fixed point. It does **not** alter the ordinary HAR panel, loaded CIF or normal
 Tonto executable.
 
 :::{warning}
-This is not yet a general disorder job builder. The window needs a verified
-initial source/fit plan or an accepted fit, with original provenance files.
+This is not yet an automatic disorder job builder. Input preparation needs an
+explicit configuration recipe; starting HAR needs a verified initial source/fit
+plan or an accepted fit, with original provenance files.
 It does not infer complete
 molecules from a split-site CIF or import SHELXL PART/FVAR instructions.
 Periodic, charged, open-shell and external-QC disorder sources are not supported
@@ -175,6 +177,51 @@ compensating changes. Identity, symmetry, electronic model, observations,
 weights, priors and scale policy must remain unchanged.
 
 ## Using the molecular disorder window
+
+### Preparing explicit configuration inputs
+
+The **Prepare explicit configuration inputs… (no SCF)** button opens a separate
+input-only dialog. Select the validated `deployment.json`, an explicit recipe
+JSON file, and a new preparation directory whose parent already exists. Confirm
+that the recipe describes the intended complete molecules and group correlations,
+then click **Prepare input files only**. The loaded main-job CIF and settings
+are not changed. No SCF or refinement is launched by this button.
+
+Two existing native recipe schemas are supported:
+
+- `tonto_explicit_P1_disorder_group_job_v1`: one P1 assembly whose common and
+  alternative groups are explicitly recorded in the input CIF.
+- `tonto_explicit_general_disorder_groups_v1`: explicit unwrapped full-cell
+  sites, assemblies, complete joint choices and probabilities. This includes
+  symmetry-exclusive configurations and several assemblies, without assuming
+  their statistical independence.
+
+These are recipes for complete configurations, not arbitrary CIFs, reporting
+CIFs, SHELXL instruction files, or initial fit plans. Preparation calls the
+validated native Python preparer and preserves its original-label, symmetry,
+occupancy, whole-molecule and integer-electron checks. Explicit geometry-responsive
+riding groups are retained. Unsupported fixed-reference outer-HAR riding is
+rejected before preparation; DELU is not enabled by this interface.
+
+The summary reports the number of complete states and distinct QM representatives,
+integer electron counts, starting orbit weights and independent population count.
+Symmetry-related exclusive states can therefore give two states but only one QM
+representative and no free population. These are **input counts and starting
+values**, not refined populations, ESDs, rank verification or molecular-completeness
+proof. A human still has to specify a chemically meaningful complete model.
+
+The output retains `preparation.json`, the hash-checked GUI receipt
+`gui-preparation.json`, original CIF/reflection copies, the prepared `source-run/`
+and future `fit-plan.json`. The source family is explicitly **not run or verified**.
+Run and verify it using the bounded `disorder_sources.py run` interface from the
+same deployment before using the initial-fit mode below. Do not launch another
+source family if an equivalent calculation is already active or completed; reuse
+requires a verified identity mapping, not simply a similar filename. Existing
+result directories are refused, and failed partial outputs must be retained for
+inspection rather than overwritten. Graphical group assignment and an automatic
+source-to-HAR submission wizard are not provided by this preparation dialog.
+
+### Starting or continuing HAR from verified sources
 
 1. Start lamaGOET inside Linux/WSL and open **Experimental → Molecular disorder
    HAR**. Native-Windows execution is not offered by this route.
