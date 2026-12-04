@@ -86,12 +86,24 @@ from disorder_har_start import inspect_initial_plan
 print(json.dumps(inspect_initial_plan(sys.argv[2]),allow_nan=False))
 '''
 
+PREPARED_INSPECT_CODE = '''
+import json,sys
+sys.path.insert(0,sys.argv[1])
+from disorder_prepared_har import inspect_prepared
+print(json.dumps(inspect_prepared(sys.argv[2]),allow_nan=False))
+'''
+
 
 def inspect_workflow(deployment_file, previous, source_mode='continue'):
-    require(source_mode in ('continue','initial'), 'Unknown disorder input mode')
+    require(source_mode in ('continue','initial','prepared'), 'Unknown disorder input mode')
     path, data = deployment(deployment_file)
     previous = Path(previous).expanduser().resolve()
-    if source_mode == 'initial':
+    if source_mode == 'prepared':
+        require(data.get('prepared_plan_supported') is True and 'disorder_prepared_har.py' in data['installed_sha256'],
+                'Select a validated prepared-source HAR deployment; this deployment cannot submit prepared inputs.')
+        require((previous/'preparation.json').is_file(), 'Choose the prepared directory containing preparation.json')
+        code=PREPARED_INSPECT_CODE; expected_schema='tonto_prepared_molecular_disorder_preview_v1'
+    elif source_mode == 'initial':
         require(data.get('initial_plan_supported') is True and 'disorder_har_start.py' in data['installed_sha256'],
                 'This deployment supports continuation only. Select a validated initial-plan deployment.')
         require(previous.is_file(), 'Choose a verified initial fit-plan JSON file')
@@ -104,11 +116,21 @@ def inspect_workflow(deployment_file, previous, source_mode='continue'):
         env={**os.environ, 'OPENBLAS_NUM_THREADS':'1', 'OMP_NUM_THREADS':'1'})
     require(process.returncode == 0, 'Native provenance/symmetry/covariance verification failed:\n'+process.stderr[-6000:])
     result = json.loads(process.stdout)
-    require(result.get('schema') == expected_schema and result.get('verified') is True,
-            'No authoritative native preview returned')
+    require(result.get('schema') == expected_schema, 'No authoritative native preview returned')
+    if source_mode=='prepared':
+        # Input integrity is not a QM certificate. Preserve the native distinction.
+        verified=result.get('source_QM_verified')
+        require(type(verified) is bool and type(result.get('can_start')) is bool and
+                result.get('self_consistent_HAR') is False and
+                result.get('initial_source_action') == ('reuse_verified' if verified else 'run_once'),
+                'No authoritative prepared source-state audit returned')
+        result['can_continue']=result['can_start']
+    else:
+        require(result.get('verified') is True, 'No authoritative native preview returned')
+    receipt=(previous if source_mode=='initial' else previous/('preparation.json' if source_mode=='prepared' else 'workflow.json'))
     result.update(deployment=str(path), deployment_sha256=digest(path),
                   input_path=str(previous), source_mode=source_mode,
-                  input_sha256=digest(previous if source_mode=='initial' else previous/'workflow.json'))
+                  input_sha256=digest(receipt))
     if source_mode=='continue':
         result.update(previous_workflow=str(previous),workflow_sha256=result['input_sha256'],
                       can_continue=not (previous/'outer-har-execution.lock').exists(), site_scope='ASU sites')
@@ -122,8 +144,10 @@ def bounds(max_cycles, source_timeout, fit_timeout, job_timeout):
 
 
 def accepted_status(returncode, result, source_mode='continue'):
-    schema=('tonto_complete_molecular_disorder_initial_HAR_v1' if source_mode=='initial'
-            else 'tonto_complete_molecular_disorder_HAR_v1')
+    schema={'continue':'tonto_complete_molecular_disorder_HAR_v1',
+            'initial':'tonto_complete_molecular_disorder_initial_HAR_v1',
+            'prepared':'tonto_prepared_molecular_disorder_HAR_v1'}.get(source_mode)
+    require(schema is not None,'Unknown disorder input mode')
     return (returncode == 0 and result.get('schema') == schema
             and result.get('status') == 'converged_complete_molecular_disorder_HAR'
             and result.get('self_consistent_HAR') is True)
@@ -141,9 +165,11 @@ def run_job(deployment_file, previous, output, max_cycles=20, source_timeout=600
     preview = inspect_workflow(path, previous, source_mode=source_mode)
     require(preview['can_continue'], 'This seed already started a continuation; inspect its retained lock/output')
     output.mkdir(parents=True, exist_ok=False)
-    script='disorder_har_start.py' if source_mode=='initial' else 'disorder_har.py'
-    native_dir=output/('initial-HAR' if source_mode=='initial' else 'HAR')
-    native_record=native_dir/('start.json' if source_mode=='initial' else 'har.json')
+    script,subdir,receipt={'continue':('disorder_har.py','HAR','har.json'),
+        'initial':('disorder_har_start.py','initial-HAR','start.json'),
+        'prepared':('disorder_prepared_har.py','prepared-HAR','prepared-HAR.json')}[source_mode]
+    native_dir=output/subdir
+    native_record=native_dir/receipt
     command = [data['python'], str(path.parent/script), str(previous), str(native_dir),
         '--source-executable', data['source_executable'], '--basis-library', data['basis_library'],
         '--fit-executable', data['fit_executable'], '--max-cycles', str(max_cycles),
@@ -188,7 +214,7 @@ def run_job(deployment_file, previous, output, max_cycles=20, source_timeout=600
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('action',choices=('inspect','run'));p.add_argument('deployment');p.add_argument('previous')
-    p.add_argument('--source-mode',choices=('continue','initial'),default='continue')
+    p.add_argument('--source-mode',choices=('continue','initial','prepared'),default='continue')
     p.add_argument('--output');p.add_argument('--max-cycles',type=int,default=20)
     p.add_argument('--source-timeout',type=int,default=600);p.add_argument('--fit-timeout',type=int,default=3600)
     p.add_argument('--job-timeout',type=int,default=86400);a=p.parse_args()

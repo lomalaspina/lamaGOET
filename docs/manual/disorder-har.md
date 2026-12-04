@@ -3,7 +3,8 @@
 ## What is available
 
 The separate **Experimental → Molecular disorder HAR** window can prepare
-explicit configuration recipes, start from a verified-source fit plan, or
+explicit configuration recipes, calculate their initial sources and start HAR,
+start from a verified-source fit plan, or
 continue an accepted molecular disorder
 fit using the compatible private Tonto tools. It alternates complete molecular RHF densities
 with joint structural/population refinements and checks an independent outer
@@ -12,8 +13,9 @@ Tonto executable.
 
 :::{warning}
 This is not yet an automatic disorder job builder. Input preparation needs an
-explicit configuration recipe; starting HAR needs a verified initial source/fit
-plan or an accepted fit, with original provenance files.
+explicit configuration recipe. Starting HAR accepts a completed preparation,
+a verified initial source/fit plan or an accepted fit, with original provenance
+files. A preparation alone does not certify a QM density.
 It does not infer complete
 molecules from a split-site CIF or import SHELXL PART/FVAR instructions.
 Periodic, charged, open-shell and external-QC disorder sources are not supported
@@ -213,13 +215,23 @@ proof. A human still has to specify a chemically meaningful complete model.
 The output retains `preparation.json`, the hash-checked GUI receipt
 `gui-preparation.json`, original CIF/reflection copies, the prepared `source-run/`
 and future `fit-plan.json`. The source family is explicitly **not run or verified**.
-Run and verify it using the bounded `disorder_sources.py run` interface from the
-same deployment before using the initial-fit mode below. Do not launch another
-source family if an equivalent calculation is already active or completed; reuse
-requires a verified identity mapping, not simply a similar filename. Existing
-result directories are refused, and failed partial outputs must be retained for
-inspection rather than overwritten. Graphical group assignment and an automatic
-source-to-HAR submission wizard are not provided by this preparation dialog.
+With a compatible prepared-source HAR deployment, **Use prepared inputs for HAR…**
+transfers its directory to the parent window. This button does **not** start a
+calculation: verify the preview, choose a new result directory and explicitly
+confirm in the parent window before starting. Closing the preparation dialog
+without that button leaves the parent selection unchanged.
+
+The prepared mode runs an untouched source family once, verifies every required
+complete density, and then starts the initial joint fit and outer HAR. If all
+sources have already passed native verification, it reuses them instead. An
+active, partial or failed family is refused, not silently restarted. Legacy
+deployments retain input-only preparation: use their bounded
+`disorder_sources.py run` interface and verified initial-fit mode, or select a
+new compatible deployment. Do not launch a second equivalent family. Reuse
+requires verified identity and geometry, not simply a similar filename. Existing
+result directories are refused, and partial outputs remain for inspection.
+Graphical group assignment and automatic chemical model construction are still
+not provided.
 
 ### Starting or continuing HAR from verified sources
 
@@ -235,7 +247,11 @@ source-to-HAR submission wizard are not provided by this preparation dialog.
      V1/V2 fixed-density or V3 explicit riding-H JSON plan. Its initial
      complete conditional densities must already have passed source verification.
      This mode requires a deployment that includes `disorder_har_start.py`.
-   Neither input is just a reporting CIF, a generic wavefunction file or a
+   - **Prepared configurations (calculate/reuse sources)** takes a completed
+     native preparation directory containing `preparation.json`. It requires
+     `prepared_plan_supported=true` in the validated deployment and its
+     hash-checked `disorder_prepared_har.py` controller.
+   None of these inputs is just a reporting CIF, a generic wavefunction file or a
    `har.json` directory. Changing the mode clears the old selection/preview.
 4. Click **Verify and preview populations**. This is read-only: it verifies
    source provenance and model identity without starting an SCF or fit.
@@ -244,11 +260,17 @@ source-to-HAR submission wizard are not provided by this preparation dialog.
    with no ESDs or claim of structural rank. Orbit populations are distinct from
    their linked site occupancies; initial-plan sites are explicitly full-cell
    sites, while an accepted-fit preview lists the asymmetric unit.
+   Prepared mode instead shows QM representative counts, integer electron counts
+   and starting orbit weights, with an explicit **not run** or **verified reuse**
+   status. It does not invent fitted values, ESDs or a structural-rank certificate.
 5. Choose a new, nonexistent result directory outside the accepted input and
    deployment. Set finite cycle, per-source, per-fit and whole-job time bounds.
    Confirm that this explicit complete-molecule model is intended, then start.
    Initial mode reuses the completed source densities for the first joint fit;
    only after that fit is accepted does it enter the outer QM/refinement loop.
+   Prepared mode calculates unrun initial sources first; verified completed
+   sources are not repeated. Changed-geometry sources are still calculated
+   during the subsequent outer HAR cycles.
 6. Monitor the recorded status. **Stop this continuation** terminates only this
    launcher's private process group and retains its logs. It does not stop
    unrelated ordinary HAR calculations. Keep the window open while it runs.
@@ -313,7 +335,9 @@ are enabled by this addition.
 The new directory retains `job.json` and `process.log`; `HAR/har.json` is the
 native outer status for continuation. Initial mode instead retains
 `initial-HAR/start.json`, `initial-HAR/initial-fit/` and
-`initial-HAR/HAR/har.json`. `job.json` identifies the authoritative record.
+`initial-HAR/HAR/har.json`. Prepared mode retains
+`prepared-HAR/prepared-HAR.json`; its initial fit and outer records are under
+`prepared-HAR/initial-HAR/`. `job.json` identifies the authoritative record.
 Per-cycle source receipts, accepted fits and outer certificates are retained.
 Only `converged_complete_molecular_disorder_HAR` with
 `self_consistent_HAR=true` and successful process completion is accepted by the
@@ -324,6 +348,9 @@ An exclusive seed lock prevents a second continuation from repeating the same
 run. Initial mode similarly retains a `.initial-har.lock` sidecar beside the
 generated input plan, including after failure; the plan contents and original
 CIF are not changed. The first fit must pass before any new source cycle starts.
+Prepared mode also claims `prepared-har-execution.lock` in the preparation
+directory. Its original preparation receipt remains historical and unchanged;
+the separate source receipts record whether QM has actually completed.
 Changed input provenance or executable hashes are rejected at that handoff.
 To continue a genuinely bounded, unfinished calculation, first inspect its
 records and select its **last accepted fit** as the new seed, with a fresh
@@ -362,8 +389,15 @@ alternatives, not claimed as an experimental disorder result:
   unchanged $10^{-9}$ outer criteria. Cell-boundary image transport, retained
   joint covariance and result-file handoff were checked independently. This is
   not a fit to the confidential experimental structure or an ESD-coverage test.
+- A separate preparation-to-full-HAR integration started from newly displaced
+  synthetic mirror-methanol geometry, calculated its two complete 18-electron
+  RHF sources, and converged in seven outer cycles with the same four
+  $10^{-9}$ criteria. It retained linked riding H and one population/complement;
+  the fitted population was 0.370000000005. GUI lifecycle tests separately check
+  explicit handoff, read-only audits, verified reuse, duplicate/partial-family
+  refusal and the authoritative status without repeating this numerical run.
 
-Still required are the initial-model/group-building GUI, matched experimental
+Still required are graphical initial-model/group assignment, matched experimental
 restrained comparisons, broader electronic-source support and appropriate
 population-boundary uncertainty treatment. The application does not convert a
 numerical fixed point or reduced residual into proof of a microscopic disorder

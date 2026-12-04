@@ -12,7 +12,7 @@ class DisorderPrepareDialog(QDialog):
     def __init__(self,parent=None,deployment_file=''):
         super().__init__(parent)
         self.setWindowTitle('Prepare explicit disorder inputs — no SCF')
-        self.resize(780,590);self.buffer='';self.result=None
+        self.resize(780,590);self.buffer='';self.result=None;self.handoff_requested=False
         layout=QVBoxLayout(self)
         note=QLabel('Prepare an explicit general-group or single-assembly P1 JSON recipe. '
             'Complete molecules, group membership, joint populations and riding groups must already be declared. '
@@ -32,8 +32,10 @@ class DisorderPrepareDialog(QDialog):
         self.status.setWordWrap(True);layout.addWidget(self.status)
         buttons=QHBoxLayout();layout.addLayout(buttons)
         self.prepare=QPushButton('Prepare input files only');self.prepare.clicked.connect(self.start_preparation)
+        self.use_prepared=QPushButton('Use prepared inputs for HAR…')
+        self.use_prepared.clicked.connect(self.request_handoff)
         self.close_button=QPushButton('Close');self.close_button.clicked.connect(self.reject)
-        buttons.addWidget(self.prepare);buttons.addWidget(self.close_button)
+        buttons.addWidget(self.prepare);buttons.addWidget(self.use_prepared);buttons.addWidget(self.close_button)
         self.process=QProcess(self);self.process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
         self.process.readyReadStandardOutput.connect(self.read_output)
         self.process.finished.connect(self.finished);self.process.errorOccurred.connect(self.process_error)
@@ -42,7 +44,7 @@ class DisorderPrepareDialog(QDialog):
     def busy(self):return self.process.state()!=QProcess.ProcessState.NotRunning
 
     def invalidate(self):
-        self.result=None
+        self.result=None;self.handoff_requested=False
         if hasattr(self,'confirm'):self.confirm.setChecked(False)
         self.update_buttons()
 
@@ -52,6 +54,13 @@ class DisorderPrepareDialog(QDialog):
         self.inputs.setEnabled(not busy);self.confirm.setEnabled(not busy);self.close_button.setEnabled(not busy)
         self.prepare.setEnabled(not busy and self.result is None and self.confirm.isChecked() and os.name!='nt' and
                                 all(w.text().strip() for w in (self.deployment,self.recipe,self.output)))
+        self.use_prepared.setEnabled(not busy and bool(self.result and self.result.get('prepared_plan_supported') is True)
+                                     and os.name!='nt')
+
+    def request_handoff(self):
+        if not self.use_prepared.isEnabled():return
+        self.handoff_requested=True
+        self.accept()  # Select input only. The parent still requires verification and confirmation.
 
     def browse(self,kind):
         if kind=='output':
@@ -84,7 +93,10 @@ class DisorderPrepareDialog(QDialog):
         if data.get('riding_model'):lines.append(f"Riding H: {data['riding_model']}; {data['riding_groups']} explicit groups")
         lines+=['','QM sources are NOT RUN or verified. No fitted parameters or ESDs.',
                 'Prepared source directory: '+data['source_run'],'Future fit plan: '+data['fit_plan'],'',
-                'Run and verify the complete source family before selecting that fit plan for initial HAR.',
+                ('Use prepared inputs for HAR to select this preparation in the parent window; '
+                 'verification and explicit confirmation are still required before any calculation.'
+                 if data.get('prepared_plan_supported') is True else
+                 'Run and verify the complete source family before selecting that fit plan for initial HAR.'),
                 'Do not submit another source family if an equivalent one is already running or completed.',
                 '',*data['limitations']]
         self.summary.setPlainText('\n'.join(lines));self.result=data;self.update_buttons()

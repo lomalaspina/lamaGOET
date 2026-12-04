@@ -85,6 +85,8 @@ def prepare_recipe(deployment_file, recipe, output):
                 'Prepared input changed: '+name)
     result=preparation_summary(output,record)
     result.update(deployment=str(path),deployment_sha256=digest(path),recipe=str(recipe),recipe_sha256=before,
+        prepared_plan_supported=tools.get('prepared_plan_supported') is True and
+                                'disorder_prepared_har.py' in tools['installed_sha256'],
         native_record_sha256=digest(native_record),command=command,returncode=process.returncode,
         finished_UTC=datetime.datetime.now(datetime.timezone.utc).isoformat())
     with (output/'gui-preparation.json').open('x') as stream:

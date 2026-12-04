@@ -15,13 +15,14 @@ class DisorderHarDialog(QDialog):
         self.setWindowTitle('Molecular disorder HAR — experimental')
         self.resize(850, 700);self.preview=None;self.action=None;self.buffer='';self.active_output=None
         layout=QVBoxLayout(self)
-        note=QLabel('Use an explicit verified-source initial plan or continue an accepted molecular disorder fit. '
+        note=QLabel('Use explicit prepared configurations, a verified-source initial plan or an accepted molecular disorder fit. '
             'Complete neutral RHF molecules only — not periodic disorder, automatic SHELXL PART/FVAR import, '
             'or the ordinary HAR options. The main job/CIF is not changed.')
         note.setWordWrap(True);layout.addWidget(note)
         self.inputs=QWidget();form=QFormLayout(self.inputs);layout.addWidget(self.inputs)
         self.mode=QComboBox();self.mode.addItem('Continue an accepted fit','continue')
-        self.mode.addItem('Initial fit from verified completed QM sources','initial');form.addRow('Starting point',self.mode)
+        self.mode.addItem('Initial fit from verified completed QM sources','initial')
+        self.mode.addItem('Prepared configurations (calculate/reuse sources)','prepared');form.addRow('Starting point',self.mode)
         self.deployment=QLineEdit();self.previous=QLineEdit();self.output=QLineEdit()
         self.previous_label=QLabel('Accepted fit directory (workflow.json)')
         self.deployment_directory=str(deployment_directory)
@@ -59,19 +60,21 @@ class DisorderHarDialog(QDialog):
         self.update_buttons()
 
     def mode_changed(self):
-        initial=self.mode.currentData()=='initial'
+        mode=self.mode.currentData()
         self.previous.clear();self.preview=None;self.confirm.setChecked(False)
-        self.previous_label.setText('Verified initial fit-plan JSON' if initial else 'Accepted fit directory (workflow.json)')
-        self.start.setText('Start molecular disorder HAR' if initial else 'Continue molecular disorder HAR')
+        self.previous_label.setText({'initial':'Verified initial fit-plan JSON',
+            'prepared':'Prepared directory (preparation.json)','continue':'Accepted fit directory (workflow.json)'}[mode])
+        self.start.setText('Continue molecular disorder HAR' if mode=='continue' else 'Start molecular disorder HAR')
         self.summary.clear()
-        self.status.setText('Verify the selected input before starting; initial sources are reused, not recalculated.')
+        self.status.setText('Verify the selected input before starting. Prepared sources are calculated only if unrun; '
+                            'completed sources must pass verification before reuse.')
         self.update_buttons()
 
     def busy(self):
         return self.process.state()!=QProcess.ProcessState.NotRunning
 
     def invalidate(self):
-        self.preview=None;self.update_buttons()
+        self.preview=None;self.confirm.setChecked(False);self.update_buttons()
 
     def update_buttons(self):
         busy=self.busy() if hasattr(self,'process') else False
@@ -88,7 +91,8 @@ class DisorderHarDialog(QDialog):
         elif kind=='previous':
             if self.mode.currentData()=='initial':
                 value,_=QFileDialog.getOpenFileName(self,'Select verified initial fit plan','','JSON plans (*.json)')
-            else:value=QFileDialog.getExistingDirectory(self,'Select accepted fit with workflow.json')
+            else:value=QFileDialog.getExistingDirectory(self,'Select prepared inputs with preparation.json' if
+                    self.mode.currentData()=='prepared' else 'Select accepted fit with workflow.json')
         else:
             value,_=QFileDialog.getSaveFileName(self,'Choose a NEW result directory name (not a file)','','All names (*)')
         if value:getattr(self,kind).setText(value)
@@ -118,7 +122,18 @@ class DisorderHarDialog(QDialog):
         if self.busy():return
         from .disorder_prepare_dialog import DisorderPrepareDialog
         dialog=DisorderPrepareDialog(self,self.deployment.text().strip())
-        dialog.exec()  # Preparation cannot silently replace the accepted fit or main job.
+        dialog.exec()
+        if dialog.handoff_requested:
+            self.select_prepared(dialog.result)
+
+    def select_prepared(self,result):
+        # An explicit button transfers only the paths, never an acceptance flag.
+        self.mode.setCurrentIndex(self.mode.findData('prepared'))
+        self.deployment.setText(result['deployment']);self.previous.setText(result['output'])
+        self.preview=None;self.confirm.setChecked(False);self.summary.clear()
+        self.status.setText('Prepared inputs selected. Verify and preview, choose a new result directory, '
+                            'then confirm before starting. No SCF or fit was launched.')
+        self.update_buttons()
 
     def start_selected(self):
         if self.start.isEnabled():self.launch('run')
@@ -128,6 +143,17 @@ class DisorderHarDialog(QDialog):
 
     def show_preview(self,data):
         self.preview=data
+        if data.get('source_mode')=='prepared':
+            action=('Completed initial sources verified; they will be reused.' if data['source_QM_verified'] else
+                    'Initial sources are NOT RUN or QM-verified. Starting will calculate each representative once.')
+            lines=[f"Prepared QM representatives: {data['QM_representatives']}; independent population parameters: {data['free_population_parameters']}",
+                'Integer electrons per representative: '+', '.join(map(str,data['electrons_per_representative'])),
+                'Starting orbit weights: '+', '.join(f'{p:.8g}' for p in data['starting_orbit_weights']),
+                '',action,'No fitted parameters, ESDs or structural-rank claim from preparation.',
+                'Changed-geometry sources will be calculated during outer HAR.',
+                'Only a completed outer certificate establishes HAR convergence.']
+            if not data['can_continue']:lines.append('This preparation is already claimed. Inspect its retained lock/output; do not repeat it.')
+            self.summary.setPlainText('\n'.join(lines));self.update_buttons();return
         initial=data.get('source_mode')=='initial'
         count=data['independent_parameters'] if data['independent_parameters'] is not None else 'checked during first native fit'
         def esd(row):
@@ -150,13 +176,15 @@ class DisorderHarDialog(QDialog):
     def poll_record(self):
         if self.action!='run' or self.active_output is None:return
         try:
-            initial=self.mode.currentData()=='initial'
-            path=self.active_output/('initial-HAR/HAR/har.json' if initial else 'HAR/har.json')
-            if initial and not path.exists():path=self.active_output/'initial-HAR/start.json'
+            candidates={'continue':['HAR/har.json'],
+                'initial':['initial-HAR/HAR/har.json','initial-HAR/start.json'],
+                'prepared':['prepared-HAR/initial-HAR/HAR/har.json','prepared-HAR/initial-HAR/start.json',
+                            'prepared-HAR/prepared-HAR.json']}[self.mode.currentData()]
+            path=next(self.active_output/name for name in candidates if (self.active_output/name).exists())
             record=json.loads(path.read_text())
             self.status.setText(f"Native status: {record['status']}; additional cycles recorded: {len(record.get('cycles',[]))}. "
                                f"Logs: {self.active_output}")
-        except (OSError,ValueError,KeyError):pass  # A record may be mid-write.
+        except (OSError,ValueError,KeyError,StopIteration):pass  # A record may be mid-write.
 
     def finished(self,code,exit_status):
         self.read_output();self.timer.stop()
