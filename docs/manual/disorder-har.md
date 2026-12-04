@@ -387,7 +387,7 @@ expansion, SAME and overlapping SADI groups are not implemented here.
 4. **Apply to new recipe** writes a new file without overwriting the old recipe
    or modifying a running job. Checked distance rows replace that recipe's
    distance list; if none is checked, the previous distance list is preserved.
-   AFIX edits must match existing explicit groups. **Save table** saves an
+   By default AFIX edits must match existing explicit groups. **Save table** saves an
    inventory only, not an active refinement or a successful result.
 5. In **Experimental molecular disorder**, choose the compatible validated
    deployment and prepare/inspect the new recipe before starting HAR. Older
@@ -395,6 +395,32 @@ expansion, SAME and overlapping SADI groups are not implemented here.
 
 The tab scrolls when necessary and the viewer divider remains manually resizable.
 These controls do not change the separate ordinary HAR riding option.
+
+### Adding an explicit riding group
+
+For a **general full-site configuration recipe**, **Add explicit riding group**
+adds an unchecked table row. Enter the parent, H labels, AFIX code, defining
+heavy neighbours, bond length and Uiso multiplier. Check **Use** and explicitly
+enable **Allow new full-site groups in a general recipe** before applying it.
+All labels must already exist as unique full-site identities in that recipe;
+an ASU label is not silently mapped to an unspecified symmetry partner.
+
+This operation adds a constraint definition, **not atoms, disorder parts or
+configurations**. The original full-site coordinates, populations and existing
+image definitions remain unchanged. If the recipe has no riding definition,
+zero relative translations are created for its already explicit, unwrapped
+full-site positions as written; there is no shortest-image search. The fit
+policy then changes explicitly from free atomic positions to the defined
+riding groups. Conflicting H assignments, unsupported codes and missing
+identities are refused. The P1 implicit-group recipe is not extended this way.
+
+Run **Prepare inputs** in the experimental molecular-disorder window afterwards.
+The installed native checks remain authoritative for complete-state membership,
+integer-electron molecules, occupancy and symmetry. A checked row or a saved
+recipe is not a validated geometry or a calculation result. Input-only tests
+reconstruct the earlier two-methyl-group definition exactly and prepare two
+mirror-plane HCN alternatives with AFIX163; an incompatible-state neighbour is
+rejected before any QM job. They do not rerun or establish another full HAR.
 
 ### Distance objective, images and covariance
 

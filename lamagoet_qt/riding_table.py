@@ -146,26 +146,75 @@ def read_cif_inventory(path):
                 rows=rows,warnings=warnings,ordinary_HAR_changed=False)
 
 
-def update_explicit_recipe(recipe,rows):
-    """Edit existing groups only; preserve state model, images and other input.
+def update_explicit_recipe(recipe,rows,allow_new=False):
+    """Edit groups; optionally add explicit identities to a general recipe.
 
-    New groups and symmetry images need explicit preparation first. AFIX alone
-    cannot determine them, nor the independent/linked H displacement policy.
+    AFIX never determines the complete-state model or symmetry images. A new
+    group's labels must already be unique full-site identities in the recipe.
+    Native preparation still verifies chemistry, membership and site symmetry.
     """
-    output=deepcopy(recipe);options=output.get('fit_options',{});riding=options.get('riding',{})
+    if not isinstance(recipe,dict):raise ValueError('Explicit recipe object required')
+    output=deepcopy(recipe);options=output.get('fit_options',{})
+    if not isinstance(options,dict):raise ValueError('Explicit fit-options object required')
+    riding=options.get('riding',{})
+    if not isinstance(riding,dict):raise ValueError('Explicit riding definition object required')
+    if type(allow_new)!=bool:raise ValueError('Explicit new-group choice required')
+    if not rows:return output
+    if not riding and allow_new:
+        _full_site_identities(output)
+        if options.get('refinement_policy')!='all_positions_anisotropic_ADP2_with_native_site_constraints':
+            raise ValueError('Cannot silently replace an unsupported refinement policy')
+        riding=dict(model='geometry_response',groups=[],angles_rad=[],site_images=[
+            dict(site=s,lattice_translation=[0,0,0]) for s in output['fullcell']['site_labels']])
+        options['riding']=riding
+        options['refinement_policy']='explicit_riding_groups_with_native_site_constraints'
     if riding.get('model')!='geometry_response':raise ValueError('Select an explicit geometry-response riding recipe first')
-    groups=riding.get('groups',[])
+    groups=riding.get('groups')
+    if not isinstance(groups,list):raise ValueError('An explicit group list is required')
+    selected_h=set()
     for row in rows:
         code=row['afix'];afix_description(code)
         if code not in SUPPORTED:raise ValueError(f'AFIX {code} is not implemented in this HAR route; no substitution was made')
         matches=[g for g in groups if g['parent']==row['parent'] and set(g['hydrogens'])==set(row['hydrogens'])]
-        if len(matches)!=1:raise ValueError('Each selected row must match exactly one existing explicit recipe group')
+        if len(matches)>1:raise ValueError('Ambiguous duplicate explicit recipe group')
+        if not matches and not allow_new:raise ValueError('Each selected row must match exactly one existing explicit recipe group')
         nh,nn=SUPPORTED[code]
         if len(row['hydrogens'])!=nh or len(row['neighbors'])!=nn:raise ValueError('Wrong H/neighbour count for AFIX code')
         names=[row['parent'],*row['hydrogens'],*row['neighbors']]
         if len(names)!=len(set(names)) or any(not re.fullmatch('[A-Za-z][A-Za-z0-9_]*',s) for s in names):raise ValueError('Explicit unique atom labels required')
+        if selected_h.intersection(row['hydrogens']):raise ValueError('Selected rows cannot assign the same H twice')
+        selected_h.update(row['hydrogens'])
         for key in ('bond_length_A','Uiso_multiplier'):
             if type(row[key]) not in (int,float) or not math.isfinite(row[key]) or row[key]<=0:raise ValueError('Positive explicit '+key+' required')
+        if not matches:
+            atomic=_full_site_identities(output)
+            if not all(n in atomic for n in names):raise ValueError('New groups require exact full-site labels, not inferred ASU/symmetry images')
+            if atomic[row['parent']]<=1 or any(atomic[n]<=1 for n in row['neighbors']) or any(atomic[n]!=1 for n in row['hydrogens']):
+                raise ValueError('New group H/heavy chemical identities disagree')
+            if code==163 and atomic[row['parent']]!=6:raise ValueError('AFIX163 requires a carbon parent')
+            images=riding.get('site_images',[])
+            if not isinstance(images,list) or len(images)!=len(atomic) or not all(isinstance(im,dict) for im in images) or {im.get('site') for im in images}!=set(atomic):
+                raise ValueError('Complete explicit source images required before adding groups')
+            if any(set(row['hydrogens']) & set(g['hydrogens']) for g in groups):
+                raise ValueError('A new group cannot silently replace an existing H assignment')
+            matches=[dict(parent=row['parent'])];groups.append(matches[0])
         matches[0].update(geometry=code//10,mode=code%10,hydrogens=list(row['hydrogens']),neighbors=list(row['neighbors']),
           bond_length_A=row['bond_length_A'],Uiso_multiplier=row['Uiso_multiplier'])
     return output
+
+
+def _full_site_identities(recipe):
+    """No growing, ASU remapping, state inference or shortest-image choice."""
+    if recipe.get('schema')!='tonto_explicit_general_disorder_groups_v1':
+        raise ValueError('New groups require an explicit general full-site recipe')
+    full=recipe.get('fullcell',{})
+    if not isinstance(full,dict):raise ValueError('Explicit full-site inventory required')
+    labels=full.get('site_labels',[]);z=full.get('atomic_numbers',[]);xyz=full.get('fractional_sites',[])
+    if not isinstance(labels,list) or not 1<=len(labels)<=1000 or not all(isinstance(s,str) for s in labels) or len(set(labels))!=len(labels):
+        raise ValueError('Unique bounded full-site identities required')
+    if not isinstance(z,list) or len(z)!=len(labels) or any(type(n)!=int or not 1<=n<=118 for n in z):
+        raise ValueError('Explicit full-site atomic numbers required')
+    if not isinstance(xyz,list) or len(xyz)!=len(labels) or any(not isinstance(v,list) or len(v)!=3 or
+            any(type(x) not in (int,float) or not math.isfinite(x) for x in v) for v in xyz):
+        raise ValueError('Explicit finite unwrapped full-site coordinates required')
+    return dict(zip(labels,z))

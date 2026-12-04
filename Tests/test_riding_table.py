@@ -38,6 +38,14 @@ def recipe():
         groups=[dict(parent='C1',hydrogens=['H1','H2','H3'],neighbors=['O1'],geometry=13,mode=7,
           bond_length_A=1.08,Uiso_multiplier=1.5)])))
 
+def general_recipe():
+    result=recipe();result['schema']='tonto_explicit_general_disorder_groups_v1'
+    result['fullcell']=dict(site_labels=['C1','O1','H1','H2','H3'],atomic_numbers=[6,8,1,1,1],
+                          fractional_sites=[[.2,.3,.4],[.1,.3,.4],[.3,.3,.4],[.2,.4,.4],[.2,.3,.5]])
+    del result['fit_options']['riding']
+    result['fit_options']['refinement_policy']='all_positions_anisotropic_ADP2_with_native_site_constraints'
+    return result
+
 class TableTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):cls.app=QApplication.instance() or QApplication([])
@@ -96,5 +104,47 @@ class TableTests(unittest.TestCase):
         text=RES.replace('AFIX 137 1.09','AFIX 163 1.06').replace('H2 2 .2 .4 .4 11 -1.5\n','').replace('H3 2 .2 .3 .5 11 -1.5\n','')
         _,groups,_=parse_res(text);self.assertEqual(groups[0]['code'],163)
         self.assertEqual(groups[0]['hydrogens'],['H1'])
+
+    def test_new_group_is_explicit_no_atom_state_or_image_inference(self):
+        original=general_recipe();saved=copy.deepcopy(original)
+        row=dict(parent='C1',hydrogens=['H1','H2','H3'],neighbors=['O1'],afix=137,bond_length_A=1.09,Uiso_multiplier=1.5)
+        with self.assertRaises(ValueError):update_explicit_recipe(original,[row])
+        result=update_explicit_recipe(original,[row],allow_new=True)
+        self.assertEqual(original,saved);self.assertEqual(result['fullcell'],saved['fullcell'])
+        self.assertEqual(result['assemblies'],saved['assemblies'])
+        self.assertEqual(result['fit_options']['refinement_policy'],'explicit_riding_groups_with_native_site_constraints')
+        images=result['fit_options']['riding']['site_images']
+        self.assertEqual([i['site'] for i in images],original['fullcell']['site_labels'])
+        self.assertTrue(all(i['lattice_translation']==[0,0,0] for i in images))
+        result['fit_options']['riding']['site_images'][2]['lattice_translation']=[1,0,0]
+        updated=update_explicit_recipe(result,[dict(row,bond_length_A=1.1)],allow_new=True)
+        self.assertEqual(updated['fit_options']['riding']['site_images'],result['fit_options']['riding']['site_images'])
+        for change in (dict(hydrogens=['H1_image','H2','H3']),dict(parent='O1',neighbors=['C1'],hydrogens=['H1'],afix=163),
+                       dict(hydrogens=['H1','H2','O1'])):
+            with self.assertRaises(ValueError):update_explicit_recipe(original,[dict(row,**change)],allow_new=True)
+        with self.assertRaises(ValueError):update_explicit_recipe(recipe(),[dict(row,hydrogens=['H1'],afix=163)],allow_new=True)
+        with self.assertRaisesRegex(ValueError,'replace an existing H'):
+            update_explicit_recipe(result,[dict(row,hydrogens=['H1'],afix=163)],allow_new=True)
+        with self.assertRaisesRegex(ValueError,'same H twice'):
+            update_explicit_recipe(original,[row,row],allow_new=True)
+        self.assertEqual(update_explicit_recipe(original,[],allow_new=True),original)
+
+    def test_new_group_requires_complete_unambiguous_full_sites(self):
+        row=dict(parent='C1',hydrogens=['H1'],neighbors=['O1'],afix=163,bond_length_A=1.06,Uiso_multiplier=1.2)
+        for change in (dict(schema='p1_implicit'),dict(fullcell=None),dict(fullcell={}),dict(fit_options={})):
+            with self.subTest(change=change),self.assertRaises(ValueError):update_explicit_recipe(general_recipe()|change,[row],allow_new=True)
+        for field,value in [('site_labels',['C1']*5),('atomic_numbers',[6,8,True,1,1]),('fractional_sites',[[float('nan')]*3]*5)]:
+            original=general_recipe();original['fullcell'][field]=value
+            with self.subTest(field=field),self.assertRaises(ValueError):update_explicit_recipe(original,[row],allow_new=True)
+
+    def test_gui_new_group_defaults_off_and_preserves_checked_rows(self):
+        w=RidingTab(lambda:'unused.cif')
+        w.display([dict(parent='C1',hydrogens=['H1'],neighbors=['C2'],afix=163,bond_length_A=1.06,Uiso_multiplier=1.2)])
+        self.assertFalse(w.allow_new.isChecked());w.table.item(0,0).setCheckState(Qt.CheckState.Checked)
+        w.add_group();self.assertEqual(w.table.rowCount(),2)
+        self.assertEqual(w.table.item(0,0).checkState(),Qt.CheckState.Checked)
+        self.assertEqual(w.table.item(1,0).checkState(),Qt.CheckState.Unchecked)
+        self.assertEqual(w.rows()[1]['afix'],0)
+        w.close();w.deleteLater();QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
 
 if __name__=='__main__':unittest.main()

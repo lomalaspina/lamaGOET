@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,
-  QTableWidgetItem,QFileDialog,QMessageBox,QHeaderView,QComboBox)
+  QTableWidgetItem,QFileDialog,QMessageBox,QHeaderView,QComboBox,QCheckBox)
 from .riding_table import read_cif_inventory,afix_description,update_explicit_recipe
 from .restraint_table import KINDS,read_restraints,row_status,apply_distance_rows
 
@@ -29,6 +29,13 @@ class RidingTab(QWidget):
         for column,width in enumerate((45,85,150,80,140,80,100,450)):self.table.setColumnWidth(column,width)
         self.table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
         self.table.itemChanged.connect(self.update_status);layout.addWidget(self.table)
+        group_controls=QHBoxLayout();layout.addLayout(group_controls)
+        add_group=QPushButton('Add explicit riding group');add_group.clicked.connect(self.add_group)
+        group_controls.addWidget(add_group)
+        self.allow_new=QCheckBox('Allow new full-site groups in a general recipe')
+        self.allow_new.setToolTip('Existing full-site coordinates and complete states are retained. New labels must match the recipe exactly. '
+          'For a first riding definition, zero images mean the explicit unwrapped full-site positions as written. No nearest-bond or symmetry-image inference.')
+        group_controls.addWidget(self.allow_new)
         note=QLabel('Distance targets and sigmas are in Å. '
           'SADI uses one sigma for all listed pairs. Other SHELXL cards retain their source text for review. '
           'Checked DFIX/SADI rows replace the distance list in a NEW explicit molecular-disorder recipe. '
@@ -90,6 +97,16 @@ class RidingTab(QWidget):
         return output
 
     def error(self,exc):QMessageBox.warning(self,'Riding-H input',str(exc))
+
+    def add_group(self):
+        try:
+            old=self.rows();chosen=[self.table.item(i,0).checkState() for i in range(self.table.rowCount())]
+            old.append(dict(parent='',hydrogens=[],afix=0,neighbors=[],bond_length_A=None,Uiso_multiplier=None,
+                            origin='manual explicit full-site group',issues=['Choose geometry, identities, length and Uiso link']))
+            self.display(old)
+            for i,state in enumerate(chosen):self.table.item(i,0).setCheckState(state)
+            self.status.setText('New row is unchecked. Review explicit full-site identities; no atom or configuration was added.')
+        except (ValueError,KeyError,TypeError) as exc:self.error(exc)
 
     def display_restraints(self,rows):
         self.restraints.setRowCount(len(rows))
@@ -154,7 +171,7 @@ class RidingTab(QWidget):
                         if found[0]['afix']==0:found[0]['afix']=row['afix']
                     elif not found:existing.append(row)
                 rows=existing
-            self.recipe=recipe;self.recipe_path=Path(path).resolve();self.display(rows)
+            self.recipe=recipe;self.recipe_path=Path(path).resolve();self.display(rows);self.allow_new.setChecked(False)
             distance=recipe['fit_options'].get('distance_restraints',[])
             if distance:
                 existing=self.restraint_rows()
@@ -182,7 +199,7 @@ class RidingTab(QWidget):
             rows=self.rows(selected=True)
             distances=self.restraint_rows(selected=True)
             if not rows and not distances:raise ValueError('Select at least one AFIX group or DFIX/SADI row using Use')
-            result=update_explicit_recipe(self.recipe,rows) if rows else self.recipe
+            result=update_explicit_recipe(self.recipe,rows,allow_new=self.allow_new.isChecked()) if rows else self.recipe
             if distances:
                 import gemmi
                 source_cif=(self.recipe_path.parent/self.recipe['input_cif']).resolve()
