@@ -1612,6 +1612,13 @@ class MainWindow(QMainWindow):
         tabs.addTab(scroll, "HAR")
         self.advanced_har_tab = self._advanced_har_panel()
         tabs.addTab(self.advanced_har_tab, "Advanced HAR")
+        from .riding_tab import RidingTab
+        self.riding_tab = RidingTab(lambda: self.cif_path.text().strip(), self)
+        riding_scroll = QScrollArea()
+        riding_scroll.setWidgetResizable(True)
+        riding_scroll.setWidget(self.riding_tab)
+        riding_scroll.setMinimumWidth(300)
+        tabs.addTab(riding_scroll, "Riding / restraints")
         self.elmo_advanced_tab = self._elmo_advanced_panel()
         tabs.addTab(self.elmo_advanced_tab, "ELMO advanced")
         tabs.addTab(self._xcw_panel(), "XCW")

@@ -1,0 +1,199 @@
+"""AFIX group inventory/editor. Never silently activates a different H model."""
+import json
+from pathlib import Path
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,
+  QTableWidgetItem,QFileDialog,QMessageBox,QHeaderView,QComboBox)
+from .riding_table import read_cif_inventory,afix_description,update_explicit_recipe
+from .restraint_table import KINDS,read_restraints,row_status,apply_distance_rows
+
+
+class RidingTab(QWidget):
+    def __init__(self,cif_path,parent=None):
+        super().__init__(parent);self.cif_path=cif_path;self.inventory=None;self.recipe=None;self.recipe_path=None
+        layout=QVBoxLayout(self)
+        note=QLabel('SHELXL AFIX mn: m defines geometry; n defines refinement. '
+          'Read the loaded CIF (including embedded .res), then review/edit groups. '
+          'This tab does not change the ordinary HAR “Ride on bonded parent” option. '
+          'Apply writes a NEW explicit molecular-disorder recipe; native preflight is still required. '
+          'Currently enabled: 13, 23, 43, 137. Other codes are retained for inspection, not substituted.')
+        note.setWordWrap(True);layout.addWidget(note)
+        buttons=QHBoxLayout();layout.addLayout(buttons)
+        for text,slot in [('Read loaded CIF',self.reload_cif),('Load explicit recipe…',self.load_recipe),
+                          ('Save table…',self.save_table),('Apply to new recipe…',self.save_recipe)]:
+            button=QPushButton(text);button.clicked.connect(slot);buttons.addWidget(button)
+        self.table=QTableWidget(0,8)
+        self.table.setHorizontalHeaderLabels(['Use','Parent','Attached H labels','AFIX mn','Heavy neighbours',
+          'X–H (Å)','Uiso multiplier','Definition / status'])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        for column,width in enumerate((45,85,150,80,140,80,100,450)):self.table.setColumnWidth(column,width)
+        self.table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
+        self.table.itemChanged.connect(self.update_status);layout.addWidget(self.table)
+        note=QLabel('Distance targets and sigmas are in Å. '
+          'SADI uses one sigma for all listed pairs. Other SHELXL cards retain their source text for review. '
+          'Checked DFIX/SADI rows replace the distance list in a NEW explicit molecular-disorder recipe. '
+          'New/imported pairs refer to the ASU coordinates, with zero image translations, NOT a nearest bond. '
+          'Existing explicit recipe images are preserved. Other restraint cards are inspection-only.')
+        note.setWordWrap(True);layout.addWidget(note)
+        self.restraints=QTableWidget(0,7)
+        self.restraints.setHorizontalHeaderLabels(['Use','Restraint','Value (DFIX: Å)','Sigma (distance: Å)','Atom labels / consecutive pairs','Source instruction','Status'])
+        self.restraints.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        for col,width in enumerate((45,140,135,155,260,260,400)):self.restraints.setColumnWidth(col,width)
+        self.restraints.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
+        self.restraints.setMinimumHeight(160);layout.addWidget(self.restraints)
+        rb=QHBoxLayout();layout.addLayout(rb)
+        add=QPushButton('Add restraint');add.clicked.connect(lambda:self.display_restraints(self.restraint_rows()+[
+            dict(kind='DFIX',value=None,sigma=.02,labels=[],source_text='',issues=[],origin='manual')]))
+        remove=QPushButton('Remove selected restraints');remove.clicked.connect(self.remove_restraints)
+        rb.addWidget(add);rb.addWidget(remove)
+        self.status=QLabel('No CIF or explicit recipe loaded. No running job is modified.');self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+
+    def display(self,rows):
+        self.table.blockSignals(True);self.table.setRowCount(len(rows))
+        for i,row in enumerate(rows):
+            check=QTableWidgetItem();check.setFlags(Qt.ItemFlag.ItemIsEnabled|Qt.ItemFlag.ItemIsUserCheckable)
+            check.setCheckState(Qt.CheckState.Unchecked);check.setData(Qt.ItemDataRole.UserRole,row)
+            self.table.setItem(i,0,check)
+            values=[row['parent'],' '.join(row['hydrogens']),str(row['afix']),' '.join(row['neighbors']),
+              '' if row['bond_length_A'] is None else str(row['bond_length_A']),
+              '' if row['Uiso_multiplier'] is None else str(row['Uiso_multiplier']),'']
+            for j,value in enumerate(values,1):
+                item=QTableWidgetItem(value)
+                if j==7:item.setFlags(Qt.ItemFlag.ItemIsEnabled|Qt.ItemFlag.ItemIsSelectable)
+                self.table.setItem(i,j,item)
+        self.table.blockSignals(False)
+        for i in range(len(rows)):self.row_status(i)
+
+    def row_status(self,i):
+        try:description=afix_description(int(self.table.item(i,3).text()))
+        except ValueError:description='Invalid integer AFIX code'
+        original=self.table.item(i,0).data(Qt.ItemDataRole.UserRole) or {}
+        context=f" {original.get('origin','')}; RESI {original.get('residue','')}; PART {original.get('part','')}."
+        issues='; '.join(original.get('issues',[]))
+        self.table.blockSignals(True);self.table.item(i,7).setText(description+context+' '+issues);self.table.blockSignals(False)
+
+    def update_status(self,item):
+        self.row_status(item.row())
+        self.status.setText('Edits are local to this table. No calculation has been changed or launched.')
+
+    def rows(self,selected=False):
+        output=[]
+        for i in range(self.table.rowCount()):
+            if selected and self.table.item(i,0).checkState()!=Qt.CheckState.Checked:continue
+            old=dict(self.table.item(i,0).data(Qt.ItemDataRole.UserRole) or {})
+            text=lambda j:self.table.item(i,j).text().strip()
+            old.update(parent=text(1),hydrogens=text(2).replace(',',' ').split(),afix=int(text(3)),
+              neighbors=text(4).replace(',',' ').split(),bond_length_A=float(text(5)) if text(5) else None,
+              Uiso_multiplier=float(text(6)) if text(6) else None)
+            afix_description(old['afix']);output.append(old)
+        return output
+
+    def error(self,exc):QMessageBox.warning(self,'Riding-H input',str(exc))
+
+    def display_restraints(self,rows):
+        self.restraints.setRowCount(len(rows))
+        for i,row in enumerate(rows):
+            check=QTableWidgetItem();check.setFlags(Qt.ItemFlag.ItemIsEnabled|Qt.ItemFlag.ItemIsUserCheckable)
+            check.setCheckState(Qt.CheckState.Checked if row.get('selected') else Qt.CheckState.Unchecked)
+            self.restraints.setItem(i,0,check)
+            kind=QComboBox();kind.addItems(KINDS);kind.setCurrentText(row['kind']);self.restraints.setCellWidget(i,1,kind)
+            values=['' if row.get('value') is None else str(row['value']),
+                '' if row.get('sigma') is None else str(row['sigma']),' '.join(row.get('labels',[])),
+                row.get('source_text',''),row_status(row)]
+            for j,value in enumerate(values,2):
+                item=QTableWidgetItem(value)
+                if j>=5:item.setFlags(Qt.ItemFlag.ItemIsEnabled|Qt.ItemFlag.ItemIsSelectable)
+                self.restraints.setItem(i,j,item)
+            self.restraints.item(i,5).setData(Qt.ItemDataRole.UserRole,dict(row))
+
+    def restraint_rows(self,selected=False):
+        rows=[]
+        for i in range(self.restraints.rowCount()):
+            chosen=self.restraints.item(i,0).checkState()==Qt.CheckState.Checked
+            if selected and not chosen:continue
+            row=dict(self.restraints.item(i,5).data(Qt.ItemDataRole.UserRole) or {})
+            text=lambda j:self.restraints.item(i,j).text().strip()
+            row.update(kind=self.restraints.cellWidget(i,1).currentText(),value=text(2) or None,sigma=text(3) or None,
+                       labels=text(4).replace(',',' ').split(),selected=chosen,activation='not_applied_until_new_recipe_saved')
+            rows.append(row)
+        return rows
+
+    def remove_restraints(self):
+        for i in sorted({v.row() for v in self.restraints.selectedIndexes()},reverse=True):self.restraints.removeRow(i)
+
+    def reload_cif(self):
+        try:
+            if (self.table.rowCount() or self.restraints.rowCount()) and QMessageBox.question(self,'Replace table?',
+                'Discard unsaved table edits and reread the loaded CIF?')!=QMessageBox.StandardButton.Yes:return
+            self.inventory=read_cif_inventory(self.cif_path());self.display(self.inventory['rows'])
+            self.display_restraints(read_restraints(self.cif_path()))
+            self.status.setText(f"{len(self.inventory['rows'])} H-bearing groups. "+' '.join(self.inventory['warnings'])+
+              ' Original CIF unchanged; inferred connectivity is only a suggestion.')
+        except (OSError,ValueError,RuntimeError) as exc:self.error(exc)
+
+    def load_recipe(self):
+        path,_=QFileDialog.getOpenFileName(self,'Load existing explicit disorder recipe','','JSON (*.json)')
+        if not path:return
+        try:
+            recipe=json.loads(Path(path).read_text());riding=recipe.get('fit_options',{}).get('riding',{})
+            if 'fit_options' not in recipe:raise ValueError('Expected an explicit molecular-disorder preparation recipe')
+            if riding and riding.get('model')!='geometry_response':raise ValueError('Existing riding groups must use geometry_response')
+            rows=[dict(parent=g['parent'],hydrogens=g['hydrogens'],afix=10*g['geometry']+g['mode'],neighbors=g['neighbors'],
+              bond_length_A=g['bond_length_A'],Uiso_multiplier=g['Uiso_multiplier'],origin='explicit recipe',issues=[])
+              for g in riding.get('groups',[])]
+            if self.table.rowCount():
+                if QMessageBox.question(self,'Merge explicit groups?',
+                    'Keep the table edits and fill missing lengths, neighbours and Uiso links from matching explicit recipe groups?')!=QMessageBox.StandardButton.Yes:return
+                existing=self.rows()
+                for row in rows:
+                    found=[r for r in existing if r['parent']==row['parent'] and set(r['hydrogens'])==set(row['hydrogens'])]
+                    if len(found)==1:
+                        for key in ('neighbors','bond_length_A','Uiso_multiplier'):
+                            if not found[0][key]:found[0][key]=row[key]
+                        if found[0]['afix']==0:found[0]['afix']=row['afix']
+                    elif not found:existing.append(row)
+                rows=existing
+            self.recipe=recipe;self.recipe_path=Path(path).resolve();self.display(rows)
+            distance=recipe['fit_options'].get('distance_restraints',[])
+            if distance:
+                existing=self.restraint_rows()
+                for group in distance:
+                    existing.append(dict(kind=group['kind'],value=group.get('target_A'),sigma=group['sigma_A'],
+                        labels=[s for p in group['pairs'] for s in p['labels']],native_group=group,
+                        source_text='Explicit recipe (images retained)',issues=[],origin='explicit recipe'))
+                self.display_restraints(existing)
+            self.status.setText('Recipe loaded. Select rows to update. Existing state memberships and images are preserved.')
+        except (OSError,ValueError,KeyError,TypeError) as exc:self.error(exc)
+
+    def save_table(self):
+        path,_=QFileDialog.getSaveFileName(self,'Save a NEW AFIX inventory','','JSON (*.json)')
+        if not path:return
+        try:
+            data=dict(self.inventory or {},schema='lamagoet_afix_restraint_inventory_v2',rows=self.rows(),
+                      restraints=self.restraint_rows(),ordinary_HAR_changed=False)
+            with Path(path).open('x') as f:json.dump(data,f,indent=2,allow_nan=False);f.write('\n')
+            self.status.setText('Inventory saved; this is not a refinement input or a convergence result.')
+        except (OSError,ValueError) as exc:self.error(exc)
+
+    def save_recipe(self):
+        try:
+            if self.recipe is None:raise ValueError('Load an explicit molecular-disorder recipe first')
+            rows=self.rows(selected=True)
+            distances=self.restraint_rows(selected=True)
+            if not rows and not distances:raise ValueError('Select at least one AFIX group or DFIX/SADI row using Use')
+            result=update_explicit_recipe(self.recipe,rows) if rows else self.recipe
+            if distances:
+                import gemmi
+                source_cif=(self.recipe_path.parent/self.recipe['input_cif']).resolve()
+                blocks=[b for b in gemmi.cif.read_file(str(source_cif)) if b.find_values('_atom_site_label')]
+                if len(blocks)!=1:raise ValueError('One original ASU CIF block required')
+                result=apply_distance_rows(result,distances,list(blocks[0].find_values('_atom_site_label')))
+            path,_=QFileDialog.getSaveFileName(self,'Write a NEW explicit disorder recipe','','JSON (*.json)')
+            if not path:return
+            # Moving a recipe must not change the meaning of its input paths.
+            for key in ('input_cif','observations'):
+                result[key]=str((self.recipe_path.parent/result[key]).resolve())
+            with Path(path).open('x') as f:json.dump(result,f,indent=2,allow_nan=False);f.write('\n')
+            self.status.setText('New recipe written. Open Experimental molecular disorder → Prepare inputs for native preflight. No job launched.')
+        except (OSError,ValueError,KeyError,TypeError) as exc:self.error(exc)

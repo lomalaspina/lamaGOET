@@ -330,6 +330,121 @@ matched DELU normalization, automatic group inference or population-boundary
 uncertainties. No periodic, open-shell, charged or external-QC disorder sources
 are enabled by this addition.
 
+## Riding / restraints table
+
+The **Riding / restraints** tab inventories the atoms with attached H atoms.
+**Read loaded CIF** uses explicit AFIX blocks from an embedded `_shelx_res_file`
+when present. Identity/geometry discrepancies are reported. Without an explicit
+block, connectivity is a suggestion only; it does not silently activate AFIX or
+construct disorder parts. Includes, HFIX expansion and executable instructions
+in embedded text are not followed.
+
+The AFIX table contains the parent, H labels, `mn` code, defining heavy
+neighbours, X-H length and H/parent Uiso multiplier. In SHELXL notation, `m`
+specifies geometry and `n` the refinement mode. This molecular route currently
+implements **13, 23, 43 and 137**, not just methyl, but **not every SHELXL code**.
+Other codes remain visible for inspection and are refused if selected for
+activation. Heavy-atom rigid-group codes are not reinterpreted as H riding.
+
+The second table has a restraint dropdown, value/sigma boxes and multiple atom
+labels. Explicit DFIX and SADI are actionable. Other imported SHELXL cards are
+retained with their original text for inspection; they are not silently converted.
+DFIX's value is a positive fixed distance in Angstrom and its sigma is in
+Angstrom. SADI has no target value: leave that box empty and enter its distance
+sigma. Consecutive labels form pairs, for example `C1 H1 C2 H2`. The default
+SHELXL distance sigma is 0.02 Angstrom; an unambiguous embedded DEFS value is
+shown. FVAR-encoded targets, negative antibump DFIX, EQIV/residue/wildcard
+expansion, SAME and overlapping SADI groups are not implemented here.
+
+1. Read the CIF and review the imported definitions. For unsupported imported
+   syntax, create a new explicit row rather than assuming its meaning.
+2. Load an **explicit molecular-disorder preparation recipe**. Its complete
+   configurations, chemical populations and source-image definitions remain
+   authoritative. A CIF/AFIX table alone cannot establish complete molecules.
+3. Check **Use** for the AFIX groups or DFIX/SADI rows to change. New distance
+   pairs use the **ASU coordinates as written**, with zero lattice translations;
+   there is no nearest-bond search. Previously explicit recipe images are retained.
+4. **Apply to new recipe** writes a new file without overwriting the old recipe
+   or modifying a running job. Checked distance rows replace that recipe's
+   distance list; if none is checked, the previous distance list is preserved.
+   AFIX edits must match existing explicit groups. **Save table** saves an
+   inventory only, not an active refinement or a successful result.
+5. In **Experimental molecular disorder**, choose the compatible validated
+   deployment and prepare/inspect the new recipe before starting HAR. Older
+   deployments reject the new fields; they do not silently ignore restraints.
+
+The tab scrolls when necessary and the viewer divider remains manually resizable.
+These controls do not change the separate ordinary HAR riding option.
+
+### Distance objective, images and covariance
+
+For explicit images $n_i,n_j$, the distance is
+
+$$
+d_{ij}=\left\|x_i-x_j+D(n_i-n_j)\right\|,
+$$
+
+where $D$ is the direct-cell matrix and $x$ is orthonormal Cartesian position.
+DFIX adds $[(d_{ij}-d_0)/\sigma]^2$ to the weighted diffraction objective.
+For a SADI group containing $n$ distances, the implemented objective is
+
+$$
+S_{\rm SADI}=\frac{2}{\sigma^2}\sum_{i=1}^{n}(d_i-\bar d)^2
+=\frac{2}{n\sigma^2}\sum_{i<j}(d_i-d_j)^2.
+$$
+
+Thus each pairwise residual has multiplier $\sqrt{2/n}$; using every pair
+at full weight would generally change the group strength. Saved two- and
+three-distance controls with installed SHELXL2019/3 support this normalization
+within printed covariance precision. This is not a claim of equivalence to
+every SHELXL restraint-expansion or weighting option. See the
+[SHELXL instruction definitions](https://shelx.uni-goettingen.de/shelxl_html.php).
+
+Each bond must exist in at least one complete configuration. SADI can compare
+bonds from alternative parts; it does not require those alternatives to coexist.
+No occupancy factor weakens the restraint. Native derivatives use the original
+site-symmetry and riding-H constraint Jacobians. Joint covariance includes their
+contribution and cross terms, with no changed convergence tolerance.
+
+Integer image changes caused by native wrapping are checked against the input
+CIF and transported to the next cycle. A non-lattice reference mismatch is an
+error, not permission to snap coordinates. Versioned native snapshots, CIF
+metadata, JSON and exact restarts retain the images, sigmas and normalization.
+
+### Coordinate-invariant rigid-bond restraint is not a DELU alias
+
+The explicit native kind `rigid_bond_cartesian` uses one residual
+
+$$
+r_{ij}=\frac{e^T(U_i-U_j)e}{\sigma_U},\qquad
+e=\frac{x_i-x_j}{\|x_i-x_j\|}.
+$$
+
+The tensors and unit bond vector are Cartesian; $\sigma_U$ has squared-length
+units. The full derivative includes the change of $e$ with coordinates as well
+as changes in both tensors. Orthogonal rotation of the coordinate frame leaves
+the objective unchanged. The explicit ASU endpoints must coexist; no neighbour
+or symmetry-image inference is made for this restraint.
+
+This is intentionally not named or imported as SHELXL DELU. For the installed
+SHELXL2019/3 executable, a physically identical triclinic control changed its
+reported DELU quantity on cyclic relabelling of cell axes, while the invariant
+formula and calculated structure factors did not. Orthogonal controls agreed.
+That observation is specific to the tested implementation and setup; it is
+not a universal claim about all SHELXL versions. An imported DELU row is therefore
+inspection-only, not silently mapped to this formula. To use the invariant
+kind, specify it explicitly in the native recipe's ADP-prior list, including
+`first`, `second` and `sigma_cartesian_bohr2`.
+
+The new distance/riding integration passed numerical derivative, special-site,
+recovery, covariance and artifact checks in optimized and IEEE-trapping debug
+builds. A separate **synthetic** mirror-methanol HAR with a changed DFIX target
+and a SADI group converged in seven new outer cycles, retaining two complete
+18-electron states and one shared population/complement. All four outer changes
+were below the unchanged $10^{-9}$ limits. Matched experimental comparisons
+and broader AFIX support remain to be completed; this is not proof that an
+unrestrained or restrained disorder description is physically correct.
+
 ## Records, bounded stops and restarts
 
 The new directory retains `job.json` and `process.log`; `HAR/har.json` is the
