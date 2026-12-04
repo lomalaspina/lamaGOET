@@ -107,8 +107,20 @@ expert Crystal controls are grouped on **Advanced HAR**.
 | Reuse previous-cycle guess | `USEGUESS` | request reuse of the preceding periodic SCF state, subject to restart compatibility checks |
 | Rhombohedral setting | `CRYSTAL_SETTING` | automatic, hexagonal axes, or rhombohedral axes |
 | Integral screening (TOLINTEG) | `CRYSTAL_TOLINTEG` | `auto`, default, or explicit five integers |
+| SCF energy (TOLDEE) | `CRYSTAL_TOLDEE` | total-energy threshold 10⁻ⁿ hartree; default n = 7, larger is tighter |
 | Crystal23 density interface | `LAMAGOET_CRYSTAL_DENSITY_INTERFACE` | native GRED (recommended) or legacy XML |
 | Overlap-eigenvector removal | `CRYSTAL_LDREMO` | expert LDREMO integer; blank disables it |
+
+TOLINTEG and TOLDEE share the row immediately below **Rhombohedral setting**.
+TOLDEE controls the CRYSTAL SCF, not the structural or outer HAR convergence
+criteria. Both local and cluster runners use the saved `CRYSTAL_TOLDEE`;
+older options without it retain lamaGOET's previous value of 7. Excessively
+tight thresholds may be unattainable. See the SCF TOLDEE entry in the
+[CRYSTAL23 manual](https://www.crystal.unito.it/include/manuals/crystal23.pdf).
+
+On opening a window or selecting an SCF program, the setup panel is sized
+from the controls' actual width. The divider remains freely draggable; narrow
+screens retain horizontal scrolling rather than hiding controls.
 
 ### Restart safety and validated Natrolite reuse
 

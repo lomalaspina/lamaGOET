@@ -1027,12 +1027,13 @@ def main() -> int:
         crystal_layout = crystal_window.crystal_group.layout()
         assert crystal_layout.indexOf(crystal_window.crystal_flags_row) == 0
         assert crystal_layout.indexOf(crystal_window.crystal_parameters_row) == 1
+        assert crystal_layout.indexOf(crystal_window.crystal_tolerances_row) == 2
         assert (
             crystal_layout.indexOf(crystal_window.crystal_density_interface_row)
-            == 2
+            == 3
         )
-        assert crystal_layout.indexOf(crystal_window.crystal_ldremo_row) == 3
-        assert crystal_layout.indexOf(crystal_window.crystal_advanced_fields) == 4
+        assert crystal_layout.indexOf(crystal_window.crystal_ldremo_row) == 4
+        assert crystal_layout.indexOf(crystal_window.crystal_advanced_fields) == 5
         assert crystal_window.crystal_group.isAncestorOf(
             crystal_window.max_xtal_cycles
         )
@@ -1051,7 +1052,7 @@ def main() -> int:
         )
         assert (
             crystal_window.crystal_tolinteg.parent()
-            is crystal_window.crystal_parameters_row
+            is crystal_window.crystal_tolerances_row
         )
         assert crystal_window.crystal_density_interface.currentData() == "xml"
         assert crystal_window.crystal_ldremo.text() == "4"

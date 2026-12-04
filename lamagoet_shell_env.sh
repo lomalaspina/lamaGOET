@@ -242,6 +242,21 @@ _lamagoet_crystal_tolinteg() {
     printf '%s %s %s %s %s\n' "$1" "$2" "$3" "$4" "$5"
 }
 
+# Append the requested SCF energy exponent; blank legacy options retain 7.
+# Match the GUI's 1-99 input range, rejecting malformed values before writing.
+_lamagoet_write_crystal_toldee() {
+    local output_file=${1:-}
+    local requested=${2:-7}
+    case "$requested" in
+        [1-9]|[1-9][0-9]) ;;
+        *)
+            printf 'lamaGOET: invalid CRYSTAL_TOLDEE: %s (expected an integer from 1 to 99)\n' "$requested" >&2
+            return 2
+            ;;
+    esac
+    printf 'TOLDEE\n%s\n' "$requested" >> "$output_file"
+}
+
 # Validate and append CRYSTAL23's optional LDREMO overlap-eigenvector removal
 # threshold.  CRYSTAL interprets integer n as n x 10^-5.  This is deliberately
 # opt-in: unlike TOLINTEG, LDREMO changes the effective variational space by
@@ -877,7 +892,7 @@ _lamagoet_report_crystal_energy() {
 }
 
 export -f _upper _lower _lamagoet_gaussian_method_keyword \
-    _lamagoet_crystal_tolinteg _lamagoet_write_crystal_ldremo \
+    _lamagoet_crystal_tolinteg _lamagoet_write_crystal_toldee _lamagoet_write_crystal_ldremo \
     _lamagoet_write_crystal_size _lamagoet_write_crystal_hamiltonian \
     _lamagoet_command_path _lamagoet_crystal_parallel_runner \
     _lamagoet_prepare_crystal_machinefile \

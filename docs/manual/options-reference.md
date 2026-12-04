@@ -296,6 +296,9 @@ implements the algorithms introduced by [Levenberg
 
 ## Crystal23
 
+```{tabularcolumns} \X{30}{100}\X{12}{100}\X{58}{100}
+```
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `CRYSTAL_SETTING` | `auto` | automatic, hexagonal (`h`), or rhombohedral (`r`) axes |
@@ -306,6 +309,7 @@ implements the algorithms introduced by [Levenberg
 | `SHRINKA` | `2` | Crystal reciprocal shrinking factor A |
 | `SHRINKB` | `2` | Crystal reciprocal shrinking factor B |
 | `CRYSTAL_TOLINTEG` | `auto` | `auto`, `default`, or five Crystal TOLINTEG integers |
+| `CRYSTAL_TOLDEE` | `7` | SCF total-energy threshold exponent n: 10⁻ⁿ hartree; integer 1–99 in lamaGOET, larger is tighter |
 | `CRYSTAL_LDREMO` | *(empty)* | expert overlap-eigenvector removal integer |
 | `BIPOSIZE` | *(empty)* | optional Crystal Coulomb bipolar-buffer size |
 | `ILASIZE` | *(empty)* | optional Crystal ILA dimension |
@@ -314,6 +318,9 @@ implements the algorithms introduced by [Levenberg
 | `CRYSTAL_TONTO_BASIS_NAME` | *(empty)* | exact matching Tonto basis for legacy XML + Crystal `GEN` |
 
 ## CP2K periodic HAR
+
+```{tabularcolumns} \X{30}{100}\X{12}{100}\X{58}{100}
+```
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -338,6 +345,9 @@ implements the algorithms introduced by [Levenberg
 | `CP2K_TERMINAL_VERBOSE` | `true` | compatibility control for CP2K terminal detail |
 
 ## Partition and observed density
+
+```{tabularcolumns} \X{36}{100}\X{14}{100}\X{50}{100}
+```
 
 | Variable | Default | Meaning |
 |---|---|---|

@@ -73,7 +73,7 @@ for runner in "$repo_dir/lamaGOET.sh" "$repo_dir/RUN_lamaGOET_release.sh"; do
     shrink_line=$(grep -n 'echo "SHRINK"' "$runner" | head -1 | cut -d: -f1)
     tol_line=$(grep -n 'echo "TOLINTEG"' "$runner" | head -1 | cut -d: -f1)
     ldremo_line=$(grep -n '_lamagoet_write_crystal_ldremo.*JOBNAME.d12' "$runner" | head -1 | cut -d: -f1)
-    toldee_line=$(grep -n 'echo "TOLDEE"' "$runner" | head -1 | cut -d: -f1)
+    toldee_line=$(grep -n '_lamagoet_write_crystal_toldee.*JOBNAME.d12' "$runner" | head -1 | cut -d: -f1)
     [[ "$biposize_line" -lt "$ilasize_line" ]]
     [[ "$ilasize_line" -lt "$shrink_line" ]]
     [[ "$shrink_line" -lt "$tol_line" ]]

@@ -56,6 +56,7 @@ class JobOptionsTest(unittest.TestCase):
         self.assertEqual(values["LAMAGOET_CRYSTAL_DENSITY_INTERFACE"], "gred")
         self.assertEqual(values["CRYSTAL_LDREMO"], "")
         self.assertEqual(values["CRYSTAL_TOLINTEG"], "auto")
+        self.assertEqual(values["CRYSTAL_TOLDEE"], "7")
         self.assertEqual(values["CRYSTAL_PARALLEL_BIN"], "")
         self.assertEqual(values["BIPOSIZE"], "")
         self.assertEqual(values["ILASIZE"], "")

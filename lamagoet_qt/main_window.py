@@ -332,6 +332,39 @@ class MainWindow(QMainWindow):
             line_edit.setToolTip(line_edit.text())
             line_edit.textChanged.connect(line_edit.setToolTip)
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not getattr(self, "_settings_width_initialized", False):
+            self._settings_width_initialized = True
+            QTimer.singleShot(0, self._fit_settings_panel_width)
+
+    def _fit_settings_panel_width(self) -> None:
+        """Fit the visible setup forms once on opening/program selection.
+
+        Do not impose a fixed minimum or resize on every repaint: users can
+        still drag the divider freely. Small screens retain horizontal scroll.
+        Measure after Qt has applied the selected program's visibility/font.
+        """
+        if not self.isVisible():
+            return
+        tabs = self.main_splitter.widget(0)
+        required = 0
+        for index in range(tabs.count()):
+            page = tabs.widget(index)
+            if not isinstance(page, QScrollArea):
+                continue
+            content = page.widget()
+            content.layout().activate()
+            # Include the scrollbar, scroll frame, and tab frame, even on a
+            # currently hidden tab; its controls should not be cut on opening.
+            chrome = page.verticalScrollBar().sizeHint().width() + 2 * page.frameWidth() + 8
+            required = max(required, content.minimumSizeHint().width() + chrome)
+        total = sum(self.main_splitter.sizes())
+        if total <= 0:
+            return
+        left = min(max(required, round(total * 0.46)), max(0, total - 300))
+        self.main_splitter.setSizes([left, total - left])
+
     #: The schema defaults, which mean "nobody has set this".
     _PLACEHOLDER_TONTO = {"", "tonto"}
     _PLACEHOLDER_BASIS = {"", "/usr/local/bin/basis_sets"}
@@ -780,7 +813,13 @@ class MainWindow(QMainWindow):
         self.crystal_setting.addItem("Hexagonal axes", "h")
         self.crystal_setting.addItem("Rhombohedral axes", "r")
         crystal_parameters_layout.addWidget(self.crystal_setting)
-        crystal_parameters_layout.addWidget(
+        crystal_parameters_layout.addStretch(1)
+        crystal_layout.addWidget(self.crystal_parameters_row)
+
+        self.crystal_tolerances_row = QWidget()
+        crystal_tolerances_layout = QHBoxLayout(self.crystal_tolerances_row)
+        crystal_tolerances_layout.setContentsMargins(0, 0, 0, 0)
+        crystal_tolerances_layout.addWidget(
             QLabel("Integral screening (TOLINTEG)")
         )
         self.crystal_tolinteg = QComboBox()
@@ -796,9 +835,20 @@ class MainWindow(QMainWindow):
             "cannot guarantee that a molecular basis is well conditioned in "
             "every periodic lattice."
         )
-        crystal_parameters_layout.addWidget(self.crystal_tolinteg)
-        crystal_parameters_layout.addStretch(1)
-        crystal_layout.addWidget(self.crystal_parameters_row)
+        crystal_tolerances_layout.addWidget(self.crystal_tolinteg)
+        crystal_tolerances_layout.addWidget(QLabel("SCF energy (TOLDEE)"))
+        self.crystal_toldee = QSpinBox()
+        self.crystal_toldee.setRange(1, 99)
+        self.crystal_toldee.setValue(7)
+        self.crystal_toldee.setToolTip(
+            "SCF total-energy convergence threshold: 10^-n hartree. "
+            "For example 7 means 1e-7 hartree; larger n is tighter. "
+            "lamaGOET keeps its existing default of 7. Very tight values "
+            "may be unattainable; this does not change HAR convergence criteria."
+        )
+        crystal_tolerances_layout.addWidget(self.crystal_toldee)
+        crystal_tolerances_layout.addStretch(1)
+        crystal_layout.addWidget(self.crystal_tolerances_row)
 
         self.crystal_density_interface_row = QWidget()
         crystal_density_interface_layout = QHBoxLayout(
@@ -2798,6 +2848,7 @@ class MainWindow(QMainWindow):
             self.crystal_tolinteg,
             self._option("CRYSTAL_TOLINTEG", "auto"),
         )
+        self.crystal_toldee.setValue(self._int_option("CRYSTAL_TOLDEE", 7))
         crystal_density_interface_index = self.crystal_density_interface.findData(
             self._option("LAMAGOET_CRYSTAL_DENSITY_INTERFACE", "gred").lower()
         )
@@ -3595,6 +3646,7 @@ class MainWindow(QMainWindow):
         # Some Linux Qt themes leave this popup visible while the dependent
         # controls are being rebuilt. Explicitly close it after selection.
         QTimer.singleShot(0, self.program.hidePopup)
+        QTimer.singleShot(0, self._fit_settings_panel_width)
 
     def _finite_wavefunction_changed(self, *_args) -> None:
         enabled = self.finite_wavefunction_export.isChecked()
@@ -4764,6 +4816,7 @@ class MainWindow(QMainWindow):
             "SHRINKA": self.shrink_a.value(),
             "SHRINKB": self.shrink_b.value(),
             "CRYSTAL_TOLINTEG": self.crystal_tolinteg.currentText().strip(),
+            "CRYSTAL_TOLDEE": self.crystal_toldee.value(),
             "MAXPHARCYCLE": self.max_phar_cycles.value(),
             "NSA2ACC": self.nsa2_accuracy.value(),
             "MINCORCOEF": self.minimum_correlation.text().strip(),

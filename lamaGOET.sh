@@ -4920,8 +4920,10 @@ TONTO_TO_CRYSTAL(){
 #       echo "6 1"  >> $JOBNAME.d12
 #       echo "TOLINTEG"  >> $JOBNAME.d12
 #       echo "7 7 7 7 25"  >> $JOBNAME.d12
-        echo "TOLDEE"  >> $JOBNAME.d12
-        echo "7"  >> $JOBNAME.d12
+        if ! _lamagoet_write_crystal_toldee "$JOBNAME.d12" "${CRYSTAL_TOLDEE:-7}"; then
+            echo "ERROR: invalid Crystal23 SCF energy tolerance" | tee -a "$JOBNAME.lst" >&2
+            exit 1
+        fi
         if [[ "$MAXXTALCYCLE" != "" ]]; then
                 echo "MAXCYCLE"  >> $JOBNAME.d12
                 echo "$MAXXTALCYCLE"  >> $JOBNAME.d12
