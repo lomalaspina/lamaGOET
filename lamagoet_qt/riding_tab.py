@@ -16,7 +16,7 @@ class RidingTab(QWidget):
           'Read the loaded CIF (including embedded .res), then review/edit groups. '
           'This tab does not change the ordinary HAR “Ride on bonded parent” option. '
           'Apply writes a NEW explicit molecular-disorder recipe; native preflight is still required. '
-          'Currently enabled: 13, 23, 43, 137. Other codes are retained for inspection, not substituted.')
+          'Currently enabled: 13, 23, 43, 137, 163. Other codes are retained for inspection, not substituted.')
         note.setWordWrap(True);layout.addWidget(note)
         buttons=QHBoxLayout();layout.addLayout(buttons)
         for text,slot in [('Read loaded CIF',self.reload_cif),('Load explicit recipe…',self.load_recipe),

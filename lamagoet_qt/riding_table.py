@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 import re
 
-SUPPORTED={13:(1,3),23:(2,2),43:(1,2),137:(3,1)}
+SUPPORTED={13:(1,3),23:(2,2),43:(1,2),137:(3,1),163:(1,1)}
 GEOMETRY={0:'No idealization',1:'Tertiary CH',2:'Methylene CH2',3:'Staggered methyl',
   4:'Aromatic CH / amide NH',5:'Pentagonal rigid group',6:'Hexagonal rigid group',
   7:'Hexagonal rigid group (reserved)',8:'Hydroxyl, H-bond orientation',9:'Terminal planar CH2 / NH2',

@@ -292,8 +292,9 @@ panel. A reporting CIF alone cannot reconstruct the configuration model.
 For complete HAR use `geometry_response`: each H position follows its parent
 and the explicitly selected coexisting neighbours as they refine. Bond lengths
 and H/parent Uiso multipliers are explicit inputs. Supported geometry kinds are
-tertiary H (1), methylene (2), external-bisector H (4), and rotating methyl (13,
-mode 7). Native special-position constraints may remove a rotation. A group may
+tertiary H (1), methylene (2), external-bisector H (4), linear acetylenic C-H
+(16, mode 3), and rotating methyl (13, mode 7). Native special-position constraints
+may remove a rotation. A group may
 not use a neighbour belonging only to an incompatible alternative configuration.
 The methyl azimuth is implicit in the geometry; it is not duplicated as another
 torsion parameter. Nonrotating methyl geometry-response (13/3) is not supported.
@@ -342,9 +343,28 @@ in embedded text are not followed.
 The AFIX table contains the parent, H labels, `mn` code, defining heavy
 neighbours, X-H length and H/parent Uiso multiplier. In SHELXL notation, `m`
 specifies geometry and `n` the refinement mode. This molecular route currently
-implements **13, 23, 43 and 137**, not just methyl, but **not every SHELXL code**.
+implements **13, 23, 43, 137 and 163**, not just methyl, but **not every SHELXL code**.
 Other codes remain visible for inspection and are refused if selected for
 activation. Heavy-atom rigid-group codes are not reinterpreted as H riding.
+
+**AFIX 163** is linear acetylenic C-H with a fixed, explicitly supplied bond
+length and a linked H/parent Uiso multiplier. It requires a carbon parent and
+one explicit coexisting heavy neighbour. For their unwrapped Cartesian
+positions $x_C,x_N$, the H coordinate is
+
+$$
+x_H=x_C-l\,\frac{x_N-x_C}{\lVert x_N-x_C\rVert}.
+$$
+
+The direction responds to both heavy-atom positions during refinement; it is
+not a frozen vector and adds no independent H-position parameter. Its full
+geometric derivative enters the shared constraint Jacobian and covariance.
+Explicit lattice images and site symmetry are retained. A coincident neighbour,
+incompatible geometry or non-carbon parent is rejected. This does not activate
+bond-length refinement (164), arbitrary rotating linear groups or missing-H
+generation. Validation includes synthetic recovery and independent covariance
+and artifact checks at general, inversion and mirror positions; it is not a
+new experimental refinement or a separate complete-HAR benchmark for 163.
 
 The second table has a restraint dropdown, value/sigma boxes and multiple atom
 labels. Explicit DFIX and SADI are actionable. Other imported SHELXL cards are

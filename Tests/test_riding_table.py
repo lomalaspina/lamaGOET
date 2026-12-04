@@ -46,8 +46,8 @@ class TableTests(unittest.TestCase):
         self.assertEqual(len(a),5);self.assertEqual(len(g),1);self.assertEqual(g[0]['code'],137)
         self.assertEqual(g[0]['parent'],'C1');self.assertEqual(g[0]['hydrogens'],['H1','H2','H3'])
         self.assertEqual(len(w),2)
-        for code in (13,23,43,137):self.assertIn('Supported',afix_description(code))
-        for code in (14,24,33,83,93,123,147,153,163,169,65):self.assertIn('Not implemented',afix_description(code))
+        for code in (13,23,43,137,163):self.assertIn('Supported',afix_description(code))
+        for code in (14,24,33,83,93,123,147,153,164,167,168,169,65):self.assertIn('Not implemented',afix_description(code))
         self.assertIn('Rigid-group pivot',afix_description(66))
     def test_inventory_embedded_identity_and_geometry(self):
         with tempfile.TemporaryDirectory() as t:
@@ -82,5 +82,19 @@ class TableTests(unittest.TestCase):
             before=target.read_bytes()
             with patch('lamagoet_qt.riding_tab.QFileDialog.getSaveFileName',return_value=(str(target),'')),patch.object(w,'error') as error:w.save_recipe();self.assertTrue(error.called)
             self.assertEqual(before,target.read_bytes());w.close();w.deleteLater();QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
+
+    def test_linear163_explicit_group_and_guards(self):
+        original=recipe();g=original['fit_options']['riding']['groups'][0]
+        g.update(hydrogens=['H1'],neighbors=['C2'],geometry=16,mode=3)
+        row=dict(parent='C1',hydrogens=['H1'],neighbors=['C2'],afix=163,bond_length_A=1.06,Uiso_multiplier=1.2)
+        updated=update_explicit_recipe(original,[row]);out=updated['fit_options']['riding']['groups'][0]
+        self.assertEqual((out['geometry'],out['mode']),(16,3))
+        self.assertEqual(updated['assemblies'],original['assemblies'])
+        self.assertEqual(updated['fit_options']['riding']['site_images'],original['fit_options']['riding']['site_images'])
+        for change in (dict(afix=164),dict(afix=167),dict(neighbors=[]),dict(neighbors=['C2','C3']),dict(hydrogens=['H1','H2'])):
+            with self.assertRaises(ValueError):update_explicit_recipe(original,[dict(row,**change)])
+        text=RES.replace('AFIX 137 1.09','AFIX 163 1.06').replace('H2 2 .2 .4 .4 11 -1.5\n','').replace('H3 2 .2 .3 .5 11 -1.5\n','')
+        _,groups,_=parse_res(text);self.assertEqual(groups[0]['code'],163)
+        self.assertEqual(groups[0]['hydrogens'],['H1'])
 
 if __name__=='__main__':unittest.main()
