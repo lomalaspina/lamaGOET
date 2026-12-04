@@ -53,20 +53,27 @@ import numpy as np
 sys.path.insert(0,sys.argv[1])
 from disorder_har_consistency import verified_workflow
 record,state,source=verified_workflow(sys.argv[2])
+if record['options'].get('schema')=='tonto_verified_fullcell_riding_fixed_density_fit_v3':
+    from disorder_fullcell_workflow import require_outer_policy,riding_preview
+    require_outer_policy(record['options'])
+    riding=riding_preview(record['options'])
+else:
+    riding=dict(model=None,groups=0,linked_H_Uiso=False)
 na=len(state['labels']);no=len(state['orbit_weights']);nc=len(state['probabilities'])
-cov=state['expanded_covariance'];offset=9*na+no+nc
+nt=len(state.get('riding_model',{}).get('angles',[]))
+cov=state['expanded_covariance'];population_offset=9*na+nt;offset=population_offset+no+nc
 sites=[]
 for i,label in enumerate(state['labels']):
     full=int(np.flatnonzero(state['parent']==i)[0])
     sites.append(dict(label=label,q=float(state['q_asu'][i]),
         conditional_esd=float(np.sqrt(cov[offset+full,offset+full]))))
-orbits=[dict(index=i+1,population=float(p),conditional_esd=float(np.sqrt(cov[9*na+i,9*na+i])),
+orbits=[dict(index=i+1,population=float(p),conditional_esd=float(np.sqrt(cov[population_offset+i,population_offset+i])),
             configuration_count=int(np.count_nonzero(state['orbit']==i)))
         for i,p in enumerate(state['orbit_weights'])]
 print(json.dumps(dict(schema='lamagoet_disorder_preview_v1',
     verified=True,source_QM_verified=True,free_population_parameters=no-1,
     states=nc,orbits=orbits,sites=sites,reflections=len(state['reflections']),
-    independent_parameters=state['independent_parameters'],
+    independent_parameters=state['independent_parameters'],riding=riding,
     self_consistent_HAR=False,scope='Accepted inner fit; outer HAR not inferred',
     uncertainty='Conditional-density, absolute-sigma Gaussian covariance; not calibrated population intervals'),allow_nan=False))
 '''

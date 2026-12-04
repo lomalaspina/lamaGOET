@@ -131,6 +131,9 @@ class DisorderHarDialog(QDialog):
             lines.append(f"  Orbit {row['index']}: {row['population']:.8g}{esd(row)}; {row['configuration_count']} state(s)")
         lines+=['',data.get('site_scope','ASU sites')+' — linked marginals, NOT independent atomic variables:']
         for row in data['sites']:lines.append(f"  {row['label']}: {row['q']:.8g}{esd(row)}")
+        riding=data.get('riding',{})
+        if riding.get('model'):
+            lines+=['',f"Riding H: {riding['model']}; {riding['groups']} explicit groups; linked Uiso and joint covariance."]
         lines+=['',data['uncertainty'], 'Only a completed outer certificate establishes HAR convergence.']
         if not data['can_continue']:lines.append('This seed already has a continuation lock. Inspect that output; do not repeat it.')
         self.summary.setPlainText('\n'.join(lines));self.update_buttons()

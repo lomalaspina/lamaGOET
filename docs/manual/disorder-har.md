@@ -185,7 +185,7 @@ weights, priors and scale policy must remain unchanged.
    - **Continue an accepted fit** takes the fit directory containing
      `workflow.json`, its numerical result and all original source/input receipts.
    - **Initial fit from verified completed QM sources** takes an explicit
-     `tonto_verified_fullcell_fixed_density_fit_v1` JSON plan. Its initial
+     V1/V2 fixed-density or V3 explicit riding-H JSON plan. Its initial
      complete conditional densities must already have passed source verification.
      This mode requires a deployment that includes `disorder_har_start.py`.
    Neither input is just a reporting CIF, a generic wavefunction file or a
@@ -209,6 +209,57 @@ weights, priors and scale policy must remain unchanged.
 Current ordinary GUI options do not override the accepted ensemble's method,
 weights, atom selection, priors or geometry. Such changes need a newly validated
 initial model, not an undocumented change halfway through a continuation.
+
+## Explicit riding-H groups in molecular disorder HAR
+
+Use the compatible riding-H deployment and an explicit
+`tonto_verified_fullcell_riding_fixed_density_fit_v3` plan. It must declare
+`explicit_riding_groups_with_native_site_constraints` and a `riding` object
+with the model, every full-site source image, groups, and angles. The experimental
+window reports the selected model and number of groups in its verified preview.
+This is not an automatic AFIX/PART interpreter or a change to the ordinary HAR
+panel. A reporting CIF alone cannot reconstruct the configuration model.
+
+For complete HAR use `geometry_response`: each H position follows its parent
+and the explicitly selected coexisting neighbours as they refine. Bond lengths
+and H/parent Uiso multipliers are explicit inputs. Supported geometry kinds are
+tertiary H (1), methylene (2), external-bisector H (4), and rotating methyl (13,
+mode 7). Native special-position constraints may remove a rotation. A group may
+not use a neighbour belonging only to an incompatible alternative configuration.
+The methyl azimuth is implicit in the geometry; it is not duplicated as another
+torsion parameter. Nonrotating methyl geometry-response (13/3) is not supported.
+The isolated `fixed_reference` numerical model is not accepted for outer HAR.
+
+The H thermal constraint is
+
+$$
+U_{\mathrm{iso},H}=m_H\,\frac{\operatorname{tr}U_{\mathrm{parent,Cart}}}{3}.
+$$
+
+Its ESD is propagated from the **same joint constrained covariance** as the
+parent, geometry, group populations and scale, including cross terms. It is
+not an independent H Uiso variable. For a group population $p$, all its atoms
+still share $p$, and the complementary group shares $1-p$; riding constraints
+do not introduce separate occupancy parameters.
+
+`site_images` contains integer lattice translations relative to the verified
+**source-bridge** fractional positions. These are not Cartesian displacements
+or indices of whichever representatives a later CIF reader wraps into the cell.
+The native handoff checks and applies the exact integer representative change,
+preserving atom identity and finite bond geometry across cycles.
+
+Riding-H CIF output uses Uiso with propagated ESDs and includes the explicit
+group/model/image metadata. Model-aware FCF files use the actual ensemble
+factors. The exact numerical snapshot is `accepted-riding.json`; its byte-copy
+restart and all source receipts must be retained. An accepted inner snapshot
+does not establish source-QM validity or full HAR convergence: those are checked
+separately by `workflow.json` and the outer certificate.
+
+The integrated workflow retains sigma-based $F^2$ weights and explicitly declared
+SIMU/ISOR or Cartesian ADP priors. It has not established full SHELXL equivalence,
+matched DELU normalization, automatic group inference or population-boundary
+uncertainties. No periodic, open-shell, charged or external-QC disorder sources
+are enabled by this addition.
 
 ## Records, bounded stops and restarts
 
@@ -256,6 +307,14 @@ alternatives, not claimed as an experimental disorder result:
   ESDs, reject input changes before outer cycling, and preserve an accepted
   first fit if a later step fails. They do not repeat the completed QM sources
   or constitute a new experimental validation.
+
+- The riding-H workflow also converged with genuine molecular RHF densities in
+  a **synthetic**, mirror-site methanol test: two complete 18-electron states,
+  linked methyl H, one population/complement, 405 synthetic reflections and
+  18 independent parameters. Eight new density/refinement cycles met all four
+  unchanged $10^{-9}$ outer criteria. Cell-boundary image transport, retained
+  joint covariance and result-file handoff were checked independently. This is
+  not a fit to the confidential experimental structure or an ESD-coverage test.
 
 Still required are the initial-model/group-building GUI, matched experimental
 restrained comparisons, broader electronic-source support and appropriate

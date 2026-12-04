@@ -153,6 +153,8 @@ class DisorderDialogTests(unittest.TestCase):
         d.confirm.setChecked(True);self.assertEqual(d.start.isEnabled(),os.name!='nt')
         text=d.summary.toPlainText();self.assertIn('independent population parameters: 1',text)
         self.assertIn('NOT independent atomic variables',text);self.assertIn('C1A: 0.35',text)
+        d.show_preview(preview()|{'riding':dict(model='geometry_response',groups=2,linked_H_Uiso=True)})
+        self.assertIn('Riding H: geometry_response; 2 explicit groups',d.summary.toPlainText())
         d.show_preview(preview()|{'can_continue':False});self.assertFalse(d.start.isEnabled())
         d.show_preview(preview());d.previous.setText('/changed');self.assertFalse(d.start.isEnabled())
         d.close();d.deleteLater();self.app.sendPostedEvents(None,QEvent.Type.DeferredDelete);self.app.processEvents()
