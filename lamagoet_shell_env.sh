@@ -128,6 +128,20 @@ if [ "$REALPATH" != "realpath" ]; then realpath() { command "$REALPATH" "$@"; };
 # ---------------------------------------------------------------------------
 # Case conversion.
 #
+
+# Archive copies, not the working files consumed by Tonto/restart machinery.
+# A failed/partial gzip must not masquerade as a saved scientific checkpoint.
+_lamagoet_gzip_verified() {
+    local python_command
+    if [ -x "$LAMAGOET_DIR/.venv-qt/bin/python" ]; then
+        python_command=$LAMAGOET_DIR/.venv-qt/bin/python
+    else
+        python_command=$(command -v python3) || return 2
+    fi
+    PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" \
+        "$python_command" -m lamagoet_tools.crystal_archive "$1" "$2"
+}
+
 # macOS ships bash 3.2, which has no ${var^^} or ${var,,}.  Using them there
 # raises "bad substitution" and, because the scripts do not stop on error, the
 # caller can be left with empty output and a zero exit status.

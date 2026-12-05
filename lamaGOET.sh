@@ -5026,10 +5026,13 @@ TONTO_TO_CRYSTAL(){
 	cp $JOBNAME.f9 $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.f9
 #       cp $JOBNAME.d3 $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.d3
 		if [[ -s GenerateXML_dat.GRED ]]; then
-			gzip -c GenerateXML_dat.GRED > "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.GRED.gz"
+			_lamagoet_gzip_verified GenerateXML_dat.GRED "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.GRED.gz" || exit 1
+		fi
+		if [[ -s GenerateXML_dat.KRED ]]; then
+			_lamagoet_gzip_verified GenerateXML_dat.KRED "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.KRED.gz" || exit 1
 		fi
 		if CRYSTAL_XML_RETENTION_ENABLED && [[ -s GenerateXML.XML ]]; then
-			gzip -c GenerateXML.XML > "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.XML.gz"
+			_lamagoet_gzip_verified GenerateXML.XML "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.XML.gz" || exit 1
 		else
 			rm -f GenerateXML.XML
 		fi
@@ -6007,10 +6010,10 @@ PERIODIC_XCW(){
 	cp stdin "$archive_dir/stdin"
 	cp stdout "$archive_dir/stdout"
 	cp GenerateXML.d3 "$archive_dir/GenerateXML.d3"
-	gzip -c GenerateXML_dat.GRED > "$archive_dir/GenerateXML_dat.GRED.gz"
-	gzip -c GenerateXML_dat.KRED > "$archive_dir/GenerateXML_dat.KRED.gz"
+	_lamagoet_gzip_verified GenerateXML_dat.GRED "$archive_dir/GenerateXML_dat.GRED.gz" || return 1
+	_lamagoet_gzip_verified GenerateXML_dat.KRED "$archive_dir/GenerateXML_dat.KRED.gz" || return 1
 	if [[ -s GenerateXML.XML ]]; then
-		gzip -c GenerateXML.XML > "$archive_dir/GenerateXML.XML.gz"
+		_lamagoet_gzip_verified GenerateXML.XML "$archive_dir/GenerateXML.XML.gz" || return 1
 	fi
 	for artifact in \
 		"$xcw_job.cartesian.cif2" "$xcw_job.fractional.cif1" \

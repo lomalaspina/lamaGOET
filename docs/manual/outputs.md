@@ -27,15 +27,47 @@ wavefunction-cycle directories. They retain the `stdin`, `stdout`, geometry,
 reflection, and density artifacts belonging to that outer cycle. XCW uses
 analogous `J.XCW_cycle.JOBNAME` directories.
 
+### CRYSTAL density archives and disk space
+
+Both local and cluster runners save the current GRED and, when CRYSTAL
+produces it, KRED in each `I.Crystal14.cycle.JOBNAME` directory as
+`I.JOBNAME.GRED.gz` and `I.JOBNAME.KRED.gz`. The internal directory name
+`Crystal14` also applies to CRYSTAL23. XML is archived similarly when XML
+retention is enabled. Absence of KRED is normal when that properties
+calculation did not request or produce it; archiving does not request a new
+eigenvector calculation or change the selected GRED/XML import route.
+
+Each gzip is written to a temporary file and read back to verify its exact
+uncompressed SHA-256 and byte count before publication. An existing identical
+archive can be reused; a different or corrupt archive is never overwritten.
+Failure stops the runner instead of leaving a partial file labelled as a
+completed archive. The current working GRED/KRED remain uncompressed for
+Tonto and restart operations. These are lossless gzip files, not ZIP bundles.
+
+For an **offline** historical file, the optional command below verifies the
+archive before removing the uncompressed original. Do not use it on a running
+or paused calculation, a file being moved, or a checkpoint another job needs.
+Use the lamaGOET Python environment, with the checkout on `PYTHONPATH`:
+
+```bash
+python -m lamagoet_tools.crystal_archive \
+  old.GRED old.GRED.gz --remove-source
+```
+
+Restore a working copy with `gzip -dk old.GRED.gz`; keep the archive until the
+restored copy has been checked. Compressing files inside WSL frees Linux disk
+space but does not necessarily reduce the Windows virtual-disk file. Offline
+WSL disk compaction is a separate operation and must not interrupt calculations.
+
 Do not compare two files solely by their cycle number. In an external-program
 HAR cycle, the theoretical calculation before a Tonto fit belongs to the
 starting geometry, while the calculation immediately after the fit belongs to
 that cycle's final geometry. lamaGOET's energy table follows this distinction:
 
-\[
+$$
 \Delta E_J = E(\text{final geometry of cycle }J)
              - E(\text{final geometry of cycle }J-1).
-\]
+$$
 
 The `maximum shift/e.s.d.` is the geometry-refinement convergence diagnostic.
 It is not a wavefunction convergence threshold and should be read together
