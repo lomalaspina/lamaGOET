@@ -729,7 +729,42 @@ the normal calculation can still run, with a warning that its archive is not
 eligible for automatic reuse. A nonzero OCC exit status is a calculation failure
 even if its output happens to contain a success banner.
 
-Automatic archive reuse for CP2K, ELMO, native molecular Tonto and the
+**CP2K native periodic HAR** prepares its initial input in a unique hidden
+directory before touching any numbered result. The reuse record binds the
+generated ENERGY deck, included cell/atom data, external all-electron basis
+bytes and executable. Only the locations of the included file and basis file
+are normalized; their contents and all other input bytes must agree. A
+successful restricted SCF must provide consistent MO_KP geometry, occupations,
+electron count, and complete native P/S/KS real-space matrix families. Checks
+include inverse-image transpose pairs and the density-overlap electron trace.
+
+New eligible calculations receive `I.JOBNAME.cp2k-archive.json`. On explicit
+**Yes**, the verified density is copied to a new hidden attempt directory and
+passed to Tonto without recalculating the SCF or modifying the original
+archive. Source SCF 1 therefore feeds Tonto 2, followed by new SCF 2. Actual
+source-density cycle numbers remain recorded separately when later result
+folders require a higher unused destination number. **No**, a missing display,
+or a rejected archive never advances counters or overwrites numbered results.
+
+This reuse scope is the generated restricted, all-electron, native GAPW
+periodic ENERGY route with an atomic-start input deck. Restart-started decks
+are not treated as byte-equivalent to newly generated atomic-start decks.
+Historical archives without producer evidence, legacy XML, unrestricted native
+import and custom launch commands are not certified for this automatic reuse.
+
+**Previous-density guesses are separate.** Between CP2K HAR cycles the runner
+copies an available previous `JOBNAME-RESTART.kp` and requests
+`SCF_GUESS RESTART`. Following archive reuse, it takes this file from the
+verified staged source, if present. A new SCF still runs at the next geometry;
+the completed-density reuse popup does not imply skipping subsequent SCFs.
+The restart is referenced by a short local filename, avoiding quoted restart
+pathname handling problems in the tested CP2K build. A small same-geometry
+control required 18 SCF steps from an atomic guess and 1 from its saved restart,
+with energies agreeing within $1.4\times10^{-9}$ hartree. This is not a blanket
+validation of changed basis sets, cell/spin changes, or arbitrary restart files.
+See the [CP2K restart documentation](https://manual.cp2k.org/trunk/methods/restarting.html).
+
+Automatic archive reuse for ELMO, native molecular Tonto and the
 separate non-Gaussian ADP commands is **not yet implemented**. External input
 dependencies and optimized geometries are not accepted by the CRYSTAL adapter.
 

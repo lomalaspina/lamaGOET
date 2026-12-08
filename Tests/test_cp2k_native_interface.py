@@ -166,6 +166,10 @@ _cp2k_log(){ :; }
 python3(){
     [[ "$1" == "$CP2K_CIF_TO_SUBSYS" ]] || return 92
     printf '%s\n' "$1" >> "$PYTHON_CALLS"
+    while [ "$#" -gt 0 ]; do
+        if [ "$1" = --output ]; then printf 'subsystem fixture\n' > "$2"; break; fi
+        shift
+    done
 }
 _cp2k_run(){
     printf 'ENERGY| Total FORCE_EVAL  -56.1\nPROGRAM ENDED AT\n' > "$3"

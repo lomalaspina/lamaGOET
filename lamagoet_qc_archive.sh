@@ -22,7 +22,7 @@ _lamagoet_initial_archive_directory() {
     LAMAGOET_ZERO_DIRECTORY="0.tonto_cycle.$JOBNAME"
     # Other backends retain their existing cycle-zero readers until their
     # generated-input/artifact adapters are implemented and validated.
-    case "${SCFCALCPROG:-Crystal14}" in Crystal14|Gaussian|Orca|OCC) ;; *) return 0 ;; esac
+    case "${SCFCALCPROG:-Crystal14}" in Crystal14|Gaussian|Orca|OCC|CP2K) ;; *) return 0 ;; esac
     if [ -e "$LAMAGOET_ZERO_DIRECTORY" ]; then
         mkdir -p .lamagoet_initial_inputs || return 2
         LAMAGOET_ZERO_DIRECTORY=$(mktemp -d ".lamagoet_initial_inputs/$JOBNAME.XXXXXX") || return 2
@@ -79,6 +79,44 @@ _lamagoet_try_completed_occ() {
         local QC_ARCHIVE_DISCOVERY=false
     fi
     _lamagoet_try_completed_molecular OCC xyz fchk qc_occ_archive "${LAMAGOET_OCC_INPUT_RECORD:-}"
+}
+
+_lamagoet_try_completed_cp2k() {
+    local snapshot=$1 geometry=$2 python_command number status=1 result record
+    python_command=$(_lamagoet_qc_python) || return 2
+    number=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -c \
+        'import sys; from lamagoet_qt.qc_archive_restart import next_cycle; print(next_cycle(".",sys.argv[1],"CP2K"))' "$JOBNAME") || return 2
+    if [ -s "$snapshot" ] && [ "${QC_ARCHIVE_DISCOVERY:-true}" = true ] &&
+       [ "${CP2K_DENSITY_INTERFACE:-native}" = native ] &&
+       [ "${USENOSPHERA2:-false}" != true ] && [ "${XWR:-false}" != true ]; then
+        result=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_qt.qc_cp2k_archive \
+            --job "$JOBNAME" --input "$snapshot" --cif "$geometry" --result-json)
+        status=$?
+        if [ "$status" -eq 0 ]; then
+            _lamagoet_read_reuse_result "$python_command" "$result" || return 2
+            number=$LAMAGOET_REUSED_CYCLE; record=$LAMAGOET_REUSE_RECEIPT
+            CP2K_LAST_CYCLE_DIR=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["evidence_directory"])' "$record") || return 2
+            CP2K_LAST_OUTPUT=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["output"])' "$record") || return 2
+            CP2K_LAST_ENERGY=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["energy"])' "$record") || return 2
+            CP2K_DENSITY_SOURCE_CYCLE=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["cycle"])' "$record") || return 2
+            CP2K_MOKP_FILE="$CP2K_LAST_CYCLE_DIR/$JOBNAME.mokp"
+            CP2K_CSR_PREFIX="$CP2K_LAST_CYCLE_DIR/native-"
+            CP2K_TONTO_BASIS_DIR=$CP2K_LAST_CYCLE_DIR
+            CP2K_TONTO_BASIS_NAME=cp2k-native
+            CP2K_TONTO_BASIS_FILE="$CP2K_LAST_CYCLE_DIR/cp2k-native"
+            CP2K_PERIODIC_XML=; CP2K_PERIODIC_MANIFEST=
+            CP2K_LAST_RMSD=not_recalculated
+            CP2K_RESTART_SOURCE_DIR=$CP2K_LAST_CYCLE_DIR
+            LAMAGOET_FIRST_FIT_CIF=$geometry
+            I=$((number-1)); J=$((number-1))
+            echo "Reusing completed CP2K density from SCF $CP2K_DENSITY_SOURCE_CYCLE; first Tonto result and following new SCF will be cycle $number. Existing cycles preserved." | tee -a "$JOBNAME.lst" >&2
+        fi
+    fi
+    if [ "$status" -eq 1 ] && [ "$number" -gt 1 ]; then
+        echo 'ERROR: no completed CP2K density was reused; cycle counters unchanged. Existing numbered results are preserved. Use a new working directory or accept a validated archive. No SCF started.' >&2
+        return 2
+    fi
+    return "$status"
 }
 
 _lamagoet_try_completed_molecular() {

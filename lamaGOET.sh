@@ -745,6 +745,12 @@ _cp2k_write_input() {
         uks_line="    UKS T"
     fi
     if [ -n "$restart_file" ]; then
+        # WFN_RESTART_FILE_NAME is lchar in the installed CP2K: quoted values
+        # acquire leading padding and miss existing files. Our local copied
+        # basename needs no quoting. Never silently emit an ambiguous token.
+        case "$restart_file" in *[!A-Za-z0-9_./+-]*)
+            _cp2k_error 'Unsupported character in CP2K restart filename'; return 1 ;;
+        esac
         restart_line="    WFN_RESTART_FILE_NAME $restart_file"
     fi
 
@@ -778,7 +784,7 @@ _cp2k_write_input() {
 &FORCE_EVAL
   METHOD QUICKSTEP
   &DFT
-    BASIS_SET_FILE_NAME $basis_file
+    BASIS_SET_FILE_NAME "$basis_file"
     CHARGE $charge
     MULTIPLICITY $multiplicity
 $uks_line
@@ -963,6 +969,7 @@ TONTO_TO_CP2K() {
     local kp_file mokp_file basis_mapping main_log converter_log bridge_log next_cycle
     local bridge_uses_cli=false cif_converter_uses_cli=false
     local basis_args=() bridge_command=() converter_command=()
+    local preparation snapshot="" archive_python status initial_cycle=${I:-0}
 
     _cp2k_require_command python3 || return 1
     _cp2k_require_command realpath || return 1
@@ -1024,18 +1031,19 @@ TONTO_TO_CP2K() {
     if [ "$next_cycle" -gt 1 ]; then
         _cp2k_log_detail "Preparing periodic geometry for CP2K cycle number $next_cycle"
     fi
-    I=$next_cycle
-    cycle_dir="${I}.CP2K.cycle.${JOBNAME}"
-    mkdir -p "$cycle_dir" || return 1
-    cycle_dir=$(_cp2k_abspath "$cycle_dir") || return 1
-    subsys="$cycle_dir/${I}.${JOBNAME}.subsys.inc"
-    input="$cycle_dir/${I}.${JOBNAME}.cp2k.inp"
-    output="$cycle_dir/${I}.${JOBNAME}.cp2k.out"
+    # Prepare before touching numbered results or changing counters. A killed
+    # dialog leaves evidence here, never a fictitious completed cycle.
+    [ ! -L .lamagoet_cp2k_inputs ] || { _cp2k_error 'Symlinked CP2K preparation directory'; return 1; }
+    mkdir -p .lamagoet_cp2k_inputs || return 1
+    preparation=$(mktemp -d ".lamagoet_cp2k_inputs/$JOBNAME.XXXXXX") || return 1
+    preparation=$(_cp2k_abspath "$preparation") || return 1
+    subsys="$preparation/${next_cycle}.${JOBNAME}.subsys.inc"
+    input="$preparation/${next_cycle}.${JOBNAME}.cp2k.inp"
 
     for basis_mapping in ${CP2K_BASIS_MAP:-}; do
         basis_args+=(--basis-map "$basis_mapping")
     done
-    converter_log="$cycle_dir/${I}.${JOBNAME}.cif-to-cp2k.log"
+    converter_log="$preparation/${next_cycle}.${JOBNAME}.cif-to-cp2k.log"
     if ! "${converter_command[@]}" \
         --cif "$geometry" \
         --output "$subsys" \
@@ -1048,11 +1056,11 @@ TONTO_TO_CP2K() {
     fi
 
     scf_guess=ATOMIC
-    if [ "$I" -gt 1 ]; then
-        previous_dir="$((I - 1)).CP2K.cycle.${JOBNAME}"
+    if [ "$next_cycle" -gt 1 ]; then
+        previous_dir=${CP2K_RESTART_SOURCE_DIR:-"$((next_cycle - 1)).CP2K.cycle.${JOBNAME}"}
         kp_file=$(find "$previous_dir" -maxdepth 1 -type f -name '*RESTART*.kp' -print 2>/dev/null | sort | tail -1)
         if [ -n "$kp_file" ]; then
-            restart_file="$cycle_dir/$(basename "$kp_file")"
+            restart_file="$preparation/$(basename "$kp_file")"
             cp "$kp_file" "$restart_file" || return 1
             restart_file=$(_cp2k_abspath "$restart_file") || return 1
             scf_guess=RESTART
@@ -1061,8 +1069,58 @@ TONTO_TO_CP2K() {
 
     _cp2k_write_input "$input" "$JOBNAME" "$basis_file" \
         "${CP2K_CELL_CHARGE:-0}" "${CP2K_CELL_MULTIPLICITY:-1}" \
-        "$functional" "$subsys" "$scf_guess" "$restart_file" || return 1
+        "$functional" "$subsys" "$scf_guess" "${restart_file:+$(basename "$restart_file")}" || return 1
 
+    # Native evidence is optional for a fresh calculation, mandatory for reuse.
+    # Legacy XML, custom launch commands and restart-input decks fail closed.
+    if [ "$(_lower "${CP2K_DENSITY_INTERFACE:-native}")" = native ] &&
+       [ -z "${CP2K_RUN_COMMAND:-}" ] && [ "$scf_guess" = ATOMIC ] &&
+       [ -f "$LAMAGOET_SCRIPT_DIR/lamagoet_tools/cp2k_archive_contract.py" ]; then
+        archive_python=$(_lamagoet_qc_python) || return 1
+        if PYTHONPATH="$LAMAGOET_SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" "$archive_python" -m lamagoet_tools.cp2k_archive_contract capture \
+            --destination "$preparation/input.json" --input-path "$input" --executable "$cp2k_bin" 2> "$preparation/capture.log"; then
+            snapshot="$preparation/input.json"
+        else
+            _cp2k_log "WARNING: CP2K archive evidence unavailable: $(tail -n 1 "$preparation/capture.log")"
+        fi
+    fi
+    if [ "$initial_cycle" -eq 0 ] && [ "${CP2K_PREPARE_ONLY:-false}" != true ] &&
+       declare -F _lamagoet_try_completed_cp2k >/dev/null; then
+        status=0
+        _lamagoet_try_completed_cp2k "$snapshot" "$geometry" || status=$?
+        if [ "$status" -eq 0 ]; then
+            CP2K_LAST_INPUT=$input
+            _cp2k_require_native_matrices || return 1
+            return 0
+        elif [ "$status" -ne 1 ]; then return 1; fi
+    fi
+
+    cycle_dir="${next_cycle}.CP2K.cycle.${JOBNAME}"
+    # Atomic mkdir refuses files, symlinks and existing result directories.
+    mkdir "$cycle_dir" || { _cp2k_error "Existing CP2K cycle preserved: $cycle_dir"; return 1; }
+    cycle_dir=$(_cp2k_abspath "$cycle_dir") || return 1
+    I=$next_cycle
+    cp "$subsys" "$cycle_dir/${I}.${JOBNAME}.subsys.inc" || return 1
+    cp "$converter_log" "$cycle_dir/${I}.${JOBNAME}.cif-to-cp2k.log" || return 1
+    subsys="$cycle_dir/${I}.${JOBNAME}.subsys.inc"
+    input="$cycle_dir/${I}.${JOBNAME}.cp2k.inp"
+    output="$cycle_dir/${I}.${JOBNAME}.cp2k.out"
+    if [ -n "$restart_file" ]; then
+        cp "$restart_file" "$cycle_dir/$(basename "$restart_file")" || return 1
+        # CP2K runs inside cycle_dir. A short local filename also avoids the
+        # installed parser's quoted lchar pathname handling problem.
+        restart_file=$(basename "$restart_file")
+    fi
+    _cp2k_write_input "$input" "$JOBNAME" "$basis_file" \
+        "${CP2K_CELL_CHARGE:-0}" "${CP2K_CELL_MULTIPLICITY:-1}" \
+        "$functional" "$subsys" "$scf_guess" "$restart_file" || return 1
+    if [ -n "$snapshot" ]; then
+        PYTHONPATH="$LAMAGOET_SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" "$archive_python" -m lamagoet_tools.cp2k_archive_contract capture \
+            --destination "$cycle_dir/${I}.${JOBNAME}.cp2k-input.json" --input-path "$input" --executable "$cp2k_bin" || return 1
+        snapshot="$cycle_dir/${I}.${JOBNAME}.cp2k-input.json"
+    fi
+    unset CP2K_RESTART_SOURCE_DIR
+    CP2K_DENSITY_SOURCE_CYCLE=$I
     CP2K_LAST_CYCLE_DIR=$cycle_dir
     CP2K_LAST_INPUT=$input
     export CP2K_LAST_CYCLE_DIR CP2K_LAST_INPUT I
@@ -1142,6 +1200,13 @@ TONTO_TO_CP2K() {
     export CP2K_TONTO_BASIS_FILE CP2K_PERIODIC_MANIFEST CP2K_LAST_OUTPUT
     export CP2K_MOKP_FILE CP2K_CSR_PREFIX
     export CP2K_LAST_ENERGY CP2K_LAST_RMSD
+    if [ -n "$snapshot" ]; then
+        if ! PYTHONPATH="$LAMAGOET_SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" "$archive_python" -m lamagoet_tools.cp2k_archive_contract archive \
+            --snapshot "$snapshot" --output "$output" --mokp "$mokp_file" --exit-code 0 \
+            --destination "$cycle_dir/${I}.${JOBNAME}.cp2k-archive.json" > "$cycle_dir/${I}.${JOBNAME}.archive-validation.log" 2>&1; then
+            _cp2k_log "WARNING: CP2K archive not certified for reuse: $(tail -n 1 "$cycle_dir/${I}.${JOBNAME}.archive-validation.log")"
+        fi
+    fi
 }
 
 _cp2k_require_native_matrices() {
@@ -1323,7 +1388,8 @@ CP2K_TONTO_SCFDATA() {
 }
 
 CP2K_CHECK_ENERGY() {
-    local previous previous_cycle
+    local previous previous_cycle=${CP2K_ENERGY_SOURCE_CYCLE:-}
+    local source_cycle=${CP2K_DENSITY_SOURCE_CYCLE:-$I}
     [ -n "${CP2K_LAST_ENERGY:-}" ] || {
         _cp2k_error "CP2K_LAST_ENERGY is unset"
         return 1
@@ -1343,11 +1409,11 @@ CP2K_CHECK_ENERGY() {
     fi
 
     export ENERGIA ENERGIA2 RMSD RMSD2 DE
-    _cp2k_log "CP2K cycle number $I, final energy is: $ENERGIA2, RMSD is: $RMSD2"
-    if [ "$I" -gt 1 ]; then
-        previous_cycle=$((I - 1))
-        _cp2k_log "Delta E (cycle  $I - $previous_cycle): $DE"
+    _cp2k_log "CP2K cycle number $source_cycle, final energy is: $ENERGIA2, RMSD is: $RMSD2"
+    if [ -n "$previous_cycle" ]; then
+        _cp2k_log "Delta E (cycle  $source_cycle - $previous_cycle): $DE"
     fi
+    CP2K_ENERGY_SOURCE_CYCLE=$source_cycle
 }
 
 # LAMAGOET CP2K LST FIT SUMMARY v1.2
@@ -1563,6 +1629,7 @@ CP2K_RUN_HAR() {
     local duration fit_wfn_cycle
     local final_density_current=false
     CP2K_FIT_ROW_PENDING=false
+    unset CP2K_ENERGY_SOURCE_CYCLE
     CP2K_VALIDATE_LAMAGOET_MODE || return 1
     _cp2k_log "Starting periodic CP2K Hirshfeld atom refinement"
 
@@ -1574,7 +1641,7 @@ CP2K_RUN_HAR() {
 
     # First Tonto Hirshfeld atom fit. Bind the row to the CP2K density
     # that is about to be passed to Tonto; do not infer the mapping from I/J.
-    fit_wfn_cycle=$I
+    fit_wfn_cycle=${CP2K_DENSITY_SOURCE_CYCLE:-$I}
     SCF_TO_TONTO || return 1
     CP2K_ASSERT_TONTO_FIT || return 1
     CP2K_CAPTURE_FIT_ROW "$fit_wfn_cycle" || return 1
@@ -1591,7 +1658,7 @@ CP2K_RUN_HAR() {
             _cp2k_log "Refinement ended because the periodic SCF energy is stationary."
             break
         fi
-        fit_wfn_cycle=$I
+        fit_wfn_cycle=${CP2K_DENSITY_SOURCE_CYCLE:-$I}
         SCF_TO_TONTO || return 1
         CP2K_ASSERT_TONTO_FIT || return 1
         CP2K_CAPTURE_FIT_ROW "$fit_wfn_cycle" || return 1
