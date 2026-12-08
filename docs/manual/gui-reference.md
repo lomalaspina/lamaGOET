@@ -705,7 +705,31 @@ are not enabled. The first fit reads the verified Molden copy directly; it does
 not run `orca_2mkl` or `orca_2aim`, delete a GBW file, or assume that the old
 wavefunction is a guess for later calculations.
 
-Automatic archive reuse for OCC, CP2K, native molecular Tonto and the
+**OCC molecular HAR** now records more than the XYZ: the exact geometry bytes,
+CLI method/basis/charge/spin settings, executable hash, external basis-file hash
+when applicable, and hashes of the OCC data files (including auxiliary bases
+and method definitions). Dependencies are checked before and after the SCF.
+Only a successful process with consistent output and FCHK geometry, electron
+count, basis dimensions and energy receives an `I.JOBNAME.occ-archive.json`
+receipt beside its XYZ/output/FCHK files. This evidence is created for the
+initial calculation and subsequent cycles; it does not change the SCF settings.
+
+On a later launch, an exact match to that receipt can offer the same Yes/No
+popup. The accepted FCHK and newly generated starting CIF are passed directly
+to the first fit; the first SCF is skipped and numbering follows the rules
+above. Old XYZ-only archives, changed external basis files, incomplete
+wavefunctions or mismatching energies are **not** automatically reused. Current
+basis files are never used to invent missing historical provenance.
+
+The validated OCC reuse scope is ordinary, restricted, integer-charge singlet
+HF/DFT molecular HAR with all-electron basis sets and consistent FCHK export.
+Unrestricted, embedded-charge, post-SCF, ECP and the specialised workflows
+excluded above are not certified for reuse. If evidence cannot be recorded,
+the normal calculation can still run, with a warning that its archive is not
+eligible for automatic reuse. A nonzero OCC exit status is a calculation failure
+even if its output happens to contain a success banner.
+
+Automatic archive reuse for CP2K, ELMO, native molecular Tonto and the
 separate non-Gaussian ADP commands is **not yet implemented**. External input
 dependencies and optimized geometries are not accepted by the CRYSTAL adapter.
 

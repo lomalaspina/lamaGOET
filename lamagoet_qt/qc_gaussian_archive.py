@@ -64,7 +64,7 @@ def input_geometry(path):
     return dict(route=route, charge=charge, multiplicity=multiplicity, atoms=atoms)
 
 
-def read_fchk(path):
+def read_fchk(path, require_total_energy=True):
     """Stream quadratic MO/density arrays; retain only small identity arrays.
 
     Gaussian's documented A40 labels and numeric I/R records are used. Unknown
@@ -82,6 +82,7 @@ def read_fchk(path):
                'Number of basis functions', 'Number of independent functions',
                'Number of contracted shells', 'Number of primitive shells',
                'SCF Energy', 'Total Energy'}
+    required_scalars=scalars if require_total_energy else scalars-{'Total Energy'}
     result = {}; counts = {}
     with Path(path).open() as stream:
         next(stream, '')
@@ -125,7 +126,7 @@ def read_fchk(path):
                 if label in retained: data.extend(values)
             if n != count: raise ValueError('Wrong FCHK array length: '+label)
             if label in retained: result[label] = data
-    if not scalars <= result.keys(): raise ValueError('Missing required FCHK scalar')
+    if not required_scalars <= result.keys(): raise ValueError('Missing required FCHK scalar')
     n = result['Number of atoms']; nb = result['Number of basis functions']
     ni = result['Number of independent functions']; ns = result['Number of contracted shells']
     np = result['Number of primitive shells']
@@ -195,7 +196,7 @@ def inspect_archive(archive, job, generated_input):
 
 
 def discover(root, job, generated_input, program='Gaussian', inspector=None):
-    if program not in ('Gaussian','Orca'): raise ValueError('Unsupported molecular archive program')
+    if program not in ('Gaussian','Orca','OCC'): raise ValueError('Unsupported molecular archive program')
     inspector=inspector or inspect_archive
     safe_job(job); accepted=[]; rejected=[]
     for path in Path(root).iterdir():
@@ -210,8 +211,8 @@ def stage(candidate, root, job, generated_input, cif, number, inspector=None):
     """Use new evidence files directly; never replace any old QC or root output."""
     root=Path(root); checked=(inspector or inspect_archive)(candidate['archive'],job,generated_input)
     program=checked['program']
-    if program not in ('Gaussian','Orca'): raise ValueError('Unsupported molecular archive program')
-    wave_extension='fchk' if program=='Gaussian' else 'molden.input'
+    if program not in ('Gaussian','Orca','OCC'): raise ValueError('Unsupported molecular archive program')
+    wave_extension='molden.input' if program=='Orca' else 'fchk'
     if checked['hashes']!=candidate['hashes']:
         raise ValueError('Molecular archive changed while awaiting the answer')
     if next_cycle(root,job,program)!=number:

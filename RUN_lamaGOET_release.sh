@@ -769,13 +769,15 @@ TONTO_TO_OCC(){
                 	awk '{a[NR]=$0}{b=13}/^------------------------------------------------------------------------/{c=NR}END{for(d=b;d<=c-1;d+=3)print a[d]}' cluster_charges | awk '{printf "%s\t %s\t %s\t %s\t \n", $4, $1, $2, $3 }' >> $JOBNAME.qxyz
                 fi
 	fi
+	_lamagoet_capture_occ_input "${SCCHARGES:-false}"
 	if [ "$SCCHARGES" = "true" ]; then 
 		"$SCFCALC_BIN" scf "$JOBNAME.xyz" --method "$METHOD" --basis "$BASISSETG" --charge "$CHARGE" --multiplicity "$MULTIPLICITY" --spherical --point-charges "$JOBNAME.qxyz" -o fchk > "$JOBNAME.out"
 	else 
 		"$SCFCALC_BIN" scf "$JOBNAME.xyz" --method "$METHOD" --basis "$BASISSETG" --charge "$CHARGE" --multiplicity "$MULTIPLICITY" --spherical -o fchk > "$JOBNAME.out"
 	fi
+	LAMAGOET_OCC_STATUS=$?
 	echo "OCC cycle number $I ended"
-	if ! grep -q 'A job well done' "$JOBNAME.out"; then
+	if [ "$LAMAGOET_OCC_STATUS" -ne 0 ] || ! grep -q 'A job well done' "$JOBNAME.out"; then
 		echo "ERROR: OCC job finished with error, please check the $I.th out file for more details" | tee -a $JOBNAME.lst
 		exit 1
 	fi
@@ -787,6 +789,7 @@ TONTO_TO_OCC(){
 #	cp $JOBNAME.owf.$JOBNAME.fchk $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
 	cp $JOBNAME.owf.fchk     $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
 	cp $JOBNAME.out          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out
+	_lamagoet_archive_occ_input "$LAMAGOET_OCC_STATUS"
         if [ -f "cluster_charges" ]; then
 		cp cluster_charges          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.cluster_charges
         fi
@@ -4845,10 +4848,17 @@ run_script(){
 			fi
 			I=$"1"
 			_lamagoet_prepare_occ_data_path "$SCFCALC_BIN"
+			_lamagoet_capture_occ_input false
+			if _lamagoet_try_completed_occ; then
+				echo "First OCC SCF skipped: using the accepted completed archive."
+			else
+				_lamagoet_occ_reuse_status=$?
+				[ "$_lamagoet_occ_reuse_status" -eq 1 ] || exit "$_lamagoet_occ_reuse_status"
 			echo "Running OCC, cycle number $I" 
 			"$SCFCALC_BIN" scf "$JOBNAME.xyz" --method "$METHOD" --basis "$BASISSETG" --charge "$CHARGE" --multiplicity "$MULTIPLICITY" --spherical -o fchk > "$JOBNAME.out"
+			LAMAGOET_OCC_STATUS=$?
 			echo "OCC cycle number $I ended"
-			if ! grep -q 'A job well done' "$JOBNAME.out"; then
+			if [ "$LAMAGOET_OCC_STATUS" -ne 0 ] || ! grep -q 'A job well done' "$JOBNAME.out"; then
 				echo "ERROR: OCC job finished with error, please check the $I.th out file for more details" | tee -a $JOBNAME.lst
 				exit 1
 			fi
@@ -4866,9 +4876,11 @@ run_script(){
 #			cp $JOBNAME.owf.$JOBNAME.fchk $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
 			cp $JOBNAME.owf.fchk     $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
 			cp $JOBNAME.out          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out
+			_lamagoet_archive_occ_input "$LAMAGOET_OCC_STATUS"
         		if [ -f "cluster_charges" ]; then
 				cp cluster_charges          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.cluster_charges
 		        fi
+			fi # initial OCC SCF or accepted completed archive
 			SCF_TO_TONTO
 			TONTO_TO_OCC
 			CHECK_ENERGY

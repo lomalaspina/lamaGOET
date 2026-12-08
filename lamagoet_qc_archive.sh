@@ -22,7 +22,7 @@ _lamagoet_initial_archive_directory() {
     LAMAGOET_ZERO_DIRECTORY="0.tonto_cycle.$JOBNAME"
     # Other backends retain their existing cycle-zero readers until their
     # generated-input/artifact adapters are implemented and validated.
-    case "${SCFCALCPROG:-Crystal14}" in Crystal14|Gaussian|Orca) ;; *) return 0 ;; esac
+    case "${SCFCALCPROG:-Crystal14}" in Crystal14|Gaussian|Orca|OCC) ;; *) return 0 ;; esac
     if [ -e "$LAMAGOET_ZERO_DIRECTORY" ]; then
         mkdir -p .lamagoet_initial_inputs || return 2
         LAMAGOET_ZERO_DIRECTORY=$(mktemp -d ".lamagoet_initial_inputs/$JOBNAME.XXXXXX") || return 2
@@ -39,8 +39,51 @@ _lamagoet_try_completed_orca() {
     _lamagoet_try_completed_molecular Orca inp molden.input qc_orca_archive
 }
 
+_lamagoet_capture_occ_input() {
+    local python_command snapshot with_charges=${1:-false}
+    LAMAGOET_OCC_INPUT_RECORD=
+    python_command=$(_lamagoet_qc_python) || return 0
+    if [ -L .lamagoet_occ_inputs ]; then
+        echo 'WARNING: OCC archive evidence unavailable: symlinked evidence directory.' >&2
+        return 0
+    fi
+    mkdir -p .lamagoet_occ_inputs || return 0
+    snapshot=$(mktemp ".lamagoet_occ_inputs/$JOBNAME.XXXXXX") || return 0
+    local args=(--executable "$SCFCALC_BIN" --xyz "$JOBNAME.xyz" --method "$METHOD"
+        --basis "$BASISSETG" --charge "$CHARGE" --multiplicity "$MULTIPLICITY"
+        --data-directory "${OCC_DATA_PATH:-}" --output "$snapshot")
+    if [ "$with_charges" = true ]; then args+=(--point-charges "$JOBNAME.qxyz"); fi
+    if PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_tools.occ_archive_contract write "${args[@]}" 2> "$snapshot.capture.log"; then
+        LAMAGOET_OCC_INPUT_RECORD=$snapshot
+    else
+        echo "WARNING: OCC calculation will not be certified for future archive reuse: $(tail -n 1 "$snapshot.capture.log")" >&2
+    fi
+}
+
+_lamagoet_archive_occ_input() {
+    local status=$1 python_command stem="$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME"
+    [ -n "${LAMAGOET_OCC_INPUT_RECORD:-}" ] || return 0
+    python_command=$(_lamagoet_qc_python) || return 0
+    if ! PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_tools.occ_archive_contract archive \
+        --input-record "$LAMAGOET_OCC_INPUT_RECORD" --archived-xyz "$stem.xyz" \
+        --archived-output "$stem.out" --archived-fchk "$stem.fchk" \
+        --exit-code "$status" --destination "$stem.occ-archive.json" 2> "$LAMAGOET_OCC_INPUT_RECORD.archive.log"; then
+        echo "WARNING: OCC archive not certified for reuse: $(tail -n 1 "$LAMAGOET_OCC_INPUT_RECORD.archive.log")" >&2
+    fi
+    return 0
+}
+
+_lamagoet_try_completed_occ() {
+    [ "$SCFCALCPROG" = OCC ] || return 1
+    if [ -z "${LAMAGOET_OCC_INPUT_RECORD:-}" ]; then
+        local QC_ARCHIVE_DISCOVERY=false
+    fi
+    _lamagoet_try_completed_molecular OCC xyz fchk qc_occ_archive "${LAMAGOET_OCC_INPUT_RECORD:-}"
+}
+
 _lamagoet_try_completed_molecular() {
     local program=$1 input_extension=$2 wave_extension=$3 module=$4
+    local input_path=${5:-$JOBNAME.$input_extension}
     local python_command number status accepted_result record
     python_command=$(_lamagoet_qc_python) || return 2
     number=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -c \
@@ -53,7 +96,7 @@ _lamagoet_try_completed_molecular() {
        [ "${USENOSPHERA2:-false}" != true ] && [ "${XWR:-false}" != true ] &&
        [ "${XCWONLY:-false}" != true ] && [ "${XHALONG:-false}" != true ]; then
         accepted_result=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m "lamagoet_qt.$module" \
-            --job "$JOBNAME" --input "$JOBNAME.$input_extension" \
+            --job "$JOBNAME" --input "$input_path" \
             --cif "$LAMAGOET_ZERO_DIRECTORY/0.$JOBNAME.fractional.cif1" --result-json)
         status=$?
         if [ "$status" -eq 0 ]; then
@@ -67,7 +110,7 @@ _lamagoet_try_completed_molecular() {
         ENERGIA=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["energy"])' "$record") || return 2
         RMSD='not_recalculated'
         I=$((number-1)); J=$((number-1))
-        if [ "$program" = Gaussian ]; then
+        if [ "$program" != Orca ]; then
             LAMAGOET_FIRST_FIT_FCHK=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["wavefunction"])' "$record") || return 2
         else
             LAMAGOET_FIRST_FIT_MOLDEN=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["wavefunction"])' "$record") || return 2
