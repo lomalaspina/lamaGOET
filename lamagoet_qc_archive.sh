@@ -6,6 +6,17 @@ _lamagoet_qc_python() {
     else command -v python3; fi
 }
 
+_lamagoet_read_reuse_result() {
+    # Receipts belong to attempts, not cycle numbers: use this invocation's
+    # exact returned path, never a stale hidden N.tonto_cycle.JOBNAME record.
+    local python_command=$1 result=$2
+    LAMAGOET_REUSED_CYCLE=$(printf '%s' "$result" | "$python_command" -c 'import json,sys; print(json.load(sys.stdin)["cycle"])') || return 2
+    case "$LAMAGOET_REUSED_CYCLE" in ''|*[!0-9]*) echo 'Invalid completed-QC cycle number' >&2; return 2 ;; esac
+    [ "$LAMAGOET_REUSED_CYCLE" -gt 0 ] || return 2
+    LAMAGOET_REUSE_RECEIPT=$(printf '%s' "$result" | "$python_command" -c 'import json,sys; print(json.load(sys.stdin)["receipt"])') || return 2
+    [ -f "$LAMAGOET_REUSE_RECEIPT" ] || return 2
+}
+
 _lamagoet_initial_archive_directory() {
     # Preserve cycle-zero evidence before the newly generated input is compared.
     LAMAGOET_ZERO_DIRECTORY="0.tonto_cycle.$JOBNAME"
@@ -30,7 +41,7 @@ _lamagoet_try_completed_orca() {
 
 _lamagoet_try_completed_molecular() {
     local program=$1 input_extension=$2 wave_extension=$3 module=$4
-    local python_command number status accepted_number record
+    local python_command number status accepted_result record
     python_command=$(_lamagoet_qc_python) || return 2
     number=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -c \
         'import sys; from lamagoet_qt.qc_archive_restart import next_cycle; print(next_cycle(".",sys.argv[1],sys.argv[2]))' "$JOBNAME" "$program") || return 2
@@ -41,22 +52,25 @@ _lamagoet_try_completed_molecular() {
        [ "${SCCHARGES:-false}" != true ] && [ "${POWDER_HAR:-false}" != true ] &&
        [ "${USENOSPHERA2:-false}" != true ] && [ "${XWR:-false}" != true ] &&
        [ "${XCWONLY:-false}" != true ] && [ "${XHALONG:-false}" != true ]; then
-        accepted_number=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m "lamagoet_qt.$module" \
+        accepted_result=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m "lamagoet_qt.$module" \
             --job "$JOBNAME" --input "$JOBNAME.$input_extension" \
-            --cif "$LAMAGOET_ZERO_DIRECTORY/0.$JOBNAME.fractional.cif1")
+            --cif "$LAMAGOET_ZERO_DIRECTORY/0.$JOBNAME.fractional.cif1" --result-json)
         status=$?
-        if [ "$status" -eq 0 ]; then number=$accepted_number; fi
+        if [ "$status" -eq 0 ]; then
+            _lamagoet_read_reuse_result "$python_command" "$accepted_result" || return 2
+            number=$LAMAGOET_REUSED_CYCLE
+        fi
     fi
     if [ "$status" -eq 0 ]; then
         case "$number" in ''|*[!0-9]*) echo 'Invalid completed-QC cycle number' >&2; return 2 ;; esac
-        record=".lamagoet_qc_reuse/$number.tonto_cycle.$JOBNAME/qc-reuse.json"
+        record=$LAMAGOET_REUSE_RECEIPT
         ENERGIA=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["energy"])' "$record") || return 2
         RMSD='not_recalculated'
         I=$((number-1)); J=$((number-1))
         if [ "$program" = Gaussian ]; then
-            LAMAGOET_FIRST_FIT_FCHK=".lamagoet_qc_reuse/$number.tonto_cycle.$JOBNAME/$number.$JOBNAME.$wave_extension"
+            LAMAGOET_FIRST_FIT_FCHK=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["wavefunction"])' "$record") || return 2
         else
-            LAMAGOET_FIRST_FIT_MOLDEN=".lamagoet_qc_reuse/$number.tonto_cycle.$JOBNAME/$number.$JOBNAME.$wave_extension"
+            LAMAGOET_FIRST_FIT_MOLDEN=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["wavefunction"])' "$record") || return 2
         fi
         LAMAGOET_FIRST_FIT_CIF="$LAMAGOET_ZERO_DIRECTORY/0.$JOBNAME.fractional.cif1"
         echo "Reusing completed $program density; first Tonto result and following new SCF will be cycle $number. Existing cycles preserved." | tee -a "$JOBNAME.lst" >&2
@@ -87,12 +101,15 @@ _lamagoet_try_completed_crystal() {
     status=1
     if [ "${QC_ARCHIVE_DISCOVERY:-true}" = true ]; then
         # Keep the proposed number when discovery returns no printed cycle.
-        local accepted_number
-        accepted_number=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_qt.qc_archive_restart \
+        local accepted_result
+        accepted_result=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_qt.qc_archive_restart \
             --job "$JOBNAME" --input "$JOBNAME.d12" --cif "$LAMAGOET_FIRST_FIT_CIF" \
-            --interface "${LAMAGOET_CRYSTAL_DENSITY_INTERFACE:-gred}")
+            --interface "${LAMAGOET_CRYSTAL_DENSITY_INTERFACE:-gred}" --result-json)
         status=$?
-        if [ "$status" -eq 0 ]; then number=$accepted_number; fi
+        if [ "$status" -eq 0 ]; then
+            _lamagoet_read_reuse_result "$python_command" "$accepted_result" || return 2
+            number=$LAMAGOET_REUSED_CYCLE
+        fi
     fi
     if [ "$status" -eq 0 ]; then
         case "$number" in ''|*[!0-9]*) echo 'Invalid completed-QC cycle number' >&2; return 2 ;; esac
@@ -108,7 +125,7 @@ _lamagoet_try_completed_crystal() {
             # producer's runtime or bypassing the normal eligibility checks.
             mkdir -p .lamagoet_crystal_mpi || return 2
             if _lamagoet_guessymp_tool adopt "$JOBNAME" "${SCFCALC_BIN}|${NUMPROC}" \
-                ".lamagoet_qc_reuse/$number.tonto_cycle.$JOBNAME/qc-reuse.json" \
+                "$LAMAGOET_REUSE_RECEIPT" \
                 > /dev/null 2> ".lamagoet_crystal_mpi/$JOBNAME.archive-restart.log"; then
                 echo 'Restored wavefunction certified as a candidate for the next SCF guess; destination mapping is still required.' >&2
             else

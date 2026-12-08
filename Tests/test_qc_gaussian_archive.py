@@ -143,6 +143,12 @@ class GaussianArchive(unittest.TestCase):
         self.assertTrue(Path(record['fchk']).is_file())
         self.assertFalse((self.root/'2.Gaussian.cycle.test').exists())
         self.assertEqual(before,{p:adapter.sha(p) for p in before})
+        prior={p:adapter.sha(p) for p in Path(record['evidence_directory']).rglob('*') if p.is_file()}
+        retry=adapter.stage(candidate,self.root,'test',self.input,cif,2)
+        self.assertNotEqual(retry['evidence_directory'],record['evidence_directory'])
+        self.assertEqual(prior,{p:adapter.sha(p) for p in prior})
+        self.assertEqual(adapter.next_cycle(self.root,'test','Gaussian'),2)
+        (self.root/'2.tonto_cycle.test').mkdir()
         with self.assertRaisesRegex(ValueError,'new cycle'):
             adapter.stage(candidate,self.root,'test',self.input,cif,2)
 
@@ -230,7 +236,10 @@ SCFCALC_BIN=false
                         self.assertEqual((root/'first-fit-counters').read_text().strip(),'1 2')
                         self.assertEqual((root/'next-scf-counters').read_text().strip(),'2 2')
                         stdin=(root/'stdin').read_text()
-                        self.assertIn(f'{keyword} .lamagoet_qc_reuse/2.tonto_cycle.test/2.test.{wave}',stdin)
+                        records=list((root/'.lamagoet_qc_reuse').glob('*/qc-reuse.json'))
+                        self.assertEqual(len(records),1)
+                        receipt=json.loads(records[0].read_text())
+                        self.assertIn(f'{keyword} '+receipt['wavefunction'],stdin)
                         self.assertIn('file_name= 0.tonto_cycle.test/0.test.fractional.cif1',stdin)
                         self.assertIn(f'{keyword} 2.{program}.cycle.test/2.test.{wave}',stdin)
                         self.assertFalse((root/f'2.{program}.cycle.test').exists())

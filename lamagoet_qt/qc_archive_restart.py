@@ -15,6 +15,7 @@ import re
 import shutil
 import sys
 import tempfile
+import uuid
 
 from lamagoet_tools.crystal_geometry import identify,ELEMENTS
 
@@ -69,6 +70,7 @@ def archive_label_mapping(old,new):
 
 
 def next_cycle(root, job, program='Crystal14'):
+    """Number physical result directories, not abandoned reuse attempts."""
     safe_job(job)
     expression = re.compile(r'^(\d+)\.(?:'+re.escape(program)+r'\.cycle|tonto_cycle)\.'+re.escape(job)+r'$')
     cycles = [int(m[1]) for p in Path(root).iterdir() if (m := expression.fullmatch(p.name))]
@@ -76,8 +78,24 @@ def next_cycle(root, job, program='Crystal14'):
     if evidence.is_symlink():raise ValueError('Nonregular reuse evidence directory')
     if evidence.exists():
         if not evidence.is_dir():raise ValueError('Nonregular reuse evidence directory')
-        cycles += [int(m[1]) for p in evidence.iterdir() if (m := expression.fullmatch(p.name))]
     return max(cycles, default=0)+1
+
+
+def evidence_directory(root, job, number):
+    """Allocate a name independent of counters; retain old flat-layout receipts."""
+    safe_job(job)
+    evidence=Path(root)/'.lamagoet_qc_reuse'
+    if evidence.is_symlink() or (evidence.exists() and not evidence.is_dir()):
+        raise ValueError('Nonregular reuse evidence directory')
+    return evidence/f'{number}.tonto_cycle.{job}.attempt-{uuid.uuid4().hex}'
+
+
+def print_stage_result(record, as_json):
+    number=record['first_tonto_cycle']
+    if as_json:
+        print(json.dumps(dict(cycle=number,receipt=str(Path(record['evidence_directory'])/'qc-reuse.json'))))
+    else:
+        print(number)
 
 
 def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
@@ -174,7 +192,7 @@ def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
     evidence=root/'.lamagoet_qc_reuse'
     if evidence.is_symlink() or (evidence.exists() and not evidence.is_dir()):
         raise ValueError('Nonregular reuse evidence directory')
-    dest = evidence/f'{number}.tonto_cycle.{job}'
+    dest = evidence_directory(root,job,number)
     # Check all working targets before publishing or replacing any of them.
     extensions = ('out','f9','f98','GRED','KRED','XML')
     for ext in extensions:
@@ -288,6 +306,7 @@ def main():
     p.add_argument('--job',required=True);p.add_argument('--input',required=True)
     p.add_argument('--cif',required=True);p.add_argument('--root',default='.')
     p.add_argument('--interface',choices=['gred','xml'],default='gred')
+    p.add_argument('--result-json',action='store_true',help='Return the exact receipt path as well as the cycle')
     a=p.parse_args()
     try:
         candidates, rejected = discover(a.root,a.job,a.input,a.cif,a.interface)
@@ -306,8 +325,8 @@ def main():
         if not question(candidates[0],number):
             print('Completed-QC reuse declined; no density reused and cycle counters unchanged.',file=sys.stderr)
             return 1
-        stage(candidates[0],a.root,a.job,a.input,a.cif,number,a.interface)
-        print(number)
+        record=stage(candidates[0],a.root,a.job,a.input,a.cif,number,a.interface)
+        print_stage_result(record,a.result_json)
         return 0
     except (OSError,ValueError,EOFError,KeyError) as exc:
         p.exit(2,'Completed-QC reuse refused: '+str(exc)+'\n')

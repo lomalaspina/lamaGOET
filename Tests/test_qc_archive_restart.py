@@ -42,8 +42,8 @@ class ArchiveRestartTest(unittest.TestCase):
         before={p:restart.sha(p) for p in self.archive.iterdir()}
         candidate=self.candidates()[0][0]
         self.assertIn('GRED',candidate['files'])
-        restart.stage(candidate,self.source,'old',self.input,self.cif,2)
-        new=self.source/'.lamagoet_qc_reuse/2.tonto_cycle.old'
+        record=restart.stage(candidate,self.source,'old',self.input,self.cif,2)
+        new=Path(record['evidence_directory'])
         self.assertEqual(gzip.decompress((new/'2.old.GRED.gz').read_bytes()),self.gred)
         self.assertFalse((new/'2.old.GRED').exists())
         self.assertEqual((self.source/'old.GRED').read_bytes(),self.gred)
@@ -63,7 +63,7 @@ class ArchiveRestartTest(unittest.TestCase):
         original=self.cif.read_bytes();c=self.candidates()[0][0]
         self.assertEqual(c['label_aliases'],{'H':'H1'})
         record=restart.stage(c,self.source,'old',self.input,self.cif,2)
-        saved=json.loads((self.source/'.lamagoet_qc_reuse/2.tonto_cycle.old/2.old.atom-order.json').read_text())
+        saved=json.loads((Path(record['evidence_directory'])/'2.old.atom-order.json').read_text())
         self.assertEqual(saved['output_order'],[{'label':'H1','atomic_number':1}])
         self.assertEqual(record['source_label_to_current_label'],{'H':'H1'})
         self.assertEqual(self.cif.read_bytes(),original)
@@ -75,10 +75,10 @@ class ArchiveRestartTest(unittest.TestCase):
     def test_raw_optional_kred_xml_and_symlink_rejection(self):
         for ext in ('KRED','XML'):(self.archive/f'1.old.{ext}').write_bytes(('valid '+ext).encode())
         candidate=self.candidates()[0][0]
-        restart.stage(candidate,self.source,'old',self.input,self.cif,2)
+        record=restart.stage(candidate,self.source,'old',self.input,self.cif,2)
         for ext in ('KRED','XML'):
             self.assertEqual((self.source/f'old.{ext}').read_bytes(),('valid '+ext).encode())
-            self.assertTrue((self.source/f'.lamagoet_qc_reuse/2.tonto_cycle.old/2.old.{ext}.gz').exists())
+            self.assertTrue((Path(record['evidence_directory'])/f'2.old.{ext}.gz').exists())
         raw=self.archive/'1.old.GRED';raw.symlink_to(self.archive/'1.old.f9')
         with self.assertRaisesRegex(ValueError,'nonregular'):
             restart.inspect_archive(self.archive,'old',self.input,self.cif)
@@ -109,11 +109,44 @@ class ArchiveRestartTest(unittest.TestCase):
         record=restart.stage(c,self.source,'old',self.input,self.cif,number)
         self.assertEqual(record['new_cycle'],2)
         self.assertEqual((self.source/'old.GRED').read_bytes(),self.gred)
-        saved=self.source/'.lamagoet_qc_reuse/2.tonto_cycle.old'
+        saved=Path(record['evidence_directory'])
         self.assertEqual((saved/'previous-working-files/old.out').read_text(),'old working output')
         self.assertEqual(before,{p:restart.sha(p) for p in before})
+        # Evidence alone is not a result. A real numbered result still blocks
+        # the same number, including a partially populated result directory.
+        (self.source/'2.tonto_cycle.old').mkdir()
         with self.assertRaisesRegex(ValueError,'new cycle'):
             restart.stage(c,self.source,'old',self.input,self.cif,number)
+
+    def test_abandoned_hidden_attempts_do_not_advance_physical_cycle(self):
+        evidence=self.source/'.lamagoet_qc_reuse';evidence.mkdir()
+        for n in (3,4):
+            old=evidence/f'{n}.tonto_cycle.old';old.mkdir()
+            (old/'qc-reuse.json').write_text('{"legacy":true}')
+        before={p:restart.sha(p) for p in evidence.rglob('*') if p.is_file()}
+        self.assertEqual(restart.next_cycle(self.source,'old'),2)
+        c=self.candidates()[0][0];attempts=[]
+        for unused in range(3):
+            record=restart.stage(c,self.source,'old',self.input,self.cif,2)
+            attempts.append(Path(record['evidence_directory']))
+            self.assertEqual(restart.next_cycle(self.source,'old'),2)
+            self.assertEqual(record['current_scf_counter'],1)
+            self.assertEqual(record['first_tonto_cycle'],2)
+            self.assertEqual(record['next_new_scf_cycle'],2)
+            self.assertEqual(before,{p:restart.sha(p) for p in before})
+            before.update({p:restart.sha(p) for p in attempts[-1].rglob('*') if p.is_file()})
+        self.assertEqual(len(set(attempts)),3)
+        self.assertFalse((self.source/'2.tonto_cycle.old').exists())
+
+    def test_real_result_paths_still_protected_and_bad_evidence_refused(self):
+        for name in ('2.Crystal14.cycle.old','2.tonto_cycle.old'):
+            p=self.source/name;p.write_text('incomplete result path')
+            self.assertEqual(restart.next_cycle(self.source,'old'),3);p.unlink()
+        evidence=self.source/'.lamagoet_qc_reuse';evidence.symlink_to(self.dest,target_is_directory=True)
+        with self.assertRaisesRegex(ValueError,'Nonregular'):
+            restart.next_cycle(self.source,'old')
+        with self.assertRaisesRegex(ValueError,'Nonregular'):
+            restart.evidence_directory(self.source,'old',2)
 
     def test_changed_source_and_later_tonto_archive(self):
         c=self.candidates()[0][0]
@@ -129,7 +162,7 @@ class ArchiveRestartTest(unittest.TestCase):
         (self.source/'old.XML').write_bytes(b'stale XML')
         c=self.candidates()[0][0]
         record=restart.stage(c,self.source,'old',self.input,self.cif,2)
-        archive=self.source/'.lamagoet_qc_reuse/2.tonto_cycle.old'
+        archive=Path(record['evidence_directory'])
         for ext in ('KRED','XML'):
             self.assertFalse((self.source/f'old.{ext}').exists())
             self.assertEqual((archive/f'previous-working-files/old.{ext}').read_bytes(),f'stale {ext}'.encode())
@@ -156,7 +189,13 @@ class ArchiveRestartTest(unittest.TestCase):
             with self.assertRaisesRegex(OSError,'simulated'):
                 restart.stage(self.candidates()[0][0],self.source,'old',self.input,self.cif,2)
         self.assertEqual(before,{p:restart.sha(p) for p in before})
-        self.assertTrue((self.source/'.lamagoet_qc_reuse/2.tonto_cycle.old/FAILED_REUSE_TRANSACTION').exists())
+        failed=list((self.source/'.lamagoet_qc_reuse').glob('*/FAILED_REUSE_TRANSACTION'))
+        self.assertEqual(len(failed),1)
+        self.assertEqual(restart.next_cycle(self.source,'old'),2)
+        failed_before={p:restart.sha(p) for p in failed[0].parent.rglob('*') if p.is_file()}
+        retry=restart.stage(self.candidates()[0][0],self.source,'old',self.input,self.cif,2)
+        self.assertNotEqual(Path(retry['evidence_directory']),failed[0].parent)
+        self.assertEqual(failed_before,{p:restart.sha(p) for p in failed_before})
         self.assertEqual(len(self.candidates()[0]),1)
 
     def test_actual_runner_yes_branch_skips_scf_and_numbers_first_fit(self):
@@ -207,7 +246,7 @@ printf 'following-tonto-cycle %s\\n' "$J"
             p=subprocess.run(['bash','-c',script],cwd=self.source,text=True,capture_output=True,
                 timeout=30,env=dict(os.environ,DISPLAY=':fixture',PYTHONPATH=str(self.dest)+':'+str(REPO)))
             self.assertEqual(p.returncode,0,p.stderr)
-            number=2+index
+            number=2
             self.assertIn(f'before-fit {number-1} {number-1}',p.stdout)
             self.assertIn(f'first-tonto-cycle {number}',p.stdout)
             self.assertNotIn('SCF_WOULD_RUN',p.stdout)
@@ -216,7 +255,9 @@ printf 'following-tonto-cycle %s\\n' "$J"
             self.assertIn('0.tonto_cycle.old/0.old.fractional.cif1',(self.source/'stdin').read_text())
             self.assertIn(f'{number}.tonto_cycle.old/{number}.old.fractional.cif1',(self.source/'stdin').read_text())
             self.assertEqual((self.source/'old.GRED').read_bytes(),self.gred)
-            self.assertTrue((self.source/f'.lamagoet_qc_reuse/{number}.tonto_cycle.old/qc-reuse.json').exists())
+            receipts=list((self.source/'.lamagoet_qc_reuse').glob('*/qc-reuse.json'))
+            self.assertEqual(len(receipts),index+1)
+            self.assertTrue(all(json.loads(p.read_text())['new_cycle']==2 for p in receipts))
             self.assertFalse((self.source/f'{number}.Crystal14.cycle.old').exists())
         self.assertEqual(original,{p:restart.sha(p) for p in original})
 

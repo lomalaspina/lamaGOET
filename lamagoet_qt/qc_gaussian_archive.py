@@ -11,7 +11,7 @@ import re
 import shutil
 import tempfile
 
-from .qc_archive_restart import safe_job, sha, next_cycle, question
+from .qc_archive_restart import safe_job, sha, next_cycle, question, evidence_directory, print_stage_result
 from lamagoet_tools.crystal_geometry import ELEMENTS
 
 BOHR_ANGSTROM = 0.529177210903
@@ -222,7 +222,7 @@ def stage(candidate, root, job, generated_input, cif, number, inspector=None):
     evidence=root/'.lamagoet_qc_reuse'
     if evidence.is_symlink() or (evidence.exists() and not evidence.is_dir()):
         raise ValueError('Nonregular reuse evidence directory')
-    evidence.mkdir(exist_ok=True); dest=evidence/f'{number}.tonto_cycle.{job}'
+    evidence.mkdir(exist_ok=True); dest=evidence_directory(root,job,number)
     dest.mkdir()  # exclusive: never overwrite a numbered result or receipt
     (dest/'REUSE_TRANSACTION_PENDING').write_text(program+' wavefunction staging incomplete\n')
     try:
@@ -233,6 +233,7 @@ def stage(candidate, root, job, generated_input, cif, number, inspector=None):
         record.update(status='reused_completed_SCF_no_new_SCF',current_scf_counter=number-1,
                       first_tonto_cycle=number,next_new_scf_cycle=number,
                       generated_input_sha256=sha(generated_input),generated_cif_sha256=sha(cif),
+                      evidence_directory=str(dest.resolve()),
                       wavefunction=str((dest/f'{number}.{job}.{wave_extension}').resolve()),
                       policy='Exact input; successful SCF; program-specific geometry, settings, charge, spin and orbital checks; explicit consent')
         record[wave_extension]=record['wavefunction']
@@ -248,6 +249,7 @@ def main(program='Gaussian',inspector=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--job',required=True);parser.add_argument('--input',required=True)
     parser.add_argument('--cif',required=True);parser.add_argument('--root',default='.')
+    parser.add_argument('--result-json',action='store_true',help='Return the exact receipt path as well as the cycle')
     args=parser.parse_args()
     try:
         candidates,rejected=discover(args.root,args.job,args.input,program,inspector)
@@ -263,8 +265,8 @@ def main(program='Gaussian',inspector=None):
             return 1
         candidate=candidates[0];candidate['cif_sha256']=sha(args.cif)
         if not question(candidate,number): return 1
-        stage(candidate,args.root,args.job,args.input,args.cif,number,inspector)
-        print(number);return 0
+        record=stage(candidate,args.root,args.job,args.input,args.cif,number,inspector)
+        print_stage_result(record,args.result_json);return 0
     except (ValueError,OSError,EOFError) as exc:
         parser.exit(2,program+' archive reuse refused: '+str(exc)+'\n')
 

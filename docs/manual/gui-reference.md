@@ -633,8 +633,11 @@ runner chooses a number above them instead. For a source SCF in cycle 1 with no
 later results, the sequence is **reused SCF 1, Tonto 2, new SCF 2, Tonto 3**.
 The first resumed Tonto fit and the following new SCF use the same number:
 the SCF counter is not incremented twice. Reuse evidence is kept separately in
-`.lamagoet_qc_reuse/N.tonto_cycle.JOBNAME`, not in the future SCF's numbered
-directory. `qc-reuse.json` records the actual source, source hashes, restored
+`.lamagoet_qc_reuse/N.tonto_cycle.JOBNAME.attempt-ID`, not in the future SCF's numbered
+directory. Each retry gets a distinct evidence directory. Hidden evidence from
+an earlier or killed attempt does **not** consume a calculation cycle number;
+only actual numbered result paths in the working directory do. Older evidence
+directories are retained unchanged. `qc-reuse.json` records the actual source, source hashes, restored
 hashes and both counter meanings. Previous working outputs
 are backed up there before replacement. An absent optional KRED/XML channel
 cannot accidentally inherit a stale working file. The original cycle-zero CIF
