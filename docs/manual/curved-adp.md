@@ -526,11 +526,22 @@ $$
 For sigma weights $w_h=1/\sigma_h^2$. The supported SHELXL-style law is
 
 $$
-w_h=\frac{1}{\sigma_h^2+(a_w P_h)^2+b_w P_h},\qquad
+w_h=\frac{1}{\sigma_h^2+(a_w P_h)^2+k b_w P_h},\qquad
 P_h=\frac{\max(I_h,0)+2k a_h}{3}.
 $$
 
-Here $a_w,b_w$ are weight-law constants, not angular coefficients. Weights
+Here $a_w,b_w$ are weight-law constants, not angular coefficients. This is the
+two-coefficient case expressed on the **measured intensity scale**; $k$ is the
+profiled intensity scale above, not the amplitude scale. On the absolute scale,
+$I_h$, $\sigma_h$ and $P_h$ are divided by $k$. Converting the absolute-scale
+weight back to the measured scale therefore multiplies the linear $b_wP_h$
+term by $k$. In the full six-coefficient law, the constant $d_w$ and
+resolution-linear $e_w\sin\theta/\lambda$ terms are multiplied by $k^2$;
+the $a_w$, $c_w$ and mixing $f_w$ conventions are unchanged. Sigma-only weights
+are unchanged. The non-Gaussian drivers pass their own current profiled scale,
+including fixed-parameter evaluation with a supplied training scale.
+
+Weights
 are **frozen during an inner trial comparison** and updated in the outer
 iteratively reweighted least-squares procedure. A reweighted printed sum is
 not the same function as the frozen trial objective and need not decrease on
