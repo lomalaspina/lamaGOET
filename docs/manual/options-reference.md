@@ -146,6 +146,9 @@ formulation ([Douglas and Kroll,
 
 ## General Tonto refinement
 
+```{tabularcolumns} \X{34}{100}\X{12}{100}\X{54}{100}
+```
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `POSADP` | `true` | refine positions and ADPs |
@@ -165,6 +168,7 @@ formulation ([Douglas and Kroll,
 | `ANHARMATOMS` | *(empty)* | atom labels for anharmonic refinement |
 | `THIRDORD` | `false` | include third-order anharmonic terms |
 | `FOURTHORD` | `false` | include fourth-order anharmonic terms |
+| `ANHARMONIC_GROUPS_JSON` | *(empty)* | additional disjoint GC atom/order rows |
 | `XHALONG` | `false` | alter starting X-H distances |
 | `BHBOND` | `1.190` | starting B-H distance in Å |
 | `CHBOND` | `1.083` | starting C-H distance in Å |

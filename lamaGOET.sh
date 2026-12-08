@@ -3783,6 +3783,12 @@ CHARGE_MULT(){
         echo "" >> stdin
 }
 
+WRITE_GC_GROUP_OPTIONS(){
+    python3 "$_lamagoet_env_dir/lamagoet_qt/gc_groups.py" \
+        --atoms "${ANHARMATOMS:-}" --third "${THIRDORD:-false}" \
+        --fourth "${FOURTHORD:-false}" --extra "${ANHARMONIC_GROUPS_JSON:-}" "$@"
+}
+
 TONTO_IAM_BLOCK(){
 	echo ""
 	echo "   crystal= {    " >> stdin
@@ -3797,6 +3803,9 @@ TONTO_IAM_BLOCK(){
 	echo "         correct_dispersion= $DISP" >> stdin
 	echo "         wavelength= $WAVE Angstrom" >> stdin
 	if [ "$REFANHARM" == "true" ]; then
+		if [[ -n "${ANHARMONIC_GROUPS_JSON:-}" ]]; then
+			WRITE_GC_GROUP_OPTIONS >> stdin || return 1
+		else
 		if [[ "$THIRDORD" == "false" && "$FOURTHORD" == "true" ]]; then
 			echo "         refine_4th_order_only= true " >> stdin
 			echo "         refine_4th_order_for_atoms= { $ANHARMATOMS } " >> stdin
@@ -3807,6 +3816,7 @@ TONTO_IAM_BLOCK(){
 		else 
 			echo "ERROR: Please select at least one of the anharmonic terms to refine" | tee -a $JOBNAME.lst
 			exit 1
+		fi
 		fi
 	fi
 	if [[ "$ISFCF" != "true" ]]; then
@@ -3974,6 +3984,9 @@ CRYSTAL_BLOCK(){
                 fi
 		echo "         wavelength= $WAVE Angstrom" >> stdin
 		if [[ "$REFANHARM" == "true" && "$PLOT_TONTO" == "false" ]]; then
+			if [[ -n "${ANHARMONIC_GROUPS_JSON:-}" ]]; then
+				WRITE_GC_GROUP_OPTIONS >> stdin || return 1
+			else
 			if [[ "$THIRDORD" == "false" && "$FOURTHORD" == "true" ]]; then
 				echo "         refine_4th_order_only= true " >> stdin
 				echo "         refine_4th_order_for_atoms= { $ANHARMATOMS } " >> stdin
@@ -3984,6 +3997,7 @@ CRYSTAL_BLOCK(){
 			else 
 				echo "ERROR: Please select at least one of the anharmonic terms to refine" | tee -a $JOBNAME.lst
 				exit 1
+			fi
 			fi
 		fi
 	        if [[ "$POWDER_HAR" != "true" ]]; then 
@@ -7582,6 +7596,9 @@ fi
 RESOLVE_H_POSITION_MODEL || exit 2
 VALIDATE_OBSERVED_DENSITY_MOTION_MODEL || exit 2
 NORMALISE_ANHARMONIC_SOLVER_OPTIONS || exit 2
+if [[ "${REFANHARM:-false}" == true && -n "${ANHARMONIC_GROUPS_JSON:-}" ]]; then
+    WRITE_GC_GROUP_OPTIONS --validate || exit 2
+fi
 
 if [[ "$GAUSGEN" = "true" && ( "$SCFCALCPROG" == "Gaussian" || "$SCFCALCPROG" == "optgaussian" ) && ! -f basis_gen.txt ]]; then
     BASISSETG="gen"

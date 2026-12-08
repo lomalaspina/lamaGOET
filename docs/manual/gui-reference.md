@@ -236,6 +236,7 @@ periodic environment; ELMOdb has its own transfer/tail controls.
 | H atoms isotropic | `HADP` | use isotropic H displacement treatment; particularly useful for an IAM control, while anisotropic H remains supported in HAR |
 | Refine anharmonic ADPs | `REFANHARM`, `ANHARMATOMS` | enable selected Gram–Charlier atoms; not the experimental multi-harmonic angular model |
 | 3rd / 4th order | `THIRDORD`, `FOURTHORD` | select Gram-Charlier orders |
+| Add anharmonic group | `ANHARMONIC_GROUPS_JSON` | additional disjoint atom-label rows, each with independent third/fourth-order checkboxes |
 | Export anharmonic atomic probability-density cubes | `OUTPUT_ANHARMONIC_PDF_CUBES` | request final-model per-atom Gaussian cubes |
 | Select atoms... | `ANHARMONIC_PDF_CUBE_ATOMS` | checkbox-select asymmetric-unit labels; automatic mode selects all eligible atoms |
 | Elongate X-H bond lengths | `XHALONG` | modify starting X-H geometry |
@@ -256,6 +257,23 @@ anisotropic H ADPs, the interface displays a conditioning warning.  It does
 not silently rewrite the job, and it does not disable anisotropic H refinement
 for HAR.  For the IAM stage, select **H atoms isotropic**, clear **Refine H
 ADPs**, or use the riding model when that is the intended treatment.
+
+**Mixed Gram–Charlier orders.** Keep the first atom/order row for one group;
+use **Add anharmonic group** for further groups. For example, select only
+third order for `O1 H1`, only fourth order for `O2 H2`, and both orders for
+`Cl1`. Each atom belongs to exactly one row. All groups are refined together
+with the same structural parameters and covariance calculation, not in separate
+fits. Native site symmetry reduces the allowed tensor components independently
+for each atom. Inactive coefficients have no fitted ESD; a pre-existing value
+in the input remains fixed rather than being silently erased.
+
+Mixed groups require the updated native Tonto keyword support. The runner
+writes `refine_3rd_order_for_atoms`, `refine_4th_order_only_for_atoms`, and
+`refine_3rd_and_4th_order_for_atoms` inside the same `xray_data` block. The old
+`refine_4th_order_for_atoms` remains an alias for third plus fourth order.
+The legacy global `refine_4th_order_only=true` is retained for old single-order
+jobs; it must not be combined with the new per-atom fourth-only selector.
+Conflicting or unknown atom labels are errors, not silently ignored selections.
 
 The implemented riding control is intentionally narrower than the full
 SHELXL `AFIX`/`HFIX` family documented in the [official instruction

@@ -77,6 +77,8 @@ from .dispersion import (
 from .job_options import cp2k_basis_names, load_job_options, save_job_options
 from .viewer import StructureView
 from .curved_controls import CurvedControls
+from .gc_controls import GCGroupControls
+from .gc_groups import groups_from_options
 from .curved_job import validate_options as validate_curved_options
 
 
@@ -1279,6 +1281,8 @@ class MainWindow(QMainWindow):
         anharmonic_layout.addWidget(self.third_order)
         anharmonic_layout.addWidget(self.fourth_order)
         refinement_form.addRow(anharmonic_row)
+        self.gc_groups = GCGroupControls()
+        refinement_form.addRow(self.gc_groups)
         self.curved_controls = CurvedControls()
         self.curved_controls.structure_loader = self._angular_input_structure
         refinement_form.addRow(self.curved_controls)
@@ -2726,6 +2730,7 @@ class MainWindow(QMainWindow):
         self.anharmonic_atoms.setText(self._option("ANHARMATOMS"))
         self.third_order.setChecked(self._bool_option("THIRDORD"))
         self.fourth_order.setChecked(self._bool_option("FOURTHORD"))
+        self.gc_groups.load(self._option("ANHARMONIC_GROUPS_JSON"))
         self.curved_controls.load(self.saved_options)
         self.output_anharmonic_pdf_cubes.setChecked(
             self._bool_option("OUTPUT_ANHARMONIC_PDF_CUBES")
@@ -3234,6 +3239,7 @@ class MainWindow(QMainWindow):
         self.anharmonic_atoms.setEnabled(anharmonic)
         self.third_order.setEnabled(anharmonic)
         self.fourth_order.setEnabled(anharmonic)
+        self.gc_groups.setEnabled(anharmonic)
         self.anharmonic_h_warning.setVisible(
             anharmonic
             and (self.iam_tonto.isChecked() or self.only_iam_tonto.isChecked())
@@ -4356,6 +4362,10 @@ class MainWindow(QMainWindow):
 
     def _current_values(self) -> dict[str, object]:
         program = self.program.currentData() or "Gaussian"
+        extra_gc = self.gc_groups.dump()
+        if self.refine_anharmonic.isChecked() and extra_gc:
+            groups_from_options(self.anharmonic_atoms.text(), self.third_order.isChecked(),
+                                self.fourth_order.isChecked(), extra_gc)
         if self.output_anharmonic_pdf_cubes.isChecked() and not any(
             (
                 self.anharmonic_pdf_second_order.isChecked(),
@@ -4726,6 +4736,7 @@ class MainWindow(QMainWindow):
                 self.refine_anharmonic.isChecked() and not dynamic_observed
             ),
             "ANHARMATOMS": self.anharmonic_atoms.text().strip(),
+            "ANHARMONIC_GROUPS_JSON": extra_gc,
             "THIRDORD": _bool_text(
                 self.third_order.isChecked() and not dynamic_observed
             ),

@@ -21,6 +21,7 @@ OPTION_DEFAULTS: dict[str, str] = {
     "ADDNUCINTER": "false",
     "ADPSONLY": "false",
     "ANHARMATOMS": "",
+    "ANHARMONIC_GROUPS_JSON": "",
     "ANHARMONIC_PDF_CUBE_ATOMS": "",
     "ANHARMONIC_PDF_CUBE_AUTOSIZE": "true",
     "ANHARMONIC_PDF_CUBE_BOUNDARY_CUTOFF": "0.001",
