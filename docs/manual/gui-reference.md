@@ -662,9 +662,35 @@ lookup. Legacy `QC_REUSE_DIRECTORY` remains a command-line compatibility option
 for its earlier, separately validated new-directory/GRED contract; the GUI clears
 that legacy setting when saving options.
 
-Automatic archive reuse for Gaussian, ORCA, CP2K, native molecular Tonto and the
+**Gaussian molecular HAR** also has exact-input discovery, after the first
+`.com` is generated. It searches `I.Gaussian.cycle.JOBNAME` and requires the
+matching `.com`, a normally terminated single-SCF `.log`, and a complete `.fchk`.
+The checkpoint route, ordered elements and Cartesian geometry, charge,
+multiplicity, orbital/density dimensions and SCF energy must agree with the
+input/output. This also checks both orbital channels for unrestricted files.
+The small coordinate allowance only accounts for printed FCHK precision;
+matching two input files remains byte-exact. External file dependencies,
+checkpoint-based geometry/guesses, geometry optimisation and post-SCF density
+selection are refused rather than guessed from filenames.
+
+The Gaussian Yes/No prompt and cycle numbering follow the same rules above.
+The first Tonto input reads the immutable FCHK copy in the new hidden reuse
+directory directly, together with the **newly generated starting CIF**, including
+its grown fragment when requested. It does not read an old CIF because its
+cycle number happens to match. The next SCF and subsequent fits use the ordinary
+new cycle files. Gaussian reuse does not replace old working outputs and does
+not automatically use a previous binary checkpoint as an SCF guess.
+
+This Gaussian adapter currently supports the ordinary molecular HAR loop with
+`nosymm` and direct Cartesian input. Embedded-charge double-SCF workflows,
+powder HAR, NoSpherA2/Jana dispatch, XCW/XWR and bond-length preprocessing are
+not enabled for archive reuse. When existing numbered results are present,
+these unsupported modes stop safely instead of overwriting them. A newly
+generated inlined basis is covered by the byte-exact input comparison.
+
+Automatic archive reuse for ORCA, OCC, CP2K, native molecular Tonto and the
 separate non-Gaussian ADP commands is **not yet implemented**. External input
-dependencies and optimized geometries are not accepted by this CRYSTAL adapter.
+dependencies and optimized geometries are not accepted by the CRYSTAL adapter.
 
 **Save without running/submitting** writes only `job_options.txt` and any
 prepared sidecars. **OK - run locally** writes options and starts

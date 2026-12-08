@@ -11,11 +11,46 @@ _lamagoet_initial_archive_directory() {
     LAMAGOET_ZERO_DIRECTORY="0.tonto_cycle.$JOBNAME"
     # Other backends retain their existing cycle-zero readers until their
     # generated-input/artifact adapters are implemented and validated.
-    [ "${SCFCALCPROG:-Crystal14}" = Crystal14 ] || return 0
+    case "${SCFCALCPROG:-Crystal14}" in Crystal14|Gaussian) ;; *) return 0 ;; esac
     if [ -e "$LAMAGOET_ZERO_DIRECTORY" ]; then
         mkdir -p .lamagoet_initial_inputs || return 2
         LAMAGOET_ZERO_DIRECTORY=$(mktemp -d ".lamagoet_initial_inputs/$JOBNAME.XXXXXX") || return 2
     fi
+}
+
+_lamagoet_try_completed_gaussian() {
+    local python_command number status accepted_number record
+    [ "$SCFCALCPROG" = Gaussian ] || return 1
+    python_command=$(_lamagoet_qc_python) || return 2
+    number=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -c \
+        'import sys; from lamagoet_qt.qc_archive_restart import next_cycle; print(next_cycle(".",sys.argv[1],"Gaussian"))' "$JOBNAME") || return 2
+    status=1
+    # Embedding double-SCF, powder, optimisation and alternate fit engines have
+    # distinct handoffs; never pretend they follow the ordinary molecular fit.
+    if [ "${QC_ARCHIVE_DISCOVERY:-true}" = true ] &&
+       [ "${SCCHARGES:-false}" != true ] && [ "${POWDER_HAR:-false}" != true ] &&
+       [ "${USENOSPHERA2:-false}" != true ] && [ "${XWR:-false}" != true ] &&
+       [ "${XCWONLY:-false}" != true ] && [ "${XHALONG:-false}" != true ]; then
+        accepted_number=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_qt.qc_gaussian_archive \
+            --job "$JOBNAME" --input "$JOBNAME.com" \
+            --cif "$LAMAGOET_ZERO_DIRECTORY/0.$JOBNAME.fractional.cif1")
+        status=$?
+        if [ "$status" -eq 0 ]; then number=$accepted_number; fi
+    fi
+    if [ "$status" -eq 0 ]; then
+        case "$number" in ''|*[!0-9]*) echo 'Invalid completed-QC cycle number' >&2; return 2 ;; esac
+        record=".lamagoet_qc_reuse/$number.tonto_cycle.$JOBNAME/qc-reuse.json"
+        ENERGIA=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["energy"])' "$record") || return 2
+        RMSD='not_recalculated'
+        I=$((number-1)); J=$((number-1))
+        LAMAGOET_FIRST_FIT_FCHK=".lamagoet_qc_reuse/$number.tonto_cycle.$JOBNAME/$number.$JOBNAME.fchk"
+        LAMAGOET_FIRST_FIT_CIF="$LAMAGOET_ZERO_DIRECTORY/0.$JOBNAME.fractional.cif1"
+        echo "Reusing completed Gaussian density; first Tonto result and following new SCF will be cycle $number. Existing cycles preserved." | tee -a "$JOBNAME.lst" >&2
+    elif [ "$status" -eq 1 ] && [ "$number" -gt 1 ]; then
+        echo "ERROR: no completed density was reused; cycle counters unchanged. Existing numbered results are preserved. Start in a new working directory, or accept a validated archive. No SCF was started." | tee -a "$JOBNAME.lst" >&2
+        return 2
+    fi
+    return "$status"
 }
 
 _lamagoet_try_completed_crystal() {

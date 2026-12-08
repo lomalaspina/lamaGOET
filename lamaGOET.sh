@@ -2991,7 +2991,9 @@ READ_ELMO_FCHK(){
 READ_GAUSSIAN_FCHK(){
         echo "   name= $JOBNAME" >> stdin 
         echo "" >> stdin
-        if [[ "$POWDER_HAR" == "false" || ( "$POWDER_HAR" == "true" && "$SCFCALCPROG" == "Tonto") ]]; then
+        if [[ -n "${LAMAGOET_FIRST_FIT_FCHK:-}" ]]; then
+                echo "   read_g09_fchk_file $LAMAGOET_FIRST_FIT_FCHK" >> stdin
+        elif [[ "$POWDER_HAR" == "false" || ( "$POWDER_HAR" == "true" && "$SCFCALCPROG" == "Tonto") ]]; then
 	        echo "   read_g09_fchk_file $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk" >> stdin
         else
 	        echo "   read_g09_fchk_file $JOBNAME.fchk" >> stdin
@@ -4578,7 +4580,7 @@ SCF_TO_TONTO(){
 	echo "}" >> stdin 
 	J=$[ $J + 1 ]
 	echo "Running Tonto, cycle number $J" 
-	unset LAMAGOET_FIRST_FIT_CIF LAMAGOET_INITIAL_CRYSTAL
+	unset LAMAGOET_FIRST_FIT_CIF LAMAGOET_FIRST_FIT_FCHK LAMAGOET_INITIAL_CRYSTAL
         if [[ "$NUMPROCTONTO" != "1" ]]; then
 		mpirun -n $NUMPROCTONTO $TONTO	
 	else
@@ -6933,6 +6935,11 @@ run_script(){
 			echo "./$JOBNAME.wfn" | tee -a $JOBNAME.com  $JOBNAME.lst
 			echo "" | tee -a $JOBNAME.com  $JOBNAME.lst
 			I=$"1"
+			if _lamagoet_try_completed_gaussian; then
+				: # Validated evidence feeds the first Tonto fit below.
+			else
+				_qc_reuse_status=$?
+				[ "$_qc_reuse_status" -eq 1 ] || exit "$_qc_reuse_status"
 			echo "Running Gaussian, cycle number $I" 
 			$SCFCALC_BIN $JOBNAME.com
 	                cp Test.FChk $JOBNAME.fchk
@@ -6975,6 +6982,7 @@ run_script(){
                                         RUN_JANA
                                 fi
 			fi
+			fi # fresh initial Gaussian SCF, or completed-density reuse
 			SCF_TO_TONTO
 			TONTO_TO_GAUSSIAN
 			CHECK_ENERGY
