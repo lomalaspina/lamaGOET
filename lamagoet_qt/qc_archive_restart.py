@@ -72,6 +72,11 @@ def next_cycle(root, job, program='Crystal14'):
     safe_job(job)
     expression = re.compile(r'^(\d+)\.(?:'+re.escape(program)+r'\.cycle|tonto_cycle)\.'+re.escape(job)+r'$')
     cycles = [int(m[1]) for p in Path(root).iterdir() if (m := expression.fullmatch(p.name))]
+    evidence=Path(root)/'.lamagoet_qc_reuse'
+    if evidence.is_symlink():raise ValueError('Nonregular reuse evidence directory')
+    if evidence.exists():
+        if not evidence.is_dir():raise ValueError('Nonregular reuse evidence directory')
+        cycles += [int(m[1]) for p in evidence.iterdir() if (m := expression.fullmatch(p.name))]
     return max(cycles, default=0)+1
 
 
@@ -141,7 +146,8 @@ def question(candidate, next_number):
             f'"{candidate["archive"]}".\n\nWould you like to use that as input and continue '
             f'the counting from cycle {next_number}?\n\n'
             'All existing cycle folders will be kept. The first SCF and properties calculation '
-            'will be skipped; subsequent HAR cycles calculate normally.')
+            'will be skipped. The first Tonto refinement and the following new SCF '
+            f'will both use cycle {next_number}; subsequent HAR cycles calculate normally.')
     if next_number != candidate['cycle']+1:
         text += '\nLater cycle folders already exist; the first unused number avoids overwriting them.'
     aliases={old:new for old,new in candidate.get('label_aliases',{}).items() if old!=new}
@@ -153,7 +159,7 @@ def question(candidate, next_number):
 
 
 def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
-    """Publish a new, immutable reused-QC archive, then restore working files.
+    """Publish immutable reuse evidence, then restore working files.
 
     Revalidate after the prompt. Existing numbered directories are never reused.
     Files in the source archive are only read. Root outputs are replaceable work
@@ -163,7 +169,12 @@ def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
     checked = inspect_archive(candidate['archive'],job,input_path,cif_path,interface)
     if checked['hashes'] != candidate['hashes']: raise ValueError('Archive changed while awaiting the answer')
     if next_cycle(root,job) != number: raise ValueError('A new cycle appeared while awaiting the answer')
-    dest = root/f'{number}.Crystal14.cycle.{job}'
+    # Do NOT create a numbered SCF archive for a calculation that was not run.
+    # That number belongs to the new SCF after the first resumed Tonto fit.
+    evidence=root/'.lamagoet_qc_reuse'
+    if evidence.is_symlink() or (evidence.exists() and not evidence.is_dir()):
+        raise ValueError('Nonregular reuse evidence directory')
+    dest = evidence/f'{number}.tonto_cycle.{job}'
     # Check all working targets before publishing or replacing any of them.
     extensions = ('out','f9','f98','GRED','KRED','XML')
     for ext in extensions:
@@ -208,12 +219,15 @@ def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
             if source.exists(): restored_hashes[ext] = sha(source)
         record = dict(status='reused_completed_SCF_no_new_SCF_or_properties',source=checked['archive'],
             source_cycle=checked['cycle'], new_cycle=number, source_hashes=checked['hashes'],
+            current_scf_counter=number-1,first_tonto_cycle=number,next_new_scf_cycle=number,
+            evidence_directory=str(dest.resolve()),
             restored_working_hashes=restored_hashes,
             generated_input_sha256=sha(input_path), generated_cif_sha256=sha(cif_path),
             source_label_to_current_label=checked['label_aliases'],
             policy='Exact input bytes and labelled geometry; user consent; no GUESSP certification')
         (temporary/'REUSE_TRANSACTION_PENDING').write_text('Working artifacts not yet restored.\n')
         # mkdir, not rename over a potentially raced directory.
+        evidence.mkdir(exist_ok=True)
         dest.mkdir()
         published = True
         for path in temporary.iterdir(): shutil.move(str(path),dest/path.name)

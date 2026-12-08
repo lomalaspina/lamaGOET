@@ -43,12 +43,13 @@ class ArchiveRestartTest(unittest.TestCase):
         candidate=self.candidates()[0][0]
         self.assertIn('GRED',candidate['files'])
         restart.stage(candidate,self.source,'old',self.input,self.cif,2)
-        new=self.source/'2.Crystal14.cycle.old'
+        new=self.source/'.lamagoet_qc_reuse/2.tonto_cycle.old'
         self.assertEqual(gzip.decompress((new/'2.old.GRED.gz').read_bytes()),self.gred)
         self.assertFalse((new/'2.old.GRED').exists())
         self.assertEqual((self.source/'old.GRED').read_bytes(),self.gred)
         self.assertEqual(before,{p:restart.sha(p) for p in before})
-        self.assertEqual(len(self.candidates()[0]),2)
+        self.assertEqual(len(self.candidates()[0]),1)
+        self.assertFalse((self.source/'2.Crystal14.cycle.old').exists())
 
     def test_dual_density_representations_must_agree(self):
         raw=self.archive/'1.old.GRED';raw.write_bytes(self.gred)
@@ -62,11 +63,11 @@ class ArchiveRestartTest(unittest.TestCase):
         original=self.cif.read_bytes();c=self.candidates()[0][0]
         self.assertEqual(c['label_aliases'],{'H':'H1'})
         record=restart.stage(c,self.source,'old',self.input,self.cif,2)
-        saved=json.loads((self.source/'2.Crystal14.cycle.old/2.old.atom-order.json').read_text())
+        saved=json.loads((self.source/'.lamagoet_qc_reuse/2.tonto_cycle.old/2.old.atom-order.json').read_text())
         self.assertEqual(saved['output_order'],[{'label':'H1','atomic_number':1}])
         self.assertEqual(record['source_label_to_current_label'],{'H':'H1'})
         self.assertEqual(self.cif.read_bytes(),original)
-        self.assertEqual(len(self.candidates()[0]),2)
+        self.assertEqual(len(self.candidates()[0]),1)
         with self.assertRaises(ValueError):
             restart.archive_label_mapping([{'label':'H','atomic_number':1},{'label':'H2','atomic_number':1}],
                                           [{'label':'H1','atomic_number':1},{'label':'H2','atomic_number':1}])
@@ -77,7 +78,7 @@ class ArchiveRestartTest(unittest.TestCase):
         restart.stage(candidate,self.source,'old',self.input,self.cif,2)
         for ext in ('KRED','XML'):
             self.assertEqual((self.source/f'old.{ext}').read_bytes(),('valid '+ext).encode())
-            self.assertTrue((self.source/f'2.Crystal14.cycle.old/2.old.{ext}.gz').exists())
+            self.assertTrue((self.source/f'.lamagoet_qc_reuse/2.tonto_cycle.old/2.old.{ext}.gz').exists())
         raw=self.archive/'1.old.GRED';raw.symlink_to(self.archive/'1.old.f9')
         with self.assertRaisesRegex(ValueError,'nonregular'):
             restart.inspect_archive(self.archive,'old',self.input,self.cif)
@@ -108,7 +109,7 @@ class ArchiveRestartTest(unittest.TestCase):
         record=restart.stage(c,self.source,'old',self.input,self.cif,number)
         self.assertEqual(record['new_cycle'],2)
         self.assertEqual((self.source/'old.GRED').read_bytes(),self.gred)
-        saved=self.source/'2.Crystal14.cycle.old'
+        saved=self.source/'.lamagoet_qc_reuse/2.tonto_cycle.old'
         self.assertEqual((saved/'previous-working-files/old.out').read_text(),'old working output')
         self.assertEqual(before,{p:restart.sha(p) for p in before})
         with self.assertRaisesRegex(ValueError,'new cycle'):
@@ -128,13 +129,13 @@ class ArchiveRestartTest(unittest.TestCase):
         (self.source/'old.XML').write_bytes(b'stale XML')
         c=self.candidates()[0][0]
         record=restart.stage(c,self.source,'old',self.input,self.cif,2)
-        archive=self.source/'2.Crystal14.cycle.old'
+        archive=self.source/'.lamagoet_qc_reuse/2.tonto_cycle.old'
         for ext in ('KRED','XML'):
             self.assertFalse((self.source/f'old.{ext}').exists())
             self.assertEqual((archive/f'previous-working-files/old.{ext}').read_bytes(),f'stale {ext}'.encode())
         self.assertFalse((archive/'old.GRED').exists())
         self.assertEqual(restart.sha(self.source/'old.GRED'),record['restored_working_hashes']['GRED'])
-        self.assertEqual(len(self.candidates()[0]),2)
+        self.assertEqual(len(self.candidates()[0]),1)
 
     def test_nonregular_working_target_rejected_before_publication(self):
         victim=self.dest/'unrelated';victim.write_text('do not touch')
@@ -155,7 +156,7 @@ class ArchiveRestartTest(unittest.TestCase):
             with self.assertRaisesRegex(OSError,'simulated'):
                 restart.stage(self.candidates()[0][0],self.source,'old',self.input,self.cif,2)
         self.assertEqual(before,{p:restart.sha(p) for p in before})
-        self.assertTrue((self.source/'2.Crystal14.cycle.old/FAILED_REUSE_TRANSACTION').exists())
+        self.assertTrue((self.source/'.lamagoet_qc_reuse/2.tonto_cycle.old/FAILED_REUSE_TRANSACTION').exists())
         self.assertEqual(len(self.candidates()[0]),1)
 
     def test_actual_runner_yes_branch_skips_scf_and_numbers_first_fit(self):
@@ -172,6 +173,7 @@ class ArchiveRestartTest(unittest.TestCase):
             begin=body.index('\tif ! _lamagoet_crystal_cycle_zero')
             end=body.index('\techo "Running Crystal, cycle number $I"',begin)
             branch=body[begin:end]
+            increment=body[:body.index('if [[ "$SPACEGROUPHM"')]
             script=f'source "{REPO}/lamagoet_shell_env.sh"\n'+f'''
 _lamagoet_qc_python() {{ printf '%s\\n' '{sys.executable}'; }}
 _lamagoet_crystal_cycle_zero() {{ test -s old.d12; }}
@@ -191,17 +193,31 @@ POWDER_HAR=false
 PROCESS_CIF
 J=$((J+1))
 printf 'first-tonto-cycle %s\\n' "$J"
+unset LAMAGOET_FIRST_FIT_CIF LAMAGOET_INITIAL_CRYSTAL
+next_scf_entry() {{
+{increment}
+printf 'following-scf-cycle %s\\n' "$I"
+}}
+next_scf_entry
+test ! -e "$I.Crystal14.cycle.$JOBNAME" || exit 8
+PROCESS_CIF
+J=$((J+1))
+printf 'following-tonto-cycle %s\\n' "$J"
 '''
             p=subprocess.run(['bash','-c',script],cwd=self.source,text=True,capture_output=True,
                 timeout=30,env=dict(os.environ,DISPLAY=':fixture',PYTHONPATH=str(self.dest)+':'+str(REPO)))
             self.assertEqual(p.returncode,0,p.stderr)
             number=2+index
-            self.assertIn(f'before-fit {number} {number-1}',p.stdout)
+            self.assertIn(f'before-fit {number-1} {number-1}',p.stdout)
             self.assertIn(f'first-tonto-cycle {number}',p.stdout)
             self.assertNotIn('SCF_WOULD_RUN',p.stdout)
+            self.assertIn(f'following-scf-cycle {number}',p.stdout)
+            self.assertIn(f'following-tonto-cycle {number+1}',p.stdout)
             self.assertIn('0.tonto_cycle.old/0.old.fractional.cif1',(self.source/'stdin').read_text())
+            self.assertIn(f'{number}.tonto_cycle.old/{number}.old.fractional.cif1',(self.source/'stdin').read_text())
             self.assertEqual((self.source/'old.GRED').read_bytes(),self.gred)
-            self.assertTrue((self.source/f'{number}.Crystal14.cycle.old/qc-reuse.json').exists())
+            self.assertTrue((self.source/f'.lamagoet_qc_reuse/{number}.tonto_cycle.old/qc-reuse.json').exists())
+            self.assertFalse((self.source/f'{number}.Crystal14.cycle.old').exists())
         self.assertEqual(original,{p:restart.sha(p) for p in original})
 
     def test_actual_runner_raw_yes_branch_skips_scf_and_numbers_first_fit(self):

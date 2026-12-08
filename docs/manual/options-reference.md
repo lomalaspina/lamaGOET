@@ -77,7 +77,10 @@ The ordinary workflow is unchanged when `CURVED_MODEL=off`.
 input, offer Yes/No reuse of a byte-identical successful cycle archive in the
 working directory. Only a validated match and an explicit **Yes** advance the
 cycle counters to the next unused number and run Tonto immediately with the
-reused density. Raw and gzip-compressed GRED/KRED/XML archives are supported;
+reused density. The following new SCF has the same number as that first Tonto
+fit (source SCF 1 -> Tonto 2 -> new SCF 2 -> Tonto 3). The reuse receipt lives
+under `.lamagoet_qc_reuse`, leaving that SCF's numbered archive free. Raw and
+gzip-compressed GRED/KRED/XML archives are supported;
 manual decompression is unnecessary. New archived density copies are compressed.
 A headless job never assumes consent. With **No**, no match or no display,
 counters remain at the first cycle. If numbered results already exist, the

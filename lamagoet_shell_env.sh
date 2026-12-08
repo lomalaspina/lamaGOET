@@ -719,7 +719,7 @@ _lamagoet_run_crystal23_verified() {
 _lamagoet_crystal_cycle_zero() {
     local job_name=$1 cycle=$2 configured=$3 nproc=$4
     local tool=$LAMAGOET_DIR/lamagoet_tools_cli.py
-    local python_command folder record
+    local python_command folder record identity_cif
     case "$job_name" in
         ""|*/*|*\\*) printf '%s\n' 'lamaGOET: invalid cycle-zero job name' >&2; return 2 ;;
     esac
@@ -748,8 +748,16 @@ _lamagoet_crystal_cycle_zero() {
         "$python_command" "$tool" crystal-geometry accept "$folder" "$record" || return 2
         printf 'CRYSTAL cycle-zero geometry and atom-order record: %s\n' "$folder"
     fi
+    identity_cif="$job_name.fractional.cif1"
+    # The periodic d12 writer uses the crystallographic asymmetric unit. A grown
+    # fragment CIF can use symmetry-related (not just lattice-translated) images.
+    # Use this cycle's asymmetric-unit evidence after a fit; this does not change
+    # any CIF, atom label, grown molecule or the molecular QC routes.
+    if [ "$cycle" -gt 1 ] && [ -s "$job_name.archive.cif" ]; then
+        identity_cif="$job_name.archive.cif"
+    fi
     if ! "$python_command" "$tool" crystal-geometry order \
-        "$job_name.d12" "$job_name.fractional.cif1" "$record"; then
+        "$job_name.d12" "$identity_cif" "$record"; then
         # Legacy Tonto can rename a whole fragment. Do not infer correspondence
         # by nearest neighbours or reuse the previous AO density in that case.
         # The current generated input remains valid for a fresh SCF; leave its

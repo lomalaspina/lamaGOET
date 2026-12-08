@@ -290,6 +290,31 @@ if _lamagoet_can_reuse_crystal_restart job test; then exit 98; fi
         self.assertEqual(self.input.read_text(), INPUT)
         audit = json.loads(Path(str(self.input)+".atom-order.json").read_text())
         self.assertEqual(audit["status"], "ordering_not_certified_fresh_scf_required")
+    @unittest.skipUnless(os.name == "posix", "bash workflow")
+    def test_periodic_check_uses_matching_asymmetric_archive_not_grown_images(self):
+        self.prepare_accept()
+        evidence=self.root/'.lamagoet_crystal_cycle0';evidence.mkdir()
+        (evidence/'job.order.json').write_bytes(self.record.read_bytes())
+        archive=self.root/'job.archive.cif';archive.write_text(CIF)
+        grown=self.root/'job.fractional.cif1'
+        grown.write_text(CIF.replace('H1 .117100000000','H1 -.117100000000'))
+        before=grown.read_bytes()
+        source=Path(__file__).resolve().parents[1]/'lamagoet_shell_env.sh'
+        code='''source "$1"
+_lamagoet_run_crystal23() { echo UNEXPECTED_SCF >&2; return 99; }
+_lamagoet_crystal_cycle_zero job 2 /bin/true 1
+'''
+        p=subprocess.run(['bash','-c',code,'test',str(source)],cwd=self.root,text=True,capture_output=True)
+        self.assertEqual(p.returncode,0,p.stderr);self.assertNotIn('fresh SCF guess',p.stderr)
+        audit=json.loads(Path(str(self.input)+'.atom-order.json').read_text())
+        self.assertEqual(audit['source_cif_sha256'],cg.digest(archive))
+        self.assertEqual(grown.read_bytes(),before);self.assertEqual(self.input.read_text(),INPUT)
+        # A stale asymmetric archive must not certify a different geometry.
+        archive.write_text(CIF.replace('.117100000000','.119100000000'))
+        p=subprocess.run(['bash','-c',code,'test',str(source)],cwd=self.root,text=True,capture_output=True)
+        self.assertIn('fresh SCF guess',p.stderr);self.assertNotIn('UNEXPECTED_SCF',p.stderr)
+        self.assertEqual(grown.read_bytes(),before)
+
     def test_missing_renamed_ambiguous_and_changed_element_fail_without_mutation(self):
         self.prepare_accept()
         for cif in (CIF.replace("N1", "N2"), CIF.replace("N1 .210560", "H1 .210560"),

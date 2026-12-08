@@ -47,10 +47,12 @@ _lamagoet_try_completed_crystal() {
     fi
     if [ "$status" -eq 0 ]; then
         case "$number" in ''|*[!0-9]*) echo 'Invalid completed-QC cycle number' >&2; return 2 ;; esac
-        I=$number; J=$((number-1))
+        # Tonto increments J on entry; the NEXT new SCF increments I on entry.
+        # Reusing source SCF1 therefore gives Tonto2, then new SCF2, not SCF3.
+        I=$((number-1)); J=$((number-1))
         ENERGIA=$(grep 'TOTAL ENERGY' "$JOBNAME.out" | tail -n1 | awk '{print $4}')
         RMSD=$(grep 'TOTAL ENERGY' "$JOBNAME.out" | tail -n1 | awk '{print $5}' | sed 's/DE//g')
-        echo "Reusing completed CRYSTAL density; first Tonto result will be cycle $I. Existing cycles preserved." | tee -a "$JOBNAME.lst" >&2
+        echo "Reusing completed CRYSTAL density; first Tonto result and following new SCF will be cycle $number. Existing cycles preserved." | tee -a "$JOBNAME.lst" >&2
     elif [ "$status" -eq 1 ] && [ "$number" -gt 1 ]; then
         echo "ERROR: no completed density was reused; cycle counters remain I=${I:-1}, J=${J:-0}. Existing numbered results are preserved. Start a fresh calculation in a new working directory, or accept a validated archive. No SCF was started." | tee -a "$JOBNAME.lst" >&2
         return 2

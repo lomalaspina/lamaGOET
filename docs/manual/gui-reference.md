@@ -586,11 +586,24 @@ density. It does not certify a changed-geometry restart for a later cycle.
 All numbered cycle directories are retained. **Only after Yes** do the counters
 advance. Normally the new cycle number is
 the matched source number plus one; if later SCF or Tonto archives exist, the
-runner chooses a number above them instead. A new archive records the reuse,
-source hashes and restored hashes in `qc-reuse.json`. Previous working outputs
+runner chooses a number above them instead. For a source SCF in cycle 1 with no
+later results, the sequence is **reused SCF 1, Tonto 2, new SCF 2, Tonto 3**.
+The first resumed Tonto fit and the following new SCF use the same number:
+the SCF counter is not incremented twice. Reuse evidence is kept separately in
+`.lamagoet_qc_reuse/N.tonto_cycle.JOBNAME`, not in the future SCF's numbered
+directory. `qc-reuse.json` records the actual source, source hashes, restored
+hashes and both counter meanings. Previous working outputs
 are backed up there before replacement. An absent optional KRED/XML channel
 cannot accidentally inherit a stale working file. The original cycle-zero CIF
 and input remain intact; new initial geometry evidence is stored separately.
+
+After a periodic fit, atom-order certification compares the d12 with that
+cycle's asymmetric-unit `.archive.cif`. A grown fragment may contain
+symmetry-related representatives rather than simple cell translations, so it
+is not the correct coordinate evidence for that check. This does not change
+atom labels, edit the CIF or replace grown molecular inputs for other programs.
+Completed-density reuse does not broaden the separately validated `USEGUESS`
+scope; a serial unrestricted changed-geometry job can still require a cold SCF.
 
 If there is no eligible match, or the answer is No, counters remain at cycle 1
 and a fresh calculation can start in an unused working directory. If numbered
