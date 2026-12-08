@@ -122,7 +122,8 @@ On opening a window or selecting an SCF program, the setup panel is sized
 from the controls' actual width. The divider remains freely draggable; narrow
 screens retain horizontal scrolling rather than hiding controls.
 
-### Restart safety and validated Natrolite reuse
+(restart-safety-and-validated-natrolite-reuse)=
+### Restart safety and validated reuse scopes
 
 `USEGUESS` is a request, not an instruction to reuse an arbitrary `.f9` file.
 CRYSTAL's `GUESSP` requires compatible symmetry and atom, shell and basis-function
@@ -135,12 +136,23 @@ For unchanged inputs, lamaGOET retains the checksum- and provenance-guarded
 `GUESSP` route. The complete ordered input must match, apart from title,
 whitespace and the `GUESSP` keyword.
 
-For changed geometries, a separate, narrowly validated **GUESSYMP** route is
-available for the tested Natrolite PBE0 setup. It requires the exact validated
-cell, space group, ordered elements, explicit basis and SCF settings, the
-validated CRYSTAL23 v1.0.1 Linux binaries and launcher, and **two MPI ranks**.
-This is not a general permission to reuse arbitrary Crystal wavefunctions.
-Different settings or installations continue to use the cold-start safeguard.
+For changed geometries, a separate, narrowly validated **GUESSYMP** route has
+two supported scopes:
+
+- The tested closed-shell Natrolite PBE0 setup, using **two MPI ranks**.
+- The tested tetragonal Ni/V-phosphate unrestricted PBE0 setup, using **one
+  serial process**: space group 87, cell $a=6.24660$, $c=13.30489$ Angstrom,
+  `POB-TZVP-REV2`, `SHRINK 4 4`, `TOLINTEG 8 8 8 8 16`, `TOLDEE 9`, and
+  `SPINLOCK 4 30`. Its source has 27 primitive-cell atoms, 206 shells,
+  464 basis functions, 224 electrons and alpha-minus-beta population 4.
+
+Each scope requires the exact validated cell, space group, ordered elements,
+basis and SCF settings, and the validated CRYSTAL23 v1.0.1 Linux binaries and
+launcher. This is not a general permission to reuse arbitrary Crystal
+wavefunctions or run at an untested processor count. Different settings or
+installations continue to use the cold-start safeguard. The executable
+directory must come from the configured installation environment
+(`CRY23_EXEDIR`), not a guessed directory.
 
 With **Reuse previous-cycle guess** enabled, a successfully completed supported
 SCF is bound to its input, effective geometry, atom labels and `.f9` checksum.
@@ -159,6 +171,28 @@ structure-factor comparisons also passed the predeclared tolerances. These
 tests support this scoped acceleration, not a guarantee for every geometry.
 The larger tested LM update was refused by CRYSTAL with `PGGP: G-VECTOR NOT
 FOUND IN PREVIOUS DENSITY MATRIX` **before any SCF iteration**.
+
+For the serial unrestricted case, an unchanged-geometry restart took 2 SCF
+iterations versus 23 in the saved cold calculation. A small changed-geometry
+step took 5 versus 24. Both charge and spin normalization, charge/spin structure
+factors, and total/alpha/beta/spin density comparisons were checked. The larger
+tested step (about 0.115 Angstrom maximum displacement) instead encountered the
+pre-SCF missing-vector refusal; it is **not** a successful restart reference.
+
+Reference accuracy matters in interpreting the small-step test. Its original
+comparison to the saved `TOLDEE 9` cold result missed the spin-density limit
+($1.56\times10^{-6}$ relative L2, limit $10^{-6}$). An independent continuation
+of that cold wavefunction at the same accuracy did not fully resolve this.
+Tightening **only the diagnostic calculations** to `TOLDEE 11` made the two
+independent starting densities agree within the original limits; the saved
+cold reference itself shifted by $1.24\times10^{-6}$ in spin-density relative
+L2. The **original, unchanged `TOLDEE 9` restart result** then agreed with the
+independently improved cold reference: spin-density relative L2
+$5.45\times10^{-7}$, with all other density channels and both factor sets also
+passing. The original failed comparisons remain recorded. No acceptance
+tolerance was relaxed, no failed reference was relabelled as passing, and
+lamaGOET does **not** silently increase the user's `TOLDEE` setting. Energy
+convergence alone is not a certificate of a more stringent density accuracy.
 
 For exactly that pre-SCF missing-vector refusal, lamaGOET preserves the failed
 output and launcher log, restores the original cold input byte-for-byte, and
@@ -577,11 +611,20 @@ geometry mapping; arbitrary label changes and atom permutations are rejected.
 Your current CIF labels are not changed by archive reuse.
 
 For a match, a **Yes/No** popup names the source directory and the next cycle
-number. **No** is the default. Yes skips the first SCF and properties calculation,
+number. **No** is the default. Yes skips the first SCF and full density-export calculation,
 then starts a Tonto refinement with the restored density and the newly selected
 starting CIF. Subsequent HAR cycles calculate new densities normally. This is
 not `USEGUESS`: it reuses a completed calculation, not merely an initial SCF
-density. It does not certify a changed-geometry restart for a later cycle.
+density. It does not, by itself, certify a changed-geometry restart for a later
+cycle. If **Reuse previous-cycle guess** is also enabled and the input/runtime
+is in a supported scope, a separate, inexpensive properties-only check binds
+the restored binary wavefunction to its archived formatted wavefunction,
+energy and ordered geometry. It checks the charge and, for unrestricted
+calculations, both spin channels, and prepares the matching reducible density.
+Only a successful check supplies provenance for the next SCF guess. That next
+geometry must still pass the usual identity, symmetry, mapping and completion
+checks. A failed guess-certification check does not invalidate an otherwise
+valid completed-density reuse for the first Tonto refinement.
 
 All numbered cycle directories are retained. **Only after Yes** do the counters
 advance. Normally the new cycle number is
@@ -603,7 +646,9 @@ symmetry-related representatives rather than simple cell translations, so it
 is not the correct coordinate evidence for that check. This does not change
 atom labels, edit the CIF or replace grown molecular inputs for other programs.
 Completed-density reuse does not broaden the separately validated `USEGUESS`
-scope; a serial unrestricted changed-geometry job can still require a cold SCF.
+scopes. Serial unrestricted reuse is limited to the tested scope described
+above; unsupported settings or a missing-vector mapping refusal still require
+a cold SCF. No vendor executable or globally installed vendor launcher is edited.
 
 If there is no eligible match, or the answer is No, counters remain at cycle 1
 and a fresh calculation can start in an unused working directory. If numbered

@@ -20,9 +20,15 @@ def verify_source_pair(record,wavefunction,reducible):
               'Unexpected density preparation result')
     r.require(record.get('source_sha256')==sha(wavefunction), 'Source wavefunction changed')
     r.require(record.get('reducible_sha256')==sha(reducible), 'Reducible density changed')
-    r.require(record.get('dimensions')==dict(atoms=46,shells=360,AOs=776),
-              'Outside current Natrolite validation scope')
-    r.require(record.get('F000')==[380.0,0.0], 'Source electron normalization mismatch')
+    scope=record.get('validation_scope','natrolite_closed_shell')
+    limits={'natrolite_closed_shell':(dict(atoms=46,shells=360,AOs=776),380.,1,0.),
+            'tetragonal_serial_uks':(dict(atoms=27,shells=206,AOs=464),224.,2,4.)}
+    r.require(scope in limits,'Unknown source-pair validation scope')
+    dimensions,electrons,nspin,spin=limits[scope]
+    r.require(record.get('dimensions')==dimensions,'Source dimensions differ from the validation scope')
+    r.require(record.get('F000')==[electrons,0.0], 'Source electron normalization mismatch')
+    r.require(record.get('n_spin',1)==nspin,'Source spin-channel count mismatch')
+    r.require(record.get('spin_F000',[0.,0.])==[spin,0.],'Source spin normalization mismatch')
     return {'wavefunction_sha256':record['source_sha256'],
             'reducible_sha256':record['reducible_sha256']}
 

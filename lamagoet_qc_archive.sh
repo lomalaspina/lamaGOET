@@ -52,6 +52,20 @@ _lamagoet_try_completed_crystal() {
         I=$((number-1)); J=$((number-1))
         ENERGIA=$(grep 'TOTAL ENERGY' "$JOBNAME.out" | tail -n1 | awk '{print $4}')
         RMSD=$(grep 'TOTAL ENERGY' "$JOBNAME.out" | tail -n1 | awk '{print $5}' | sed 's/DE//g')
+        if [ "${USEGUESS:-false}" = true ]; then
+            # Completed-density reuse and a future SCF guess are separate
+            # decisions. Certify the restored source only through a fresh,
+            # cheap binary/format/geometry/spin check, never by fabricating the
+            # producer's runtime or bypassing the normal eligibility checks.
+            mkdir -p .lamagoet_crystal_mpi || return 2
+            if _lamagoet_guessymp_tool adopt "$JOBNAME" "${SCFCALC_BIN}|${NUMPROC}" \
+                ".lamagoet_qc_reuse/$number.tonto_cycle.$JOBNAME/qc-reuse.json" \
+                > /dev/null 2> ".lamagoet_crystal_mpi/$JOBNAME.archive-restart.log"; then
+                echo 'Restored wavefunction certified as a candidate for the next SCF guess; destination mapping is still required.' >&2
+            else
+                echo "WARNING: completed density was reused, but a future SCF guess was not certified: $(tail -n 1 ".lamagoet_crystal_mpi/$JOBNAME.archive-restart.log")" >&2
+            fi
+        fi
         echo "Reusing completed CRYSTAL density; first Tonto result and following new SCF will be cycle $number. Existing cycles preserved." | tee -a "$JOBNAME.lst" >&2
     elif [ "$status" -eq 1 ] && [ "$number" -gt 1 ]; then
         echo "ERROR: no completed density was reused; cycle counters remain I=${I:-1}, J=${J:-0}. Existing numbered results are preserved. Start a fresh calculation in a new working directory, or accept a validated archive. No SCF was started." | tee -a "$JOBNAME.lst" >&2

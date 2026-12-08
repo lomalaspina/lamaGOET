@@ -333,7 +333,7 @@ implements the algorithms introduced by [Levenberg
 | `CRYSTAL_SPINLOCK_CYCLES` | `30` | positive SCF cycle count for `SPINLOCK M-1 NCYC` when Crystal23 multiplicity M > 1; ignored for singlets and other engines |
 | `USEHMSYM` | `false` | use Hermann-Mauguin symbol route |
 | `DEFRAGNETW` | `false` | network-compound outputs/geometry path |
-| `USEGUESS` | `false` | request reuse of a verified compatible Crystal restart; otherwise start SCF afresh with a warning |
+| `USEGUESS` | `false` | request reuse of a verified compatible Crystal restart; changed-geometry reuse has separate validated two-rank closed-shell and serial unrestricted scopes, and accepted completed archives are independently certified before use as a future guess; otherwise start SCF afresh with a warning |
 | `SHRINKA` | `2` | Crystal reciprocal shrinking factor A |
 | `SHRINKB` | `2` | Crystal reciprocal shrinking factor B |
 | `CRYSTAL_TOLINTEG` | `auto` | `auto`, `default`, or five Crystal TOLINTEG integers |

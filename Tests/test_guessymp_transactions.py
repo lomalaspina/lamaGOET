@@ -115,7 +115,7 @@ class Transactions(unittest.TestCase):
 
     def test_runtime_rejects_unsupported_rank_before_accessing_driver(self):
         self.runtime.stop()
-        for context in ('runcry23|1','runcry23|4','invalid','runcry23|0'):
+        for context in ('runcry23|3','runcry23|4','invalid','runcry23|0'):
             with self.subTest(context=context),self.assertRaises(ValueError):cr.runtime(context)
 
     def test_source_pair_normalization_and_checksums(self):
