@@ -164,32 +164,40 @@ class GaussianArchive(unittest.TestCase):
     def test_both_runner_first_fit_and_following_cycle(self):
         # Execute the actual initial branch and input emitters; mock only
         # explicit GUI answer and chemistry executables. No new SCF is allowed.
+        program=getattr(self,'program','Gaussian')
+        lower=program.lower();ext='com' if program=='Gaussian' else 'inp'
+        wave='fchk' if program=='Gaussian' else 'molden.input'
+        reader='READ_GAUSSIAN_FCHK' if program=='Gaussian' else 'READ_ORCA_FCHK'
+        keyword='read_g09_fchk_file' if program=='Gaussian' else 'read_molden_file'
+        next_writer='TONTO_TO_'+program.upper()
+        original_wave=(self.archive/f'1.test.{wave}').read_bytes()
         for runner in RUNNERS:
             for consent in ('yes','no','no-display'):
                 with self.subTest(runner=runner.name,consent=consent),tempfile.TemporaryDirectory() as directory:
                     root=Path(directory);text=runner.read_text()
-                    begin=text.index('\t\t\tI=$"1"\n\t\t\tif _lamagoet_try_completed_gaussian;')
-                    end=text.index('\n#\t\telif',begin)
+                    begin=text.index('\t\t\tI=$"1"\n\t\t\tif _lamagoet_try_completed_'+lower+';')
+                    end=text.index('\n\t\t\tCHECK_ENERGY',begin)+len('\n\t\t\tCHECK_ENERGY')
                     block=text[begin:end]
                     zero=root/'0.tonto_cycle.test';zero.mkdir()
                     (zero/'0.test.fractional.cif1').write_text('NEW generated CIF')
-                    archive=root/'1.Gaussian.cycle.test';archive.mkdir()
+                    archive=root/f'1.{program}.cycle.test';archive.mkdir()
                     for p in self.archive.iterdir(): (archive/p.name).write_bytes(p.read_bytes())
-                    (root/'test.com').write_text(self.deck)
+                    (root/f'test.{ext}').write_text(self.input.read_text())
                     py=root/'prompt-python'
                     py.write_text('#!'+sys.executable+'\nimport os,sys\n'
-                        'if sys.argv[1:3]==["-m","lamagoet_qt.qc_gaussian_archive"]:\n'
+                        f'if sys.argv[1:3]==["-m","lamagoet_qt.qc_{lower}_archive"]:\n'
                         ' from lamagoet_qt import qc_gaussian_archive as q\n'
                         ' if os.environ["QC_TEST_ANSWER"]!="no-display":\n'
                         '  def answer(*args):\n'
                         '   open("prompt-reached","w").write("yes/no")\n'
                         '   return os.environ["QC_TEST_ANSWER"]=="yes"\n'
                         '  q.question=answer\n'
-                        ' sys.argv=sys.argv[2:]\n'
-                        ' raise SystemExit(q.main())\n'
+                        ' sys.argv=sys.argv[2:]\n'+
+                        (' raise SystemExit(q.main())\n' if program=='Gaussian' else
+                         ' from lamagoet_qt.qc_orca_archive import inspect_archive\n raise SystemExit(q.main("Orca",inspect_archive))\n')+
                         'os.execv(sys.executable,[sys.executable]+sys.argv[1:])\n')
                     py.chmod(0o755)
-                    definitions='READ_GAUSSIAN_FCHK(){\n'+function_body(text,'READ_GAUSSIAN_FCHK')
+                    definitions=reader+'(){\n'+function_body(text,reader)
                     definitions+='PROCESS_CIF(){\n'+function_body(text,'PROCESS_CIF')
                     script='set -e\nsource "$LAMAGOET_DIR/lamagoet_qc_archive.sh"\n'+definitions+'''
 _lamagoet_qc_python(){ printf '%s\\n' "$PWD/prompt-python"; }
@@ -198,7 +206,7 @@ SCF_TO_TONTO(){
  PROCESS_CIF
  J=$((J+1))
  printf '%s %s\\n' "$I" "$J" > first-fit-counters
- unset LAMAGOET_FIRST_FIT_FCHK LAMAGOET_FIRST_FIT_CIF
+ unset LAMAGOET_FIRST_FIT_FCHK LAMAGOET_FIRST_FIT_MOLDEN LAMAGOET_FIRST_FIT_CIF
 }
 TONTO_TO_GAUSSIAN(){
  I=$((I+1))
@@ -212,6 +220,8 @@ POWDER_HAR=false; COMPLETESTRUCT=true; EXPLICITMOL=false
 XHALONG=false; SCCHARGES=false; USENOSPHERA2=false
 SCFCALC_BIN=false
 '''+block
+                    if program=='Orca':
+                        script=script.replace('READ_GAUSSIAN_FCHK','READ_ORCA_FCHK').replace('TONTO_TO_GAUSSIAN','TONTO_TO_ORCA').replace('SCFCALCPROG=Gaussian','SCFCALCPROG=Orca')
                     env=os.environ|{'LAMAGOET_DIR':str(ROOT),'PYTHONPATH':str(ROOT),'QC_TEST_ANSWER':consent,'DISPLAY':'','WAYLAND_DISPLAY':''}
                     result=subprocess.run(['bash','-c',script],cwd=root,env=env,text=True,capture_output=True,timeout=30)
                     if consent=='yes':
@@ -220,15 +230,15 @@ SCFCALC_BIN=false
                         self.assertEqual((root/'first-fit-counters').read_text().strip(),'1 2')
                         self.assertEqual((root/'next-scf-counters').read_text().strip(),'2 2')
                         stdin=(root/'stdin').read_text()
-                        self.assertIn('read_g09_fchk_file .lamagoet_qc_reuse/2.tonto_cycle.test/2.test.fchk',stdin)
+                        self.assertIn(f'{keyword} .lamagoet_qc_reuse/2.tonto_cycle.test/2.test.{wave}',stdin)
                         self.assertIn('file_name= 0.tonto_cycle.test/0.test.fractional.cif1',stdin)
-                        self.assertIn('read_g09_fchk_file 2.Gaussian.cycle.test/2.test.fchk',stdin)
-                        self.assertFalse((root/'2.Gaussian.cycle.test').exists())
+                        self.assertIn(f'{keyword} 2.{program}.cycle.test/2.test.{wave}',stdin)
+                        self.assertFalse((root/f'2.{program}.cycle.test').exists())
                     else:
                         self.assertEqual(result.returncode,2,result.stdout+result.stderr)
                         self.assertFalse((root/'first-fit-counters').exists())
                         self.assertFalse((root/'.lamagoet_qc_reuse').exists())
-                    self.assertEqual((archive/'1.test.fchk').read_text(),fixture())
+                    self.assertEqual((archive/f'1.test.{wave}').read_bytes(),original_wave)
 
 
 if __name__=='__main__': unittest.main()

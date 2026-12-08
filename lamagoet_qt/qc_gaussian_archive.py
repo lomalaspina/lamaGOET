@@ -194,22 +194,27 @@ def inspect_archive(archive, job, generated_input):
                 basis_functions=wave['Number of basis functions'],geometry_max_A=discrepancy)
 
 
-def discover(root, job, generated_input):
+def discover(root, job, generated_input, program='Gaussian', inspector=None):
+    if program not in ('Gaussian','Orca'): raise ValueError('Unsupported molecular archive program')
+    inspector=inspector or inspect_archive
     safe_job(job); accepted=[]; rejected=[]
     for path in Path(root).iterdir():
-        if not re.fullmatch(r'\d+\.Gaussian\.cycle\.'+re.escape(job),path.name): continue
-        try: accepted.append(inspect_archive(path,job,generated_input))
+        if not re.fullmatch(r'\d+\.'+re.escape(program)+r'\.cycle\.'+re.escape(job),path.name): continue
+        try: accepted.append(inspector(path,job,generated_input))
         except (OSError,ValueError,EOFError) as exc:
             rejected.append(dict(folder=path.name,reason=str(exc)))
     return sorted(accepted,key=lambda x:x['cycle'],reverse=True),rejected
 
 
-def stage(candidate, root, job, generated_input, cif, number):
+def stage(candidate, root, job, generated_input, cif, number, inspector=None):
     """Use new evidence files directly; never replace any old QC or root output."""
-    root=Path(root); checked=inspect_archive(candidate['archive'],job,generated_input)
+    root=Path(root); checked=(inspector or inspect_archive)(candidate['archive'],job,generated_input)
+    program=checked['program']
+    if program not in ('Gaussian','Orca'): raise ValueError('Unsupported molecular archive program')
+    wave_extension='fchk' if program=='Gaussian' else 'molden.input'
     if checked['hashes']!=candidate['hashes']:
-        raise ValueError('Gaussian archive changed while awaiting the answer')
-    if next_cycle(root,job,'Gaussian')!=number:
+        raise ValueError('Molecular archive changed while awaiting the answer')
+    if next_cycle(root,job,program)!=number:
         raise ValueError('A new cycle appeared while awaiting the answer')
     if not Path(cif).is_file(): raise ValueError('Current first-fit CIF is missing')
     if candidate.get('cif_sha256',sha(cif))!=sha(cif):
@@ -219,7 +224,7 @@ def stage(candidate, root, job, generated_input, cif, number):
         raise ValueError('Nonregular reuse evidence directory')
     evidence.mkdir(exist_ok=True); dest=evidence/f'{number}.tonto_cycle.{job}'
     dest.mkdir()  # exclusive: never overwrite a numbered result or receipt
-    (dest/'REUSE_TRANSACTION_PENDING').write_text('Gaussian wavefunction staging incomplete\n')
+    (dest/'REUSE_TRANSACTION_PENDING').write_text(program+' wavefunction staging incomplete\n')
     try:
         for ext,path in checked['files'].items():
             copy=dest/f'{number}.{job}.{ext}';shutil.copy2(path,copy)
@@ -228,28 +233,29 @@ def stage(candidate, root, job, generated_input, cif, number):
         record.update(status='reused_completed_SCF_no_new_SCF',current_scf_counter=number-1,
                       first_tonto_cycle=number,next_new_scf_cycle=number,
                       generated_input_sha256=sha(generated_input),generated_cif_sha256=sha(cif),
-                      fchk=str((dest/f'{number}.{job}.fchk').resolve()),
-                      policy='Exact input; successful SCF; matching FCHK route, geometry, charge, spin and energy; explicit consent')
+                      wavefunction=str((dest/f'{number}.{job}.{wave_extension}').resolve()),
+                      policy='Exact input; successful SCF; program-specific geometry, settings, charge, spin and orbital checks; explicit consent')
+        record[wave_extension]=record['wavefunction']
         (dest/'qc-reuse.json').write_text(json.dumps(record,indent=2)+'\n')
         (dest/'REUSE_TRANSACTION_PENDING').unlink()
         return record
     except BaseException:
-        (dest/'FAILED_REUSE_TRANSACTION').write_text('Incomplete Gaussian staging; retained for diagnosis\n')
+        (dest/'FAILED_REUSE_TRANSACTION').write_text('Incomplete molecular staging; retained for diagnosis\n')
         raise
 
 
-def main():
+def main(program='Gaussian',inspector=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--job',required=True);parser.add_argument('--input',required=True)
     parser.add_argument('--cif',required=True);parser.add_argument('--root',default='.')
     args=parser.parse_args()
     try:
-        candidates,rejected=discover(args.root,args.job,args.input)
-        number=next_cycle(args.root,args.job,'Gaussian')
+        candidates,rejected=discover(args.root,args.job,args.input,program,inspector)
+        number=next_cycle(args.root,args.job,program)
         audit=Path(args.root)/'.lamagoet_qc_discovery'
         if audit.is_symlink(): raise ValueError('Nonregular discovery directory')
         audit.mkdir(exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=audit,prefix=args.job+'.Gaussian.',suffix='.json',mode='w',delete=False) as f:
+        with tempfile.NamedTemporaryFile(dir=audit,prefix=args.job+'.'+program+'.',suffix='.json',mode='w',delete=False) as f:
             json.dump(dict(input_sha256=sha(args.input),candidates=[x['archive'] for x in candidates],
                            rejected=rejected,next_cycle=number),f,indent=2)
         if not candidates:
@@ -257,10 +263,10 @@ def main():
             return 1
         candidate=candidates[0];candidate['cif_sha256']=sha(args.cif)
         if not question(candidate,number): return 1
-        stage(candidate,args.root,args.job,args.input,args.cif,number)
+        stage(candidate,args.root,args.job,args.input,args.cif,number,inspector)
         print(number);return 0
     except (ValueError,OSError,EOFError) as exc:
-        parser.exit(2,'Gaussian archive reuse refused: '+str(exc)+'\n')
+        parser.exit(2,program+' archive reuse refused: '+str(exc)+'\n')
 
 
 if __name__=='__main__':raise SystemExit(main())

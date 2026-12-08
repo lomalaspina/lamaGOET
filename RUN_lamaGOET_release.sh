@@ -830,7 +830,9 @@ READ_GAUSSIAN_FCHK(){
 READ_ORCA_FCHK(){
         echo "   name= $JOBNAME" >> stdin 
         echo "" >> stdin
-        if [[ "$POWDER_HAR" == "false" || ( "$POWDER_HAR" == "true" && "$SCFCALCPROG" == "Tonto") ]]; then
+        if [[ -n "${LAMAGOET_FIRST_FIT_MOLDEN:-}" ]]; then
+                echo "   read_molden_file $LAMAGOET_FIRST_FIT_MOLDEN" >> stdin
+        elif [[ "$POWDER_HAR" == "false" || ( "$POWDER_HAR" == "true" && "$SCFCALCPROG" == "Tonto") ]]; then
                	echo "   read_molden_file $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.molden.input" >> stdin
         else       
         	echo "   read_molden_file $JOBNAME.molden.input" >> stdin
@@ -2370,7 +2372,7 @@ SCF_TO_TONTO(){
 	echo "}" >> stdin 
 	J=$[ $J + 1 ]
 	echo "Running Tonto, cycle number $J" 
-	unset LAMAGOET_FIRST_FIT_CIF LAMAGOET_FIRST_FIT_FCHK LAMAGOET_INITIAL_CRYSTAL
+	unset LAMAGOET_FIRST_FIT_CIF LAMAGOET_FIRST_FIT_FCHK LAMAGOET_FIRST_FIT_MOLDEN LAMAGOET_INITIAL_CRYSTAL
         if [[ "$NUMPROCTONTO" != "1" ]]; then
 		mpirun -n $NUMPROCTONTO $TONTO	
 	else
@@ -4764,6 +4766,11 @@ run_script(){
 				echo "" | tee -a $JOBNAME.inp $JOBNAME.lst
 			fi
 			I=$"1"
+			if _lamagoet_try_completed_orca; then
+				: # Validated Molden evidence feeds the first Tonto fit below.
+			else
+				_qc_reuse_status=$?
+				[ "$_qc_reuse_status" -eq 1 ] || exit "$_qc_reuse_status"
 			echo "Running Orca, cycle number $I" 
                         if [ -f $JOBNAME.gbw ]; then
                                 rm $JOBNAME.gbw
@@ -4824,6 +4831,7 @@ run_script(){
                                         RUN_JANA
                                 fi
 			fi
+			fi # fresh initial ORCA SCF, or completed-density reuse
 			SCF_TO_TONTO
 			TONTO_TO_ORCA
 			CHECK_ENERGY

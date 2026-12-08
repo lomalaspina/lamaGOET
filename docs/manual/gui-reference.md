@@ -688,7 +688,21 @@ not enabled for archive reuse. When existing numbered results are present,
 these unsupported modes stop safely instead of overwriting them. A newly
 generated inlined basis is covered by the byte-exact input comparison.
 
-Automatic archive reuse for ORCA, OCC, CP2K, native molecular Tonto and the
+**ORCA molecular HAR** uses the same consent, preserved cycle-zero geometry,
+hidden evidence and first-fit numbering policy. Its adapter requires matching
+`.inp`, successful `.out` and complete `.molden.input` files from an
+`I.Orca.cycle.JOBNAME` directory. A normal termination banner alone is not
+sufficient: there must be one explicitly converged SCF. The echoed input,
+ordered Cartesian atoms, basis dimensions, charge and multiplicity, complete
+MO coefficients, and final orbital energies/occupations/spin channels must
+agree. Orbital comparisons allow only the rounding of the printed output table.
+Inline Cartesian geometry and inlined basis definitions are supported; external
+file dependencies, optimisation and the specialised workflows excluded above
+are not enabled. The first fit reads the verified Molden copy directly; it does
+not run `orca_2mkl` or `orca_2aim`, delete a GBW file, or assume that the old
+wavefunction is a guess for later calculations.
+
+Automatic archive reuse for OCC, CP2K, native molecular Tonto and the
 separate non-Gaussian ADP commands is **not yet implemented**. External input
 dependencies and optimized geometries are not accepted by the CRYSTAL adapter.
 
