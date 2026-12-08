@@ -567,8 +567,14 @@ field and no reuse prompt merely on opening a CIF. The runner examines only
 `I.Crystal14.cycle.JOBNAME` directories inside the working directory. The
 generated input must be **byte-identical**, including its title, to an archived
 input with successful SCF termination and complete labelled atom-order evidence.
-Required restart files and the selected GRED or legacy XML archive must exist;
-compressed density files are read through their CRC trailer before reuse.
+Required restart files and the selected GRED or legacy XML archive must exist,
+either uncompressed or gzip-compressed. Leave `.GRED.gz`, `.KRED.gz` and `.XML.gz`
+compressed: lamaGOET restores their contents automatically after consent and
+checks the gzip CRC/trailer. If both raw and compressed copies exist, they must
+contain identical data. A unique element's `Ni`/`Ni1`-style label alias is
+accepted only with identical ordered input bytes and an unambiguous current
+geometry mapping; arbitrary label changes and atom permutations are rejected.
+Your current CIF labels are not changed by archive reuse.
 
 For a match, a **Yes/No** popup names the source directory and the next cycle
 number. **No** is the default. Yes skips the first SCF and properties calculation,
@@ -577,7 +583,8 @@ starting CIF. Subsequent HAR cycles calculate new densities normally. This is
 not `USEGUESS`: it reuses a completed calculation, not merely an initial SCF
 density. It does not certify a changed-geometry restart for a later cycle.
 
-All numbered cycle directories are retained. Normally the new cycle number is
+All numbered cycle directories are retained. **Only after Yes** do the counters
+advance. Normally the new cycle number is
 the matched source number plus one; if later SCF or Tonto archives exist, the
 runner chooses a number above them instead. A new archive records the reuse,
 source hashes and restored hashes in `qc-reuse.json`. Previous working outputs
@@ -585,9 +592,12 @@ are backed up there before replacement. An absent optional KRED/XML channel
 cannot accidentally inherit a stale working file. The original cycle-zero CIF
 and input remain intact; new initial geometry evidence is stored separately.
 
-If there is no eligible match, or the answer is No, a new SCF is calculated at a
-non-conflicting cycle number. Rejected candidates and their reasons are recorded
-in `.lamagoet_qc_discovery`. If the source changes after Yes or restoration fails,
+If there is no eligible match, or the answer is No, counters remain at cycle 1
+and a fresh calculation can start in an unused working directory. If numbered
+results already exist, the runner stops before SCF with a clear instruction to
+choose a new working directory; it does not overwrite those results or silently
+advance the counters. Rejected candidates and their reasons appear in the
+terminal and in `.lamagoet_qc_discovery`. If the source changes after Yes or restoration fails,
 the runner stops instead of importing a partial restore. A headless job without
 a graphical display never assumes Yes. `QC_ARCHIVE_DISCOVERY=false` disables the
 lookup. Legacy `QC_REUSE_DIRECTORY` remains a command-line compatibility option

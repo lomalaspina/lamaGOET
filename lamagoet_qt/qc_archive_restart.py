@@ -13,9 +13,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
 
-from lamagoet_tools.crystal_geometry import identify
+from lamagoet_tools.crystal_geometry import identify,ELEMENTS
 
 
 def sha(path):
@@ -28,6 +29,43 @@ def sha(path):
 def safe_job(job):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.+-]*', job):
         raise ValueError('Unsafe job name')
+
+
+def density_digest(path):
+    """Validate raw or gzip bytes, including gzip trailer/CRC, without changing them."""
+    path=Path(path)
+    if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+        raise ValueError('Missing/nonregular archive artifact: '+str(path))
+    h=hashlib.sha256();size=0
+    opener=gzip.open if path.suffix=='.gz' else open
+    with opener(path,'rb') as f:
+        for block in iter(lambda:f.read(1024*1024),b''):
+            h.update(block);size+=len(block)
+    if not size:raise ValueError('Empty archived density: '+str(path))
+    return h.hexdigest(),size
+
+
+def archive_label_mapping(old,new):
+    """Only the established sole-element X/X1 alias, with identical AO rows.
+
+    Byte-identical d12 and the unique current geometry mapping are prerequisites.
+    No permutation or arbitrary same-element relabelling is accepted here.
+    """
+    if not isinstance(old,list) or len(old)!=len(new) or any(not isinstance(a,dict) for a in old):
+        raise ValueError('Archived ordered atom identities do not match')
+    aliases={}
+    for left,right in zip(old,new):
+        if not isinstance(left,dict) or left.get('atomic_number')!=right['atomic_number']:
+            raise ValueError('Archived ordered elements do not match')
+        z=right['atomic_number'];before=left.get('label');after=right['label']
+        if not isinstance(before,str) or not before or before in aliases:
+            raise ValueError('Invalid or duplicate archived atom identity')
+        if before!=after:
+            sole=sum(a.get('atomic_number')==z for a in old)==1 and sum(a['atomic_number']==z for a in new)==1
+            if not sole or {before,after}!={ELEMENTS[z],ELEMENTS[z]+'1'}:
+                raise ValueError('Archived ordered atom labels do not match unambiguous element aliases')
+        aliases[before]=after
+    return aliases
 
 
 def next_cycle(root, job, program='Crystal14'):
@@ -47,7 +85,7 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
     if any((archive/name).exists() for name in ('FAILED_REUSE_TRANSACTION','REUSE_TRANSACTION_PENDING')):
         raise ValueError('Incomplete previous reuse transaction')
     cycle = int(match[1]); stem = f'{cycle}.{job}'
-    required = ['d12', 'out', 'f9', 'f98', 'atom-order.json', 'GRED.gz' if interface=='gred' else 'XML.gz']
+    required = ['d12', 'out', 'f9', 'f98', 'atom-order.json']
     files = {ext: archive/(stem+'.'+ext) for ext in required}
     for path in files.values():
         if path.is_symlink() or not path.is_file() or not path.stat().st_size:
@@ -65,21 +103,23 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
         raise ValueError('Archived SCF did not finish successfully')
     order = json.loads(files['atom-order.json'].read_text())
     _, identities, _ = identify(input_path, cif_path)
-    if order.get('ordered_input_sha256') != sha(files['d12']) or order.get('output_order') != identities:
-        raise ValueError('Archived ordered atom identities/input hash do not match')
-    for ext in ('GRED.gz','KRED.gz','XML.gz'):
-        path = archive/(stem+'.'+ext)
-        if path.exists():
-            if path.is_symlink() or not path.is_file(): raise ValueError('Nonregular density archive')
-            # Read through the trailer: truncation/CRC errors are not reusable.
-            h = hashlib.sha256(); size = 0
-            with gzip.open(path,'rb') as f:
-                for block in iter(lambda:f.read(1024*1024), b''):
-                    h.update(block); size += len(block)
-            if size == 0: raise ValueError('Empty archived density')
-            files[ext] = path
+    if order.get('ordered_input_sha256') != sha(files['d12']):
+        raise ValueError('Archived ordered input hash does not match')
+    aliases=archive_label_mapping(order.get('output_order'),identities)
+    for ext in ('GRED','KRED','XML'):
+        paths=[archive/(stem+'.'+ext+suffix) for suffix in ('.gz','')]
+        present=[p for p in paths if p.exists() or p.is_symlink()]
+        if not present:
+            if ext==('GRED' if interface=='gred' else 'XML'):
+                raise ValueError('Missing density archive: '+str(paths[0])+' or '+str(paths[1]))
+            continue
+        digests=[density_digest(path) for path in present]
+        if any(digest!=digests[0] for digest in digests):
+            raise ValueError('Raw and compressed '+ext+' archives disagree; no automatic choice')
+        # Prefer compressed evidence when both verified representations exist.
+        path=present[0];files[ext+('.gz' if path.suffix=='.gz' else '')]=path
     return dict(cycle=cycle, archive=str(archive.resolve()), files=files,
-                hashes={k:sha(v) for k,v in files.items()}, identities=identities)
+                hashes={k:sha(v) for k,v in files.items()}, identities=identities,label_aliases=aliases)
 
 
 def discover(root, job, input_path, cif_path, interface='gred'):
@@ -104,6 +144,9 @@ def question(candidate, next_number):
             'will be skipped; subsequent HAR cycles calculate normally.')
     if next_number != candidate['cycle']+1:
         text += '\nLater cycle folders already exist; the first unused number avoids overwriting them.'
+    aliases={old:new for old,new in candidate.get('label_aliases',{}).items() if old!=new}
+    if aliases:
+        text += '\n\nUnique-element label aliases verified: '+', '.join(old+' -> '+new for old,new in aliases.items())+'. Your current CIF labels are retained.'
     return QMessageBox.question(None,'Matching successful SCF found',text,
             QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
@@ -136,9 +179,28 @@ def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
             shutil.copy2(source,temporary/f'{number}.{job}.{ext}')
             if sha(temporary/f'{number}.{job}.{ext}') != checked['hashes'][ext]:
                 raise ValueError('Archived file changed while staging')
-        for ext in ('GRED.gz','KRED.gz','XML.gz'):
+        # Preserve source evidence, but describe the NEW archive with the labels
+        # of its current, independently mapped CIF. Never rename the user's CIF.
+        order_path=temporary/f'{number}.{job}.atom-order.json'
+        order=json.loads(order_path.read_text())
+        order.update(output_order=checked['identities'],input_order=checked['identities'],
+                     current_label_for_initial_label=checked['label_aliases'],
+                     source_cif_sha256=sha(cif_path),restart_certified=False,
+                     reused_source_order_sha256=checked['hashes']['atom-order.json'])
+        order_path.write_text(json.dumps(order,indent=2)+'\n')
+        for ext in ('GRED','KRED','XML'):
+            compressed=temporary/f'{number}.{job}.{ext}.gz'
+            raw=temporary/f'{number}.{job}.{ext}'
             if ext in checked['files']:
-                with gzip.open(temporary/f'{number}.{job}.{ext}','rb') as inp,(temporary/f'{job}.{ext[:-3]}').open('xb') as out:
+                # Normalize only this NEW evidence copy. The source archive is
+                # untouched; subsequent cycle archives remain compressed.
+                with raw.open('rb') as inp,gzip.open(compressed,'xb') as out:
+                    shutil.copyfileobj(inp,out,1024*1024)
+                if density_digest(compressed)!=density_digest(raw):
+                    raise ValueError('Compressed staging copy differs from raw source')
+                raw.unlink()
+            if ext in checked['files'] or ext+'.gz' in checked['files']:
+                with gzip.open(compressed,'rb') as inp,(temporary/f'{job}.{ext}').open('xb') as out:
                     shutil.copyfileobj(inp,out,1024*1024)
         restored_hashes = {}
         for ext in extensions:
@@ -148,6 +210,7 @@ def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
             source_cycle=checked['cycle'], new_cycle=number, source_hashes=checked['hashes'],
             restored_working_hashes=restored_hashes,
             generated_input_sha256=sha(input_path), generated_cif_sha256=sha(cif_path),
+            source_label_to_current_label=checked['label_aliases'],
             policy='Exact input bytes and labelled geometry; user consent; no GUESSP certification')
         (temporary/'REUSE_TRANSACTION_PENDING').write_text('Working artifacts not yet restored.\n')
         # mkdir, not rename over a potentially raced directory.
@@ -219,7 +282,16 @@ def main():
         with tempfile.NamedTemporaryFile(dir=audit,prefix=a.job+'.',suffix='.json',mode='w',delete=False) as f:
             json.dump(dict(input_sha256=sha(a.input),candidates=[c['archive'] for c in candidates],
                            rejected=rejected,next_cycle=number),f,indent=2)
-        if not candidates or not question(candidates[0],number): return 1
+        if not candidates:
+            for item in rejected:
+                print('Completed-QC archive not reused: '+item['folder']+': '+item['reason'],file=sys.stderr)
+            return 1
+        if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+            print('Matching completed QC found, but no graphical display is available for consent; no density reused and cycle counters unchanged.',file=sys.stderr)
+            return 1
+        if not question(candidates[0],number):
+            print('Completed-QC reuse declined; no density reused and cycle counters unchanged.',file=sys.stderr)
+            return 1
         stage(candidates[0],a.root,a.job,a.input,a.cif,number,a.interface)
         print(number)
         return 0

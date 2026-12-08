@@ -638,17 +638,32 @@ with $I>2u(I)$, 83 parameters, $R_1(all)=0.0239$, $R_1(gt)=0.0238$,
 $wR_2(all)=0.0620$, $wR_2(gt)=0.0616$, $S=1.148$, and residual extrema
 $+0.161/-0.233$ e Å$^{-3}$ (rms 0.062 e Å$^{-3}$).
 
-**Result.** Tonto retained the same 776/772 populations and 83 parameters. It
-gave $R_1(all)=0.024580$, $R_1(gt)=0.024466$, $wR_2(all)=0.066959$,
-$wR_2(gt)=0.066371$, $S=1.450875$, and residual extrema
-$+0.1525/-0.2173$ e Å$^{-3}$ (rms 0.0595 e Å$^{-3}$). The automated short
-test stores both stdout and archive CIF, so target, weights, populations,
-statistics, and map values cannot change silently.
+**Result (updated 7 December 2026).** After the absolute-scale WGHT correction,
+Tonto retains the same 776/772 populations and 83 parameters and gives
+$R_1(all)=0.023877$, $R_1(gt)=0.023756$, $wR_2(all)=0.061992$,
+$wR_2(gt)=0.061590$, and $S=1.148101$. These statistics reproduce the
+independent SHELXL-2014/7 reference at its printed precision. Residual extrema
+are $+0.1430/-0.2287$ e Å$^{-3}$, with rms 0.0595 e Å$^{-3}$; the maps are
+close but not numerically identical to SHELXL's map.
 
-**Conclusion.** Reflection-set and `gt` semantics agree and the residual map
-is close, but the weighted refinement is not claimed to be numerically
-identical to SHELXL: the remaining $wR_2$/GoF difference is recorded explicitly
-for further work. Separate lamaGOET tests verify that inverse-sigma $F$ and
+The previously reported $R_1(all)=0.024580$, $wR_2(all)=0.066959$ and
+$S=1.450875$ were from the earlier weighting convention and are **superseded**.
+The amplitude scale here is about 4.83, so the intensity scale is
+$k\simeq23.3$. On Tonto's measured-intensity scale the linear $bP$ term must
+therefore be $k bP$ (and the $d$ and $e\sin\theta/\lambda$ terms require
+$k^2$). Previously the $bP$ term was about 23 times too small. This explains
+the earlier weighted-statistic discrepancy without changing the reflection
+set, applied WGHT coefficients or refinement parameter count.
+
+The retained evidence is private Tonto commit `06b0f5777f3fd067a117f4bcd945fee00ee267ee`,
+including `tests/short/L_alanine_IAM_shelxl_F2_parity/REFERENCE.md`, stdout and
+the archive CIF. The automated short test stores the corrected reference;
+target, weights, populations, statistics and map values cannot change silently.
+
+**Conclusion.** Reflection-set and `gt` semantics agree, and the corrected
+weighted refinement agrees at the external reference's reported precision;
+bit-for-bit equality of calculations or residual maps is not claimed.
+Separate lamaGOET tests verify that inverse-sigma $F$ and
 $F^2$ targets emit `f_sigma_cutoff` and `i_sigma_cutoff`, respectively, while
 SHELXL WGHT emits neither fitting cutoff.
 

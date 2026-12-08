@@ -75,8 +75,14 @@ The ordinary workflow is unchanged when `CURVED_MODEL=off`.
 
 `QC_ARCHIVE_DISCOVERY` defaults to `true`. After writing the first CRYSTAL
 input, offer Yes/No reuse of a byte-identical successful cycle archive in the
-working directory. Preserve all earlier cycles and use the next free cycle
-number. A headless job never assumes consent.
+working directory. Only a validated match and an explicit **Yes** advance the
+cycle counters to the next unused number and run Tonto immediately with the
+reused density. Raw and gzip-compressed GRED/KRED/XML archives are supported;
+manual decompression is unnecessary. New archived density copies are compressed.
+A headless job never assumes consent. With **No**, no match or no display,
+counters remain at the first cycle. If numbered results already exist, the
+runner stops before SCF and asks for a new working directory; it neither
+overwrites them nor silently renumbers a fresh calculation.
 
 `QC_REUSE_DIRECTORY` defaults to empty. This is the legacy command-line
 Crystal23/GRED reuse into a new result directory. The GUI clears it in favour

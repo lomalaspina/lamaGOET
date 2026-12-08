@@ -36,6 +36,60 @@ class ArchiveRestartTest(unittest.TestCase):
         (self.archive/'1.old.GRED.gz').write_bytes(b'invalid gzip')
         self.assertFalse(self.candidates()[0])
 
+    def test_raw_density_reused_and_new_evidence_compressed(self):
+        compressed=self.archive/'1.old.GRED.gz'
+        raw=self.archive/'1.old.GRED';raw.write_bytes(gzip.decompress(compressed.read_bytes()));compressed.unlink()
+        before={p:restart.sha(p) for p in self.archive.iterdir()}
+        candidate=self.candidates()[0][0]
+        self.assertIn('GRED',candidate['files'])
+        restart.stage(candidate,self.source,'old',self.input,self.cif,2)
+        new=self.source/'2.Crystal14.cycle.old'
+        self.assertEqual(gzip.decompress((new/'2.old.GRED.gz').read_bytes()),self.gred)
+        self.assertFalse((new/'2.old.GRED').exists())
+        self.assertEqual((self.source/'old.GRED').read_bytes(),self.gred)
+        self.assertEqual(before,{p:restart.sha(p) for p in before})
+        self.assertEqual(len(self.candidates()[0]),2)
+
+    def test_dual_density_representations_must_agree(self):
+        raw=self.archive/'1.old.GRED';raw.write_bytes(self.gred)
+        self.assertIn('GRED.gz',self.candidates()[0][0]['files'])
+        raw.write_bytes(b'different density')
+        candidates,rejected=self.candidates()
+        self.assertFalse(candidates);self.assertIn('disagree',rejected[0]['reason'])
+
+    def test_sole_element_label_alias_does_not_rename_current_cif(self):
+        self.order['output_order'][0]['label']='H';self.orderfile.write_text(json.dumps(self.order))
+        original=self.cif.read_bytes();c=self.candidates()[0][0]
+        self.assertEqual(c['label_aliases'],{'H':'H1'})
+        record=restart.stage(c,self.source,'old',self.input,self.cif,2)
+        saved=json.loads((self.source/'2.Crystal14.cycle.old/2.old.atom-order.json').read_text())
+        self.assertEqual(saved['output_order'],[{'label':'H1','atomic_number':1}])
+        self.assertEqual(record['source_label_to_current_label'],{'H':'H1'})
+        self.assertEqual(self.cif.read_bytes(),original)
+        self.assertEqual(len(self.candidates()[0]),2)
+        with self.assertRaises(ValueError):
+            restart.archive_label_mapping([{'label':'H','atomic_number':1},{'label':'H2','atomic_number':1}],
+                                          [{'label':'H1','atomic_number':1},{'label':'H2','atomic_number':1}])
+
+    def test_raw_optional_kred_xml_and_symlink_rejection(self):
+        for ext in ('KRED','XML'):(self.archive/f'1.old.{ext}').write_bytes(('valid '+ext).encode())
+        candidate=self.candidates()[0][0]
+        restart.stage(candidate,self.source,'old',self.input,self.cif,2)
+        for ext in ('KRED','XML'):
+            self.assertEqual((self.source/f'old.{ext}').read_bytes(),('valid '+ext).encode())
+            self.assertTrue((self.source/f'2.Crystal14.cycle.old/2.old.{ext}.gz').exists())
+        raw=self.archive/'1.old.GRED';raw.symlink_to(self.archive/'1.old.f9')
+        with self.assertRaisesRegex(ValueError,'nonregular'):
+            restart.inspect_archive(self.archive,'old',self.input,self.cif)
+
+    def test_malformed_order_evidence_rejected_without_crashing_discovery(self):
+        with self.assertRaisesRegex(ValueError,'identities'):
+            restart.archive_label_mapping([{'label':'Ni','atomic_number':28},None],
+                                          [{'label':'Ni1','atomic_number':28},{'label':'H1','atomic_number':1}])
+        self.order['output_order']=[None];self.orderfile.write_text(json.dumps(self.order))
+        candidates,rejected=self.candidates()
+        self.assertFalse(candidates);self.assertIn('identities',rejected[0]['reason'])
+
     def test_explicit_xml_requires_xml_and_unknown_interface_is_rejected(self):
         self.assertFalse(restart.discover(self.source,'old',self.input,self.cif,'xml')[0])
         with gzip.open(self.archive/'1.old.XML.gz','wb') as f:f.write(b'<xml>fixture</xml>')
@@ -150,6 +204,12 @@ printf 'first-tonto-cycle %s\\n' "$J"
             self.assertTrue((self.source/f'{number}.Crystal14.cycle.old/qc-reuse.json').exists())
         self.assertEqual(original,{p:restart.sha(p) for p in original})
 
+    def test_actual_runner_raw_yes_branch_skips_scf_and_numbers_first_fit(self):
+        compressed=self.archive/'1.old.GRED.gz'
+        (self.archive/'1.old.GRED').write_bytes(gzip.decompress(compressed.read_bytes()))
+        compressed.unlink()
+        self.test_actual_runner_yes_branch_skips_scf_and_numbers_first_fit()
+
     def test_prompt_defaults_no_and_no_display_never_reuses(self):
         from PySide6.QtWidgets import QApplication,QMessageBox
         app=QApplication.instance() or QApplication([])
@@ -160,11 +220,11 @@ printf 'first-tonto-cycle %s\\n' "$J"
             self.assertIn('cycle 2',ask.call_args.args[2])
         with patch.dict(os.environ,{},clear=True):self.assertFalse(restart.question(c,2))
 
-    def test_no_branch_preserves_zero_and_uses_next_free_cycle(self):
+    def test_no_branch_preserves_zero_and_counters_without_overwrite(self):
         (self.source/'old.d12').write_bytes(self.input.read_bytes())
         original={p:restart.sha(p) for p in self.source.rglob('*') if p.is_file()}
         script=f'source "{REPO}/lamagoet_shell_env.sh"\n'+'''
-JOBNAME=old
+JOBNAME=old; I=1; J=0
 _lamagoet_initial_archive_directory || exit 3
 printf '%s\n' "$LAMAGOET_ZERO_DIRECTORY" > zero-path
 QC_ARCHIVE_DISCOVERY=false
@@ -173,9 +233,57 @@ status=$?
 printf '%s %s %s\n' "$status" "$I" "$J"
 '''
         p=subprocess.run(['bash','-c',script],cwd=self.source,text=True,capture_output=True)
-        self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.strip(),'1 2 1')
+        self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.strip(),'2 1 0')
+        self.assertIn('No SCF was started',p.stderr)
         self.assertNotEqual((self.source/'zero-path').read_text().strip(),'0.tonto_cycle.old')
         self.assertEqual(original,{p:restart.sha(p) for p in original})
+
+    def test_new_directory_no_match_keeps_first_cycle(self):
+        self.archive.rename(self.dest/self.archive.name)
+        script=f'source "{REPO}/lamagoet_shell_env.sh"\n'+'''
+JOBNAME=old; I=1; J=0
+LAMAGOET_ZERO_DIRECTORY=0.tonto_cycle.old
+QC_ARCHIVE_DISCOVERY=false
+_lamagoet_try_completed_crystal
+printf '%s %s %s\n' "$?" "$I" "$J"
+'''
+        p=subprocess.run(['bash','-c',script],cwd=self.source,text=True,capture_output=True)
+        self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.strip(),'1 1 0')
+
+    def test_declined_real_prompt_branch_never_advances_or_starts_scf(self):
+        (self.source/'old.d12').write_bytes(self.input.read_bytes())
+        (self.dest/'sitecustomize.py').write_text('from PySide6.QtWidgets import QMessageBox\nQMessageBox.question=lambda *a: QMessageBox.StandardButton.No\n')
+        script=f'source "{REPO}/lamagoet_shell_env.sh"\n'+f'''
+_lamagoet_qc_python() {{ printf '%s\\n' '{sys.executable}'; }}
+JOBNAME=old; I=1; J=0; LAMAGOET_ZERO_DIRECTORY=0.tonto_cycle.old
+_lamagoet_try_completed_crystal
+printf '%s %s %s\\n' "$?" "$I" "$J"
+'''
+        p=subprocess.run(['bash','-c',script],cwd=self.source,text=True,capture_output=True,timeout=30,
+            env=dict(os.environ,DISPLAY=':test',PYTHONPATH=str(self.dest)+':'+str(REPO)))
+        self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.strip(),'2 1 0')
+        self.assertIn('declined',p.stderr);self.assertIn('No SCF was started',p.stderr)
+        self.assertFalse((self.source/'2.Crystal14.cycle.old').exists())
+
+    def test_failed_identity_or_missing_display_never_advances_counters(self):
+        (self.source/'old.d12').write_bytes(self.input.read_bytes())
+        script=f'source "{REPO}/lamagoet_shell_env.sh"\n'+f'''
+_lamagoet_qc_python() {{ printf '%s\\n' '{sys.executable}'; }}
+JOBNAME=old; I=1; J=0; LAMAGOET_ZERO_DIRECTORY=0.tonto_cycle.old
+_lamagoet_try_completed_crystal
+printf '%s %s %s\\n' "$?" "$I" "$J"
+'''
+        environment=dict(os.environ,PYTHONPATH=str(REPO))
+        environment.pop('DISPLAY',None);environment.pop('WAYLAND_DISPLAY',None)
+        for label,reason in [('H1','no graphical display'),('H2','atom labels do not match')]:
+            self.order['output_order'][0]['label']=label;self.orderfile.write_text(json.dumps(self.order))
+            original={p:restart.sha(p) for p in self.archive.iterdir()}
+            p=subprocess.run(['bash','-c',script],cwd=self.source,text=True,capture_output=True,
+                             timeout=30,env=environment)
+            self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.strip(),'2 1 0')
+            self.assertIn(reason,p.stderr);self.assertIn('No SCF was started',p.stderr)
+            self.assertFalse((self.source/'2.Crystal14.cycle.old').exists())
+            self.assertEqual(original,{p:restart.sha(p) for p in original})
 
     def test_unsupported_workflows_keep_original_counters(self):
         for options in ('unset LAMAGOET_ZERO_DIRECTORY',

@@ -30,24 +30,30 @@ _lamagoet_try_completed_crystal() {
     fi
     python_command=$(_lamagoet_qc_python) || return 2
     LAMAGOET_INITIAL_CRYSTAL=true
-    # Tonto increments J immediately before running. Its first restart result
-    # is numbered I; J therefore holds I-1 while its input is being generated.
+    # Compute a possible destination without changing the live counters.
+    # Only a validated archive AND explicit Yes may advance I/J.
     number=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -c \
         'import sys; from lamagoet_qt.qc_archive_restart import next_cycle; print(next_cycle(".",sys.argv[1]))' "$JOBNAME") || return 2
-    I=$number
-    J=$((number-1))
     LAMAGOET_FIRST_FIT_CIF="$LAMAGOET_ZERO_DIRECTORY/0.$JOBNAME.fractional.cif1"
-    if [ "${QC_ARCHIVE_DISCOVERY:-true}" != true ]; then return 1; fi
-    number=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_qt.qc_archive_restart \
-        --job "$JOBNAME" --input "$JOBNAME.d12" --cif "$LAMAGOET_FIRST_FIT_CIF" \
-        --interface "${LAMAGOET_CRYSTAL_DENSITY_INTERFACE:-gred}")
-    status=$?
+    status=1
+    if [ "${QC_ARCHIVE_DISCOVERY:-true}" = true ]; then
+        # Keep the proposed number when discovery returns no printed cycle.
+        local accepted_number
+        accepted_number=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_qt.qc_archive_restart \
+            --job "$JOBNAME" --input "$JOBNAME.d12" --cif "$LAMAGOET_FIRST_FIT_CIF" \
+            --interface "${LAMAGOET_CRYSTAL_DENSITY_INTERFACE:-gred}")
+        status=$?
+        if [ "$status" -eq 0 ]; then number=$accepted_number; fi
+    fi
     if [ "$status" -eq 0 ]; then
         case "$number" in ''|*[!0-9]*) echo 'Invalid completed-QC cycle number' >&2; return 2 ;; esac
         I=$number; J=$((number-1))
         ENERGIA=$(grep 'TOTAL ENERGY' "$JOBNAME.out" | tail -n1 | awk '{print $4}')
         RMSD=$(grep 'TOTAL ENERGY' "$JOBNAME.out" | tail -n1 | awk '{print $5}' | sed 's/DE//g')
         echo "Reusing completed CRYSTAL density; first Tonto result will be cycle $I. Existing cycles preserved." | tee -a "$JOBNAME.lst" >&2
+    elif [ "$status" -eq 1 ] && [ "$number" -gt 1 ]; then
+        echo "ERROR: no completed density was reused; cycle counters remain I=${I:-1}, J=${J:-0}. Existing numbered results are preserved. Start a fresh calculation in a new working directory, or accept a validated archive. No SCF was started." | tee -a "$JOBNAME.lst" >&2
+        return 2
     fi
     return "$status"
 }
