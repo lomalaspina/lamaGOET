@@ -800,7 +800,7 @@ class MainWindow(QMainWindow):
             "Enable reuse of a verified previous-cycle CRYSTAL wavefunction. "
             "Exact-input restart and validated Natrolite GUESSYMP geometry changes "
             "are supported. Changed-geometry reuse for other systems, spin states "
-            "or runtimes is not yet validated and falls back explicitly to cold SCF. "
+            "or runtimes is not yet validated and falls back explicitly to a fresh SCF from scratch. "
             "When unchecked, no previous-cycle guess is requested."
         )
         crystal_flags_layout.addWidget(self.use_hm_symbol)

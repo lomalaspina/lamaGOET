@@ -1,6 +1,6 @@
 """Guarded GUESSYMP support with explicitly scoped scientific/runtime checks.
 
-Production callers must preserve the cold input and retry only the explicitly
+Production callers must preserve the fresh-SCF input and retry only the explicitly
 recognized pre-SCF missing-vector refusal. Unknown cases always fail closed.
 """
 from __future__ import annotations
@@ -75,7 +75,7 @@ def runtime(config):
     engine=exedir/('crystal' if nproc=='1' else 'Pcrystal');properties=exedir/'properties'
     require(sha(driver)==(SERIAL_DRIVER_SHA if nproc=='1' else DRIVER_SHA) and
             sha(engine)==(SERIAL_ENGINE_SHA if nproc=='1' else ENGINE_SHA) and sha(properties)==PROPERTIES_SHA,
-            'Runtime differs from a validated CRYSTAL23 installation; use cold SCF')
+            'Runtime differs from a validated CRYSTAL23 installation; use a fresh SCF from scratch')
     context=dict(runner_sha256=sha(driver),executable_sha256=sha(engine),
                  properties_sha256=sha(properties),nproc=int(nproc),version=version)
     return context,driver,properties

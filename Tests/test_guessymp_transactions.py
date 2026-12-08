@@ -200,6 +200,8 @@ exit "$rc"
         result=self.run_case('missing');self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(result.stdout.count('launch:'),2)
         self.assertIn('launch:cold:normal',result.stdout);self.assertIn('rollback',result.stdout)
+        self.assertIn('retrying the identical geometry with a fresh SCF from scratch',result.stderr)
+        self.assertNotIn('cold',result.stderr.lower())
 
     def test_unrecognized_failure_no_cold_retry(self):
         result=self.run_case('other');self.assertNotEqual(result.returncode,0)

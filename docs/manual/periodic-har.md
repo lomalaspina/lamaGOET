@@ -103,7 +103,7 @@ Tonto's spin/import capability checks or certify a complete magnetic HAR.
 The existing changed-geometry Natrolite `GUESSYMP` validation is restricted
 to its closed-shell input contract. It is not extended by this option;
 unsupported spin-polarized restart attempts still fall back safely to a
-cold start rather than reusing an unvalidated density matrix.
+fresh SCF from scratch rather than reusing an unvalidated density matrix.
 
 ### Geometry-only cycle zero and restart ordering
 
@@ -143,7 +143,7 @@ therefore retains the separate provenance/compatibility check and falls back
 to a fresh SCF when that check fails. No binary restart matrix is permuted.
 The tested Natrolite PBE0/two-rank installation additionally supports guarded
 `GUESSYMP` reuse of a source-bound `.f9`/reducible-density pair, with explicit
-mapping checks and a logged cold retry for the known missing-vector refusal
+mapping checks and a logged retry with a fresh SCF from scratch for the known missing-vector refusal
 before SCF. See [restart safety and its limited validation scope](gui-reference.md#restart-safety-and-validated-reuse-scopes).
 Existing interrupted jobs without a cycle-zero record use the fresh-SCF
 fallback. Restart their workflow from cycle zero to establish an ordering

@@ -648,7 +648,7 @@ _lamagoet_can_reuse_unchanged_crystal_restart() {
 }
 
 # GUESSYMP support is restricted by source-pair provenance and the exact tested
-# runtime. Unknown cases retain the cold-start path.
+# runtime. Unknown cases retain the fresh-SCF-from-scratch path.
 _lamagoet_guessymp_tool() {
     local python_command
     if [ -x "$LAMAGOET_DIR/.venv-qt/bin/python" ]; then
@@ -706,11 +706,11 @@ _lamagoet_run_crystal23_verified() {
         return 0
     fi
     if _lamagoet_guessymp_tool rollback "$job" "$configured|$nproc"; then
-        printf '%s\n' 'WARNING: CRYSTAL23 could not map the previous density before SCF. Failed-attempt logs were preserved; retrying the identical geometry with a cold guess.' >&2
+        printf '%s\n' 'WARNING: CRYSTAL23 could not map the previous density before SCF. Failed-attempt logs were preserved; retrying the identical geometry with a fresh SCF from scratch (without the previous wavefunction).' >&2
         _lamagoet_run_crystal23 "$configured" "$nproc" "$job" ""
         return $?
     fi
-    printf '%s\n' 'ERROR: GUESSYMP failed outside the validated cold-fallback condition; inspect the retained output.' >&2
+    printf '%s\n' 'ERROR: GUESSYMP failed outside the validated condition for retrying a fresh SCF from scratch; inspect the retained output.' >&2
     return 2
 }
 

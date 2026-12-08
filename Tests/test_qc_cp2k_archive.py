@@ -4,6 +4,7 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -175,8 +176,8 @@ class CP2KArchiveTests(unittest.TestCase):
     def shell_handoff(self,answer):
         # Real adapter/receipt with a mocked Yes/No only; no Qt or chemistry.
         wrapper=self.root/'archive_python'
-        wrapper.write_text('#!/bin/bash\nif [ "${1:-}" = -m ] && [ "${2:-}" = lamagoet_qt.qc_cp2k_archive ]; then\nshift 2\nexec '+shlex.quote(str(ROOT/'.venv-qt/bin/python'))+
-            ' -c '+shlex.quote('import sys; from lamagoet_qt import qc_cp2k_archive as a; a.question=lambda *x: '+str(answer)+'; sys.exit(a.main())')+' "$@"\nfi\nexec '+shlex.quote(str(ROOT/'.venv-qt/bin/python'))+' "$@"\n')
+        wrapper.write_text('#!/bin/bash\nif [ "${1:-}" = -m ] && [ "${2:-}" = lamagoet_qt.qc_cp2k_archive ]; then\nshift 2\nexec '+shlex.quote(sys.executable)+
+            ' -c '+shlex.quote('import sys; from lamagoet_qt import qc_cp2k_archive as a; a.question=lambda *x: '+str(answer)+'; sys.exit(a.main())')+' "$@"\nfi\nexec '+shlex.quote(sys.executable)+' "$@"\n')
         wrapper.chmod(0o700)
         base=f'export PYTHONPATH={shlex.quote(str(ROOT))}\nLAMAGOET_DIR={shlex.quote(str(ROOT))}\n'
         base+=f'source {shlex.quote(str(ROOT/"lamagoet_qc_archive.sh"))}\n_lamagoet_qc_python(){{ printf "%s\\n" {shlex.quote(str(wrapper))}; }}\n'

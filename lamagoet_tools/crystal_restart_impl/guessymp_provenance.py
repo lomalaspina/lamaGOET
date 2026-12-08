@@ -71,4 +71,4 @@ def verify_completed_attempt(submitted,output,*,successful_exit):
     geometry,energy,cycles=successful_output(output,r.parse(plain))
     mapping=c.mapping_evidence(output)
     return dict(geometry=geometry,energy_Ha=energy,cycles=cycles,mapping=mapping,
-                note='Completed restart only; cold-reference scientific validation is a separate required gate')
+                note='Completed restart only; scientific comparison against a fresh SCF from scratch is a separate required validation')

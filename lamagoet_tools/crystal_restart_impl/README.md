@@ -12,14 +12,14 @@ stabilizers are checked independently. A 0.25 Angstrom maximum input shift is
 only an outer tested envelope, not a convergence or correctness certificate.
 The larger LM case within that envelope failed CRYSTAL's initial mapping.
 
-Two successive small GUESSYMP updates passed matched saved-cold energy, charge,
+Two successive small GUESSYMP updates passed matched energy, charge,
 density and precise-factor checks. Each took three SCF iterations versus eleven
-for its cold reference. FIXINDEX is not enabled: the larger converged FIXINDEX
+for its reference SCF started from scratch. FIXINDEX is not enabled: the larger converged FIXINDEX
 test failed the scientific comparison. Retained local scientific evidence is
 separate from the portable no-SCF transaction tests in
 `Tests/test_guessymp_transactions.py`.
 
-Only the exact pre-SCF PGGP missing-vector refusal permits a cold retry. The
+Only the exact pre-SCF PGGP missing-vector refusal permits a fresh SCF from scratch. The
 adapter first saves failure evidence and restores the original input; it never
 accepts that attempt as converged. Changed inputs, pairs, contexts or unexplained
 errors fail closed. No proprietary executable or vendor launcher is distributed.

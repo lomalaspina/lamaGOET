@@ -150,7 +150,8 @@ Each scope requires the exact validated cell, space group, ordered elements,
 basis and SCF settings, and the validated CRYSTAL23 v1.0.1 Linux binaries and
 launcher. This is not a general permission to reuse arbitrary Crystal
 wavefunctions or run at an untested processor count. Different settings or
-installations continue to use the cold-start safeguard. The executable
+installations instead use a fresh SCF from scratch, without the previous
+wavefunction. The executable
 directory must come from the configured installation environment
 (`CRY23_EXEDIR`), not a guessed directory.
 
@@ -165,7 +166,7 @@ classification. CRYSTAL's initial mapping report and final geometry and SCF
 completion must pass explicit checks. No binary density matrix is permuted.
 
 The two tested small Natrolite updates each required **3 SCF cycles instead of
-11** for their saved cold starts. Final energy differences were
+11** for their saved fresh SCFs from scratch. Final energy differences were
 $8.00\times10^{-10}$ and $9.91\times10^{-11}$ hartree; density and precise
 structure-factor comparisons also passed the predeclared tolerances. These
 tests support this scoped acceleration, not a guarantee for every geometry.
@@ -173,21 +174,21 @@ The larger tested LM update was refused by CRYSTAL with `PGGP: G-VECTOR NOT
 FOUND IN PREVIOUS DENSITY MATRIX` **before any SCF iteration**.
 
 For the serial unrestricted case, an unchanged-geometry restart took 2 SCF
-iterations versus 23 in the saved cold calculation. A small changed-geometry
+iterations versus 23 in the saved calculation started from scratch. A small changed-geometry
 step took 5 versus 24. Both charge and spin normalization, charge/spin structure
 factors, and total/alpha/beta/spin density comparisons were checked. The larger
 tested step (about 0.115 Angstrom maximum displacement) instead encountered the
 pre-SCF missing-vector refusal; it is **not** a successful restart reference.
 
 Reference accuracy matters in interpreting the small-step test. Its original
-comparison to the saved `TOLDEE 9` cold result missed the spin-density limit
+comparison to the saved `TOLDEE 9` fresh-SCF result missed the spin-density limit
 ($1.56\times10^{-6}$ relative L2, limit $10^{-6}$). An independent continuation
-of that cold wavefunction at the same accuracy did not fully resolve this.
+of that wavefunction at the same accuracy did not fully resolve this.
 Tightening **only the diagnostic calculations** to `TOLDEE 11` made the two
 independent starting densities agree within the original limits; the saved
-cold reference itself shifted by $1.24\times10^{-6}$ in spin-density relative
+fresh-SCF reference itself shifted by $1.24\times10^{-6}$ in spin-density relative
 L2. The **original, unchanged `TOLDEE 9` restart result** then agreed with the
-independently improved cold reference: spin-density relative L2
+independently improved fresh-SCF reference: spin-density relative L2
 $5.45\times10^{-7}$, with all other density channels and both factor sets also
 passing. The original failed comparisons remain recorded. No acceptance
 tolerance was relaxed, no failed reference was relabelled as passing, and
@@ -195,11 +196,11 @@ lamaGOET does **not** silently increase the user's `TOLDEE` setting. Energy
 convergence alone is not a certificate of a more stringent density accuracy.
 
 For exactly that pre-SCF missing-vector refusal, lamaGOET preserves the failed
-output and launcher log, restores the original cold input byte-for-byte, and
-tries one cold SCF. Other failures, including a failure after SCF has begun,
+output and launcher log, restores the original input without a restart guess
+byte-for-byte, and tries one fresh SCF from scratch. Other failures, including a failure after SCF has begun,
 stop for diagnosis; they are not automatically retried or treated as converged.
 Unsupported inputs, ambiguous labels or mismatched provenance fall back to a
-cold start before launching the restart. The saved `USEGUESS` preference and
+fresh SCF from scratch before launching the restart. The saved `USEGUESS` preference and
 scientific model are unchanged.
 
 Evidence is retained in `.lamagoet_crystal_mpi/`: source-pair preparation logs,
@@ -209,7 +210,7 @@ must establish it with a completed supported SCF; do not fabricate it from an
 arbitrary `.f9`. A known `fort.13` staging typo in the tested vendor launcher is
 handled by a hash-checked job-local copy; the installed CRYSTAL scripts are not
 modified. `FIXINDEX` changed-geometry reuse remains disabled: a converged test
-failed the cold-reference energy/density checks. This mechanism does not read
+failed the energy/density checks against a fresh SCF from scratch. This mechanism does not read
 XML or GRED and does not change the density importer.
 
 ## Density partition
@@ -651,7 +652,7 @@ atom labels, edit the CIF or replace grown molecular inputs for other programs.
 Completed-density reuse does not broaden the separately validated `USEGUESS`
 scopes. Serial unrestricted reuse is limited to the tested scope described
 above; unsupported settings or a missing-vector mapping refusal still require
-a cold SCF. No vendor executable or globally installed vendor launcher is edited.
+a fresh SCF from scratch. No vendor executable or globally installed vendor launcher is edited.
 
 If there is no eligible match, or the answer is No, counters remain at cycle 1
 and a fresh calculation can start in an unused working directory. If numbered
