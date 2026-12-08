@@ -111,10 +111,10 @@ def inspect_bundle(options, generated_input, generated_cif, destination):
     if not energy:raise ValueError('Source final energy/delta is missing')
     with gzip.open(files['GRED.gz'],'rb') as f:gred_sha=_stream_hash(f)
     # If an unpacked density is present, it must belong to this archived round.
-    loose=root/'GenerateXML_dat.GRED'
-    if loose.exists():
-        with loose.open('rb') as f:
-            if _stream_hash(f)!=gred_sha:raise ValueError('Loose GRED differs from the archived first QC cycle')
+    for loose in (root/f'{name}.GRED',root/'GenerateXML_dat.GRED'):
+        if loose.exists():
+            with loose.open('rb') as f:
+                if _stream_hash(f)!=gred_sha:raise ValueError('Loose GRED differs from the archived first QC cycle')
     return dict(source=str(root),files=files,order=order,gred_sha256=gred_sha,
                 energy=energy[-1],source_cif=str(source_cif),source_options_sha256=digest(root/'job_options.txt'))
 
@@ -124,14 +124,14 @@ def stage(options,generated_input,generated_cif,destination,job_name):
     dest=Path(destination).resolve();data=inspect_bundle(options,generated_input,generated_cif,dest)
     archive=dest/f'1.Crystal14.cycle.{job_name}'
     targets=[dest/f'{job_name}.{ext}' for ext in ('out','f9','f98')]+[
-        dest/'GenerateXML_dat.GRED',dest/f'{job_name}.d12.atom-order.json',dest/'qc-reuse.json',archive]
+        dest/f'{job_name}.GRED',dest/f'{job_name}.d12.atom-order.json',dest/'qc-reuse.json',archive]
     if any(p.exists() for p in targets):raise ValueError('QC reuse would overwrite existing results; choose a new result directory')
     archive.mkdir()
     for ext,source in data['files'].items():
         with source.open('rb') as src,(archive/f'1.{job_name}.{ext}').open('xb') as dst:shutil.copyfileobj(src,dst)
     for ext in ('out','f9','f98'):
         with data['files'][ext].open('rb') as src,(dest/f'{job_name}.{ext}').open('xb') as dst:shutil.copyfileobj(src,dst)
-    with gzip.open(data['files']['GRED.gz'],'rb') as src,(dest/'GenerateXML_dat.GRED').open('xb') as dst:shutil.copyfileobj(src,dst)
+    with gzip.open(data['files']['GRED.gz'],'rb') as src,(dest/f'{job_name}.GRED').open('xb') as dst:shutil.copyfileobj(src,dst)
     order={**data['order'],'ordered_input_sha256':digest(generated_input),'source_cif_sha256':digest(generated_cif),
            'restart_certified':False,'reused_first_qc_source':data['source']}
     (dest/f'{job_name}.d12.atom-order.json').write_text(json.dumps(order,indent=2)+'\n')

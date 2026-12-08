@@ -53,6 +53,7 @@ if [ -z "${LAMAGOET_DIR:-}" ]; then
     LAMAGOET_DIR=$(_lamagoet_resolve_dir "${BASH_SOURCE[0]}")
 fi
 export LAMAGOET_DIR
+source "$LAMAGOET_DIR/lamagoet_qc_archive.sh"
 
 # ---------------------------------------------------------------------------
 # Locate GNU tools.
@@ -139,7 +140,7 @@ _lamagoet_gzip_verified() {
         python_command=$(command -v python3) || return 2
     fi
     PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" \
-        "$python_command" -m lamagoet_tools.crystal_archive "$1" "$2"
+        "$python_command" -m lamagoet_tools.crystal_archive --quiet "$1" "$2"
 }
 
 # macOS ships bash 3.2, which has no ${var^^} or ${var,,}.  Using them there
@@ -848,11 +849,36 @@ _lamagoet_crystal_properties_runner() {
 
 # Run CRYSTAL23 properties.  The parallel driver has the same leading NPROC
 # convention as runPcry23; the serial driver has no processor-count argument.
+# Publish current properties outputs under the job identity. The vendor still
+# uses a separate properties prefix so its .out/.f9 cannot replace the SCF ones.
+_lamagoet_publish_crystal_density() {
+    local prefix=$1 job=$2 ext source destination
+    case "$job" in ""|*[!A-Za-z0-9_.+-]*) echo "Invalid CRYSTAL job name" >&2; return 2 ;; esac
+    for ext in GRED KRED XML; do
+        source=${prefix}_dat.$ext
+        [ "$ext" != XML ] || source=$prefix.XML
+        destination=$job.$ext
+        if [ -L "$source" ] || [ -L "$destination" ] || [ -e "$destination" ]; then
+            echo "Refusing conflicting CRYSTAL density publication: $destination" >&2
+            return 2
+        fi
+        if [ -e "$source" ] && { [ ! -f "$source" ] || [ ! -s "$source" ]; }; then
+            echo "Invalid CRYSTAL properties output: $source" >&2; return 2
+        fi
+    done
+    for ext in GRED KRED XML; do
+        source=${prefix}_dat.$ext
+        [ "$ext" != XML ] || source=$prefix.XML
+        if [ -f "$source" ]; then mv -- "$source" "$job.$ext" || return 2; fi
+    done
+}
+
 _lamagoet_run_crystal23_properties() {
     local configured=${1:-}
     local nproc=${2:-1}
     local input_name=${3:-}
     local wavefunction_name=${4:-}
+    local density_job=${5:-}
     local runner parallel_runner
 
     case "$nproc" in
@@ -867,7 +893,10 @@ _lamagoet_run_crystal23_properties() {
         _lamagoet_run_crystal_driver_quietly \
             ".lamagoet_crystal_mpi/$input_name.properties-wrapper.log" \
             "$runner" "$input_name" "$wavefunction_name"
-        return $?
+        local result=$?
+        [ "$result" -eq 0 ] || return "$result"
+        [ -z "$density_job" ] || _lamagoet_publish_crystal_density "$input_name" "$density_job" || return $?
+        return 0
     fi
 
     parallel_runner=$(_lamagoet_crystal_parallel_runner "$configured") || return $?
@@ -876,6 +905,10 @@ _lamagoet_run_crystal23_properties() {
     _lamagoet_run_crystal_driver_quietly \
         ".lamagoet_crystal_mpi/$input_name.properties-wrapper.log" \
         "$runner" "$nproc" "$input_name" "$wavefunction_name"
+    local result=$?
+    [ "$result" -eq 0 ] || return "$result"
+    [ -z "$density_job" ] || _lamagoet_publish_crystal_density "$input_name" "$density_job" || return $?
+    return 0
 }
 
 # Report this SCF output, not ENERGIA/RMSD retained from the preceding HAR

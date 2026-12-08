@@ -543,37 +543,42 @@ structure viewer. These actions do not change the grid or chosen isovalue.
 
 ### Reuse a completed first QC calculation
 
-**Reuse completed first QC** accepts a previous lamaGOET job folder. The first
-validated backend is **Crystal23 with native GRED**. Select the folder, the
-matching starting CIF and original electronic settings, and a **new result
-directory**. This is not the previous-cycle GUESSP option: it skips the first
-single-point and properties calculations entirely, imports their existing
-density into the first HAR refinement, and calculates new densities normally
-in subsequent HAR cycles.
+The GUI now discovers matching **Crystal23 cycle archives automatically**, after
+writing and ordering the first actual `.d12` input. There is no folder-selection
+field and no reuse prompt merely on opening a CIF. The runner examines only
+`I.Crystal14.cycle.JOBNAME` directories inside the working directory. The
+generated input must be **byte-identical**, including its title, to an archived
+input with successful SCF termination and complete labelled atom-order evidence.
+Required restart files and the selected GRED or legacy XML archive must exist;
+compressed density files are read through their CRC trailer before reuse.
 
-When **Open CIF** finds a completed first-cycle CRYSTAL archive in the same
-folder (or in the parent of a `0.tonto_cycle.*` folder), it compares labelled
-mean positions, elements, occupancies, cell and symmetry, then offers reuse.
-The default answer is **No**. It does not search other directories, run a
-calculation, silently select a density or change the QC method/basis. An
-explicit folder selection remains available when the files are elsewhere.
+For a match, a **Yes/No** popup names the source directory and the next cycle
+number. **No** is the default. Yes skips the first SCF and properties calculation,
+then starts a Tonto refinement with the restored density and the newly selected
+starting CIF. Subsequent HAR cycles calculate new densities normally. This is
+not `USEGUESS`: it reuses a completed calculation, not merely an initial SCF
+density. It does not certify a changed-geometry restart for a later cycle.
 
-Before import, the runner requires the archived input, converged output,
-GRED, restart files, cycle-zero CIF and atom-order provenance. The newly
-generated ordered CRYSTAL input must match the archived geometry, basis and
-SCF settings exactly, apart from title and whitespace. Labels/elements and
-source hashes are checked as well. Changed geometry, order, basis, settings,
-missing evidence or a loose GRED belonging to another cycle cause a clear
-failure; the runner does not silently fall back to an expensive SCF. Source
-files remain untouched and existing results cannot be overwritten.
-`qc-reuse.json` records the source and hashes. This does not certify GUESSP
-compatibility for later cycles.
+All numbered cycle directories are retained. Normally the new cycle number is
+the matched source number plus one; if later SCF or Tonto archives exist, the
+runner chooses a number above them instead. A new archive records the reuse,
+source hashes and restored hashes in `qc-reuse.json`. Previous working outputs
+are backed up there before replacement. An absent optional KRED/XML channel
+cannot accidentally inherit a stale working file. The original cycle-zero CIF
+and input remain intact; new initial geometry evidence is stored separately.
 
-At present, arbitrary standalone QC output files, Gaussian/ORCA/CP2K reuse,
-legacy XML, grown/embedded fragments and the separate non-Gaussian ADP
-commands are not enabled by this option. Their format/geometry/provenance
-contracts need separate validation; selecting one of those combinations fails
-explicitly rather than reusing an unchecked density.
+If there is no eligible match, or the answer is No, a new SCF is calculated at a
+non-conflicting cycle number. Rejected candidates and their reasons are recorded
+in `.lamagoet_qc_discovery`. If the source changes after Yes or restoration fails,
+the runner stops instead of importing a partial restore. A headless job without
+a graphical display never assumes Yes. `QC_ARCHIVE_DISCOVERY=false` disables the
+lookup. Legacy `QC_REUSE_DIRECTORY` remains a command-line compatibility option
+for its earlier, separately validated new-directory/GRED contract; the GUI clears
+that legacy setting when saving options.
+
+Automatic archive reuse for Gaussian, ORCA, CP2K, native molecular Tonto and the
+separate non-Gaussian ADP commands is **not yet implemented**. External input
+dependencies and optimized geometries are not accepted by this CRYSTAL adapter.
 
 **Save without running/submitting** writes only `job_options.txt` and any
 prepared sidecars. **OK - run locally** writes options and starts
@@ -581,3 +586,6 @@ prepared sidecars. **OK - run locally** writes options and starts
 calls `qsub`. **Kill job** is available only for a process started by the local
 GUI; it is not a cluster cancellation command. **Cancel** closes the form
 without authorizing a calculation.
+
+**Cancel**, **Kill job** and **OK** are placed in the fixed header to the right of
+the lama logo, outside the scrolling tabs. Manual splitter resizing is retained.

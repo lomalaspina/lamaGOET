@@ -426,7 +426,11 @@ def main() -> int:
         assert not window.logo_label.pixmap().isNull()
         assert window.logo_label.alignment() & Qt.AlignmentFlag.AlignHCenter
         central_layout = window.centralWidget().layout()
-        assert central_layout.indexOf(window.logo_label) == 0
+        assert central_layout.indexOf(window.header_row) == 0
+        assert window.header_layout.indexOf(window.logo_label) == 0
+        assert window.header_layout.indexOf(window.cancel_button) > 0
+        assert window.header_layout.indexOf(window.kill_button) > 0
+        assert window.header_layout.indexOf(window.run_button) > 0
         assert central_layout.indexOf(window.main_splitter) == 1
         window.show()
         app.processEvents()

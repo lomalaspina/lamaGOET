@@ -850,9 +850,9 @@ CRYSTAL_DENSITY_ARTIFACT_READY(){
 	# Validate the artifact selected for Tonto, rather than requiring GRED even
 	# when the user explicitly requested the retained legacy XML interface.
 	if CRYSTAL_GRED_IMPORT_SUPPORTED; then
-		[[ -s GenerateXML_dat.GRED ]]
+		[[ -s ${JOBNAME}.GRED ]]
 	else
-		[[ -s GenerateXML.XML ]]
+		[[ -s ${JOBNAME}.XML ]]
 	fi
 }
 
@@ -873,10 +873,10 @@ READ_CRYSTAL_WFN(){
 ##        echo "   c23_XML_file_name= $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.XML" >> stdin # this is the one working before, exchanging to use the one in the work folder to compat the files.
 	if CRYSTAL_GRED_IMPORT_SUPPORTED; then
 	        CRYSTAL_GRED_TONTO_PROATOM_BASIS
-	        echo "   c23_GRED_file_name= GenerateXML_dat.GRED" >> stdin
+	        echo "   c23_GRED_file_name= ${JOBNAME}.GRED" >> stdin
 	        echo "   process_cif_and_c23_gred" >> stdin
 	else
-	        echo "   c23_XML_file_name= GenerateXML.XML" >> stdin
+	        echo "   c23_XML_file_name= ${JOBNAME}.XML" >> stdin
 	        echo "   process_cif_and_c23_xml" >> stdin
 	fi
 #       echo "This routine is still being writen, come back later. " | tee -a $JOBNAME.lst
@@ -901,7 +901,9 @@ PROCESS_CIF(){
 	echo "   ! Process the CIF" >> stdin
 	echo "   CIF= {" >> stdin
 	if [[ $POWDER_HAR == "false" ]]; then 
-		if [[ $J == 0 ]]; then 
+		if [[ -n "${LAMAGOET_FIRST_FIT_CIF:-}" ]]; then
+			echo "       file_name= $LAMAGOET_FIRST_FIT_CIF" >> stdin
+		elif [[ $J == 0 ]]; then
 			if [[ ( "$COMPLETESTRUCT" == "true" || "$EXPLICITMOL" == "true" ) && "$SCFCALCPROG" != "Tonto" ]]; then
 #      				echo "       file_name= $J.tonto_cycle.$JOBNAME/$J.$JOBNAME.cartesian.cif2" >> stdin
        				echo "       file_name= $J.tonto_cycle.$JOBNAME/$J.$JOBNAME.fractional.cif1" >> stdin
@@ -1264,7 +1266,7 @@ EXPORT_FINAL_PERIODIC_WAVEFUNCTION(){
 				--mokp "$mokp_file" --output "$output" > "$log_file" 2>&1
 			;;
 		Crystal14)
-			if [[ ! -s GenerateXML.XML || ! -s GenerateXML_dat.GRED ]]; then
+			if [[ ! -s ${JOBNAME}.XML || ! -s ${JOBNAME}.GRED ]]; then
 				echo "ERROR: Crystal23 periodic export requires the matching final XML and GRED files" | tee -a "$JOBNAME.lst" >&2
 				return 1
 			fi
@@ -1272,8 +1274,8 @@ EXPORT_FINAL_PERIODIC_WAVEFUNCTION(){
 			# particular, never interpret the Crystal input sentinel GEN as a
 			# Tonto basis-library file name.
 			crystal_export_options=(
-				--xml GenerateXML.XML
-				--gred GenerateXML_dat.GRED
+				--xml ${JOBNAME}.XML
+				--gred ${JOBNAME}.GRED
 				--output "$output"
 			)
 			if [[ -n "${CRYSTAL_LDREMO:-}" ]]; then
@@ -1346,7 +1348,7 @@ EXPORT_FINAL_FINITE_WAVEFUNCTION(){
 			;;
 		Crystal14)
 			source=crystal23
-			periodic_file=GenerateXML_dat.GRED
+			periodic_file=${JOBNAME}.GRED
 			method_value=${FINITE_WAVEFUNCTION_METHOD:-${METHOD:-BLYP}}
 			;;
 	esac
@@ -2352,6 +2354,7 @@ SCF_TO_TONTO(){
 	echo "}" >> stdin 
 	J=$[ $J + 1 ]
 	echo "Running Tonto, cycle number $J" 
+	unset LAMAGOET_FIRST_FIT_CIF LAMAGOET_INITIAL_CRYSTAL
         if [[ "$NUMPROCTONTO" != "1" ]]; then
 		mpirun -n $NUMPROCTONTO $TONTO	
 	else
@@ -2575,7 +2578,7 @@ TONTO_TO_CRYSTAL(){
 	local crystal_tolinteg=""
 	I=$[ $I + 1 ]
         if [[ "$SPACEGROUPHM" == "" ]]; then
-                SPACEGROUPHM=$( awk '/_symmetry_space_group_name_H-M/ {print $0}' 0.tonto_cycle.$JOBNAME/0.$JOBNAME.cartesian.cif2 | sed "s/'/\:/g" | awk -F ":" '{print $2}' )
+                SPACEGROUPHM=$( awk '/_symmetry_space_group_name_H-M/ {print $0}' "${LAMAGOET_ZERO_DIRECTORY:-0.tonto_cycle.$JOBNAME}/0.$JOBNAME.cartesian.cif2" | sed "s/'/\:/g" | awk -F ":" '{print $2}' )
         fi
 	CELLA=$(grep "a cell parameter ............" stdout | head -1 | awk '{print $NF}' | cut -f1 -d"(" )
 	CELLB=$(grep "b cell parameter ............" stdout | head -1 | awk '{print $NF}' | cut -f1 -d"(" )
@@ -2713,9 +2716,18 @@ TONTO_TO_CRYSTAL(){
 		echo "ERROR: Crystal23 geometry/atom-order preparation failed; SCF was not started" | tee -a "$JOBNAME.lst" >&2
 		exit 1
 	fi
+	if [[ "$I" == "1" && -z "${QC_REUSE_DIRECTORY:-}" ]]; then
+		_lamagoet_try_completed_crystal
+		qc_reuse_status=$?
+		case "$qc_reuse_status" in
+			0) return 0 ;;
+			1) ;; # No exact successful match, or explicit No: calculate normally.
+			*) echo "ERROR: completed-QC restart preparation failed; no SCF started" >&2; exit 2 ;;
+		esac
+	fi
 	echo "Running Crystal, cycle number $I" 
 	crystal_restart=""
-	if [[ $I -ge 2 && "$USEGUESS" == "true" ]]; then
+	if [[ $I -ge 2 && "$USEGUESS" == "true" && "${LAMAGOET_INITIAL_CRYSTAL:-false}" != "true" ]]; then
 		if _lamagoet_can_reuse_crystal_restart "$JOBNAME" "${SCFCALC_BIN}|${NUMPROC}"; then
 			# Promote the checked input and matching restart prefix together.
 			if ! crystal_restart=$(_lamagoet_promote_crystal_restart "$JOBNAME" "${SCFCALC_BIN}|${NUMPROC}"); then
@@ -2750,32 +2762,32 @@ TONTO_TO_CRYSTAL(){
                 echo "CRYAPI_OUT"  > GenerateXML.d3
 	fi
 	# Never accept a properties result left by the preceding HAR cycle.
-	rm -f GenerateXML_dat.GRED GenerateXML_dat.KRED GenerateXML.XML
+	rm -f "${JOBNAME}.GRED" "${JOBNAME}.KRED" "${JOBNAME}.XML" GenerateXML_dat.GRED GenerateXML_dat.KRED GenerateXML.XML
         echo "Running Crystal properties, cycle number $I" 
         if [[ "$NUMPROC" != "1" ]]; then
 		crystal_parallel_properties_ok=true
 		_lamagoet_run_crystal23_properties "$SCFCALC_BIN" "$NUMPROC" \
-			GenerateXML "$JOBNAME" || crystal_parallel_properties_ok=false
+			GenerateXML "$JOBNAME" "$JOBNAME" || crystal_parallel_properties_ok=false
 		if [[ "$crystal_parallel_properties_ok" != "true" ]] || ! CRYSTAL_DENSITY_ARTIFACT_READY; then
 			echo "WARNING: parallel Crystal23 properties failed; retrying properties with one CPU" | tee -a "$JOBNAME.lst" >&2
-			rm -f GenerateXML_dat.GRED GenerateXML_dat.KRED GenerateXML.XML
+			rm -f "${JOBNAME}.GRED" "${JOBNAME}.KRED" "${JOBNAME}.XML" GenerateXML_dat.GRED GenerateXML_dat.KRED GenerateXML.XML
 			_lamagoet_run_crystal23_properties "$SCFCALC_BIN" 1 \
-				GenerateXML "$JOBNAME"
+				GenerateXML "$JOBNAME" "$JOBNAME"
 		fi
         else
 		_lamagoet_run_crystal23_properties "$SCFCALC_BIN" 1 \
-			GenerateXML "$JOBNAME"
+			GenerateXML "$JOBNAME" "$JOBNAME"
         fi
 	echo "Crystal properties, cycle number $I ended" 
 	if ! CRYSTAL_DENSITY_ARTIFACT_READY; then
 		if CRYSTAL_GRED_IMPORT_SUPPORTED; then
-			echo "ERROR: Crystal23 did not produce GenerateXML_dat.GRED; check .lamagoet_crystal_mpi/GenerateXML.properties-wrapper.log (CRYAPI_OUT is required)." | tee -a "$JOBNAME.lst" >&2
+			echo "ERROR: Crystal23 did not produce ${JOBNAME}.GRED; check .lamagoet_crystal_mpi/GenerateXML.properties-wrapper.log (CRYAPI_OUT is required)." | tee -a "$JOBNAME.lst" >&2
 		else
-			echo "ERROR: Crystal23 did not produce GenerateXML.XML for the legacy XML density interface; check .lamagoet_crystal_mpi/GenerateXML.properties-wrapper.log." | tee -a "$JOBNAME.lst" >&2
+			echo "ERROR: Crystal23 did not produce ${JOBNAME}.XML for the legacy XML density interface; check .lamagoet_crystal_mpi/GenerateXML.properties-wrapper.log." | tee -a "$JOBNAME.lst" >&2
 		fi
 		exit 1
 	fi
-        if [[ "$I" == "1" ]]; then
+        if [[ "$I" == "1" || "${LAMAGOET_INITIAL_CRYSTAL:-false}" == "true" ]]; then
                 ENERGIA=$(grep "TOTAL ENERGY" $JOBNAME.out | tail -n1 | awk '{print $4}')
                 RMSD=$(grep "TOTAL ENERGY" $JOBNAME.out | tail -n1 | awk '{print $5}' | sed 's/DE//g' )
         	echo "Starting geometry: Energy= $ENERGIA, RMSD= $RMSD" >> $JOBNAME.lst
@@ -2793,16 +2805,16 @@ TONTO_TO_CRYSTAL(){
 	cp $JOBNAME.f98 $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.f98
 	cp $JOBNAME.f9 $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.f9
 #       cp $JOBNAME.d3 $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.d3
-		if [[ -s GenerateXML_dat.GRED ]]; then
-			_lamagoet_gzip_verified GenerateXML_dat.GRED "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.GRED.gz" || exit 1
+		if [[ -s ${JOBNAME}.GRED ]]; then
+			_lamagoet_gzip_verified ${JOBNAME}.GRED "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.GRED.gz" || exit 1
 		fi
-		if [[ -s GenerateXML_dat.KRED ]]; then
-			_lamagoet_gzip_verified GenerateXML_dat.KRED "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.KRED.gz" || exit 1
+		if [[ -s ${JOBNAME}.KRED ]]; then
+			_lamagoet_gzip_verified ${JOBNAME}.KRED "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.KRED.gz" || exit 1
 		fi
-		if CRYSTAL_XML_RETENTION_ENABLED && [[ -s GenerateXML.XML ]]; then
-			_lamagoet_gzip_verified GenerateXML.XML "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.XML.gz" || exit 1
+		if CRYSTAL_XML_RETENTION_ENABLED && [[ -s ${JOBNAME}.XML ]]; then
+			_lamagoet_gzip_verified ${JOBNAME}.XML "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.XML.gz" || exit 1
 		else
-			rm -f GenerateXML.XML
+			rm -f ${JOBNAME}.XML
 		fi
 	cp $JOBNAME.out  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out
 }
@@ -3598,7 +3610,7 @@ PERIODIC_XCW_PREPARE_CRYSTAL_REFERENCE(){
 	# makes CRYSTAL write the formatted full-zone KRED eigenvectors required for
 	# an exact lambda-zero periodic-XCW determinant.  Recreate these explicitly
 	# so a stale properties file or KRED result can never be reused.
-	rm -f GenerateXML.XML GenerateXML_dat.GRED GenerateXML_dat.KRED
+	rm -f ${JOBNAME}.XML ${JOBNAME}.GRED ${JOBNAME}.KRED
 	{
 		echo "NEWK"
 		echo "${SHRINKA:-6} ${SHRINKB:-6}"
@@ -3607,16 +3619,16 @@ PERIODIC_XCW_PREPARE_CRYSTAL_REFERENCE(){
 		echo "END"
 	} > GenerateXML.d3
 	TONTO_TO_CRYSTAL || return 1
-	[[ -s GenerateXML_dat.GRED ]] || {
-		echo "ERROR: Crystal23 did not produce GenerateXML_dat.GRED for periodic XCW." | tee -a "$JOBNAME.lst" >&2
+	[[ -s ${JOBNAME}.GRED ]] || {
+		echo "ERROR: Crystal23 did not produce ${JOBNAME}.GRED for periodic XCW." | tee -a "$JOBNAME.lst" >&2
 		return 1
 	}
-	[[ -s GenerateXML_dat.KRED ]] || {
-		echo "ERROR: Crystal23 did not produce GenerateXML_dat.KRED. The periodic-XCW properties input must run NEWK before CRYAPI_OUT." | tee -a "$JOBNAME.lst" >&2
+	[[ -s ${JOBNAME}.KRED ]] || {
+		echo "ERROR: Crystal23 did not produce ${JOBNAME}.KRED. The periodic-XCW properties input must run NEWK before CRYAPI_OUT." | tee -a "$JOBNAME.lst" >&2
 		return 1
 	}
 	if ! CRYSTAL_XML_RETENTION_ENABLED; then
-		rm -f GenerateXML.XML
+		rm -f ${JOBNAME}.XML
 	fi
 }
 
@@ -3731,8 +3743,8 @@ PERIODIC_XCW(){
 	CHARGE_MULT
 	PERIODIC_XCW_SCFDATA
 	{
-		echo "   c23_GRED_file_name= GenerateXML_dat.GRED"
-		echo "   periodic_xcw_KRED_file_name= GenerateXML_dat.KRED"
+		echo "   c23_GRED_file_name= ${JOBNAME}.GRED"
+		echo "   periodic_xcw_KRED_file_name= ${JOBNAME}.KRED"
 		echo "   process_cif_and_c23_gred"
 		echo "   prepare_periodic_xcw_reference"
 		echo "   periodic_xcw_density_radius= ${PERIODIC_XCW_DENSITY_RADIUS:-1}"
@@ -3779,10 +3791,10 @@ PERIODIC_XCW(){
 	cp stdin "$archive_dir/stdin"
 	cp stdout "$archive_dir/stdout"
 	cp GenerateXML.d3 "$archive_dir/GenerateXML.d3"
-	_lamagoet_gzip_verified GenerateXML_dat.GRED "$archive_dir/GenerateXML_dat.GRED.gz" || return 1
-	_lamagoet_gzip_verified GenerateXML_dat.KRED "$archive_dir/GenerateXML_dat.KRED.gz" || return 1
-	if [[ -s GenerateXML.XML ]]; then
-		_lamagoet_gzip_verified GenerateXML.XML "$archive_dir/GenerateXML.XML.gz" || return 1
+	_lamagoet_gzip_verified ${JOBNAME}.GRED "$archive_dir/${JOBNAME}.GRED.gz" || return 1
+	_lamagoet_gzip_verified ${JOBNAME}.KRED "$archive_dir/${JOBNAME}.KRED.gz" || return 1
+	if [[ -s ${JOBNAME}.XML ]]; then
+		_lamagoet_gzip_verified ${JOBNAME}.XML "$archive_dir/${JOBNAME}.XML.gz" || return 1
 	fi
 	for artifact in \
 		"$xcw_job.cartesian.cif2" "$xcw_job.fractional.cif1" \
@@ -4564,22 +4576,23 @@ run_script(){
 			echo "ERROR: something wrong with your input cif file, please check the stdout file for more details" | tee -a $JOBNAME.lst
 			exit 1
 		fi
-                if [ ! -d "$J.tonto_cycle.$JOBNAME" ]; then
-	        	mkdir $J.tonto_cycle.$JOBNAME
+		_lamagoet_initial_archive_directory || exit 2
+                if [ ! -d "$LAMAGOET_ZERO_DIRECTORY" ]; then
+                        mkdir "$LAMAGOET_ZERO_DIRECTORY"
                 fi
 		if [[ ( "$SCFCALCPROG" == "optgaussian"  &&  "$SCCHARGES" == "false" ) || "$SCFCALCPROG" == "optorca"  &&  "$SCCHARGES" == "false" ]]; then 
-			cp $JOBNAME.xyz $J.tonto_cycle.$JOBNAME/$J.$JOBNAME.xyz
+			cp $JOBNAME.xyz $LAMAGOET_ZERO_DIRECTORY/$J.$JOBNAME.xyz
                 else
-			cp $JOBNAME.xyz $J.tonto_cycle.$JOBNAME/$JOBNAME.starting_geom.xyz
+			cp $JOBNAME.xyz $LAMAGOET_ZERO_DIRECTORY/$JOBNAME.starting_geom.xyz
 		fi
-		cp stdin $J.tonto_cycle.$JOBNAME/$J.stdin
-		cp stdout $J.tonto_cycle.$JOBNAME/$J.stdout
+		cp stdin $LAMAGOET_ZERO_DIRECTORY/$J.stdin
+		cp stdout $LAMAGOET_ZERO_DIRECTORY/$J.stdout
 #               if [ -f $JOBNAME.cartesian.cif2 ]; then
                 if [ -f $JOBNAME.fractional.cif1 ]; then
-			cp $JOBNAME'.cartesian.cif2' $J.tonto_cycle.$JOBNAME/$J.$JOBNAME.cartesian.cif2
-			cp $JOBNAME'.fractional.cif1' $J.tonto_cycle.$JOBNAME/$J.$JOBNAME.fractional.cif1
-			sed -i '/# NOTE: Cartesian 9Nx9N covariance matrix in BOHR units/,/# ===========/d' $J.tonto_cycle.$JOBNAME/$J.$JOBNAME.cartesian.cif2
-			sed -i '/# NOTE: Cartesian 9Nx9N covariance matrix in BOHR units/,/# ===========/d' $J.tonto_cycle.$JOBNAME/$J.$JOBNAME.fractional.cif1
+			cp $JOBNAME'.cartesian.cif2' $LAMAGOET_ZERO_DIRECTORY/$J.$JOBNAME.cartesian.cif2
+			cp $JOBNAME'.fractional.cif1' $LAMAGOET_ZERO_DIRECTORY/$J.$JOBNAME.fractional.cif1
+			sed -i '/# NOTE: Cartesian 9Nx9N covariance matrix in BOHR units/,/# ===========/d' $LAMAGOET_ZERO_DIRECTORY/$J.$JOBNAME.cartesian.cif2
+			sed -i '/# NOTE: Cartesian 9Nx9N covariance matrix in BOHR units/,/# ===========/d' $LAMAGOET_ZERO_DIRECTORY/$J.$JOBNAME.fractional.cif1
 		fi
 		awk '{a[NR]=$0}/^Atom coordinates/{b=NR}/^Unit cell information/{c=NR}END{for(d=b-1;d<=c-2;++d)print a[d]}' stdout >> $JOBNAME.lst
 		echo "Done reading cif with Tonto"

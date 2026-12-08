@@ -739,7 +739,7 @@ class RunnerRegressionTest(unittest.TestCase):
                 self.assertIn("lamagoet_tools_cli.py", body)
                 self.assertIn("periodic-wavefunction", body)
                 self.assertIn("PERIODIC_WAVEFUNCTION_EXPORTER", body)
-                self.assertIn("--gred GenerateXML_dat.GRED", body)
+                self.assertIn("--gred ${JOBNAME}.GRED", body)
                 self.assertIn('--overlap-cutoff "${CRYSTAL_LDREMO}e-5"', body)
                 self.assertNotIn("--basis-file", body)
                 self.assertNotIn('${BASISSETDIR%/}/${BASISSETG}', body)
@@ -748,7 +748,7 @@ class RunnerRegressionTest(unittest.TestCase):
                 self.assertIn("lamagoet_tools_cli.py", finite)
                 self.assertIn("finite-wavefunction", finite)
                 self.assertIn("FINITE_WAVEFUNCTION_GENERATOR", finite)
-                self.assertIn("periodic_file=GenerateXML_dat.GRED", finite)
+                self.assertIn("periodic_file=${JOBNAME}.GRED", finite)
                 self.assertIn("CRYSTAL_TONTO_BASIS_NAME", finite)
                 self.assertIn('""|gen|external)', finite)
                 self.assertIn("GEN/External are input sentinels", finite)
@@ -903,16 +903,16 @@ class RunnerRegressionTest(unittest.TestCase):
                 self.assertIn('echo "NEWK"', reference)
                 self.assertIn('echo "1 0"', reference)
                 self.assertIn('echo "CRYAPI_OUT"', reference)
-                self.assertIn("GenerateXML_dat.GRED", reference)
-                self.assertIn("GenerateXML_dat.KRED", reference)
+                self.assertIn("${JOBNAME}.GRED", reference)
+                self.assertIn("${JOBNAME}.KRED", reference)
                 body = function_body(text, "PERIODIC_XCW")
                 self.assertRegex(
                     body,
                     r'CIF="\$xcw_cif"\s+PERIODIC_XCW_PREPARE_INPUT_GEOMETRY',
                 )
-                self.assertIn("c23_GRED_file_name= GenerateXML_dat.GRED", body)
+                self.assertIn("c23_GRED_file_name= ${JOBNAME}.GRED", body)
                 self.assertIn("process_cif_and_c23_gred", body)
-                self.assertIn("periodic_xcw_KRED_file_name= GenerateXML_dat.KRED", body)
+                self.assertIn("periodic_xcw_KRED_file_name= ${JOBNAME}.KRED", body)
                 self.assertIn("prepare_periodic_xcw_reference", body)
                 self.assertIn("set_periodic_xcw_density", body)
                 self.assertLess(
@@ -923,8 +923,8 @@ class RunnerRegressionTest(unittest.TestCase):
                 self.assertIn("periodic_xcw_restart=", body)
                 self.assertIn("periodic_xcw_write_checkpoint=", body)
                 self.assertIn("neutral, closed-shell Crystal23 reference", body)
-                self.assertIn("GenerateXML_dat.GRED.gz", body)
-                self.assertIn("GenerateXML_dat.KRED.gz", body)
+                self.assertIn("${JOBNAME}.GRED.gz", body)
+                self.assertIn("${JOBNAME}.KRED.gz", body)
                 self.assertIn('for artifact in "$xcw_job",lambda=*', body)
                 self.assertIn('"$xcw_job.periodic_xcw_objective_controls"', body)
                 dispatch = function_body(text, "RUN_XWR")
@@ -1012,9 +1012,9 @@ class RunnerRegressionTest(unittest.TestCase):
                 crystal = function_body(text, "READ_CRYSTAL_WFN")
                 self.assertIn("if CRYSTAL_GRED_IMPORT_SUPPORTED", crystal)
                 self.assertIn("CRYSTAL_GRED_TONTO_PROATOM_BASIS", crystal)
-                self.assertIn("c23_GRED_file_name= GenerateXML_dat.GRED", crystal)
+                self.assertIn("c23_GRED_file_name= ${JOBNAME}.GRED", crystal)
                 self.assertIn("process_cif_and_c23_gred", crystal)
-                self.assertIn("c23_XML_file_name= GenerateXML.XML", crystal)
+                self.assertIn("c23_XML_file_name= ${JOBNAME}.XML", crystal)
                 self.assertIn("process_cif_and_c23_xml", crystal)
                 if "CP2K_TONTO_PERIODIC_SETUP()" in text:
                     cp2k = function_body(text, "CP2K_TONTO_PERIODIC_SETUP")
@@ -1027,12 +1027,12 @@ class RunnerRegressionTest(unittest.TestCase):
                 self.assertIn("! CRYSTAL_GRED_IMPORT_SUPPORTED", retention)
                 artifact = function_body(text, "CRYSTAL_DENSITY_ARTIFACT_READY")
                 self.assertIn("if CRYSTAL_GRED_IMPORT_SUPPORTED", artifact)
-                self.assertIn("GenerateXML_dat.GRED", artifact)
-                self.assertIn("GenerateXML.XML", artifact)
+                self.assertIn("${JOBNAME}.GRED", artifact)
+                self.assertIn("${JOBNAME}.XML", artifact)
                 crystal_cycle = function_body(text, "TONTO_TO_CRYSTAL")
                 self.assertIn("CRYSTAL_DENSITY_ARTIFACT_READY", crystal_cycle)
                 self.assertIn(
-                    "did not produce GenerateXML.XML for the legacy XML density interface",
+                    "did not produce ${JOBNAME}.XML for the legacy XML density interface",
                     crystal_cycle,
                 )
 
@@ -1042,10 +1042,10 @@ class RunnerRegressionTest(unittest.TestCase):
     )
     def test_crystal_har_requires_the_selected_density_artifact(self):
         cases = (
-            ("gred", "GenerateXML_dat.GRED", "ready"),
-            ("gred", "GenerateXML.XML", "missing"),
-            ("xml", "GenerateXML.XML", "ready"),
-            ("xml", "GenerateXML_dat.GRED", "missing"),
+            ("gred", "density.GRED", "ready"),
+            ("gred", "density.XML", "missing"),
+            ("xml", "density.XML", "ready"),
+            ("xml", "density.GRED", "missing"),
         )
         for runner, text in self.runner_text.items():
             definitions = (
@@ -1062,6 +1062,7 @@ class RunnerRegressionTest(unittest.TestCase):
                     script = (
                         definitions
                         + "METHOD=BLYP\n"
+                        + "JOBNAME=density\n"
                         + "MULTIPLICITY=1\n"
                         + f"LAMAGOET_CRYSTAL_DENSITY_INTERFACE={interface!r}\n"
                         + f"mkdir -p {str(Path(artifact).parent)!r}\n"

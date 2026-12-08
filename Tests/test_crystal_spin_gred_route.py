@@ -30,26 +30,26 @@ READ_CRYSTAL_WFN
             for m in (1,2,6):
                 for method in ('rhf','PBE0','uhf','uks','ublyp','ub3lyp','upbe','upbepbe','upbe0','upbe1pbe'):
                     with self.subTest(runner=runner.name,m=m,method=method):
-                        p,text=self.run_case(runner,'gred',m,method,'GenerateXML_dat.GRED')
+                        p,text=self.run_case(runner,'gred',m,method,'probe.GRED')
                         self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.strip(),'ready')
                         self.assertIn('process_cif_and_c23_gred',text);self.assertNotIn('process_cif_and_c23_xml',text)
                         self.assertNotIn('   basis_name=',text);self.assertIn('slaterbasis_name=',text)
 
     def test_missing_gred_does_not_use_available_xml(self):
         for runner in RUNNERS:
-            p,text=self.run_case(runner,'gred',6,'PBE0','GenerateXML.XML')
+            p,text=self.run_case(runner,'gred',6,'PBE0','probe.XML')
             self.assertEqual(p.stdout.strip(),'missing');self.assertIn('process_cif_and_c23_gred',text)
             self.assertNotIn('process_cif_and_c23_xml',text)
 
     def test_xml_only_by_explicit_selection(self):
         for runner in RUNNERS:
-            p,text=self.run_case(runner,'xml',6,'PBE0','GenerateXML.XML')
+            p,text=self.run_case(runner,'xml',6,'PBE0','probe.XML')
             self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.strip(),'ready')
             self.assertIn('process_cif_and_c23_xml',text);self.assertNotIn('process_cif_and_c23_gred',text)
 
     def test_unknown_interface_fails_without_output(self):
         for runner in RUNNERS:
-            p,text=self.run_case(runner,'typo',6,'PBE0','GenerateXML.XML')
+            p,text=self.run_case(runner,'typo',6,'PBE0','probe.XML')
             self.assertEqual(p.returncode,2);self.assertIn('no automatic fallback',p.stderr);self.assertEqual(text,'')
 
 if __name__=='__main__':unittest.main()

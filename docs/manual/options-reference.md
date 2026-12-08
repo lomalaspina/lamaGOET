@@ -65,7 +65,22 @@ The ordinary workflow is unchanged when `CURVED_MODEL=off`.
 | `CURVED_TIME_LIMIT` | `3600` | native angular ADP refinement time limit, seconds, 1–86400 |
 | `CURVED_JOB_TIMEOUT` | `86400` | whole-job time bound including SCF/capture, seconds, 1–604800 |
 | `CURVED_OUTPUT` | `curved-refinement` | new result subdirectory; existing directories are refused |
-| `QC_REUSE_DIRECTORY` | empty | optional completed Crystal23/GRED lamaGOET job folder; exact geometry/order/basis/settings validation before skipping only the first single point; new result folder required; other QC backends not yet supported |
+
+### Completed QC archive lookup
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `QC_ARCHIVE_DISCOVERY` | `true` | offer exact-input CRYSTAL archive reuse after writing the first input |
+| `QC_REUSE_DIRECTORY` | *(empty)* | legacy command-line source directory; cleared by GUI |
+
+`QC_ARCHIVE_DISCOVERY` defaults to `true`. After writing the first CRYSTAL
+input, offer Yes/No reuse of a byte-identical successful cycle archive in the
+working directory. Preserve all earlier cycles and use the next free cycle
+number. A headless job never assumes consent.
+
+`QC_REUSE_DIRECTORY` defaults to empty. This is the legacy command-line
+Crystal23/GRED reuse into a new result directory. The GUI clears it in favour
+of generated-input discovery. Other QC backends are not yet supported.
 
 ### Ordinary workflow resources
 

@@ -117,9 +117,13 @@ def main():
     parser.add_argument('destination', type=Path)
     parser.add_argument('--remove-source', action='store_true',
                         help='Offline only: remove original after verified round trip')
+    parser.add_argument('--quiet', action='store_true',
+                        help='Suppress successful JSON output; errors remain visible')
     args = parser.parse_args()
     try:
-        print(json.dumps(archive_file(args.source, args.destination, remove_source=args.remove_source)))
+        result = archive_file(args.source, args.destination, remove_source=args.remove_source)
+        if not args.quiet:
+            print(json.dumps(result))
     except (OSError, ValueError, EOFError) as error:
         parser.exit(2, f'CRYSTAL archive failed; original retained: {error}\n')
 

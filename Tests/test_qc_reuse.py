@@ -27,7 +27,7 @@ class ReuseTest(unittest.TestCase):
     def test_exact_stage_no_overwrite(self):
         before={p: digest(p) for p in self.source.rglob('*') if p.is_file()}
         r=stage(self.options,self.input,self.cif,self.dest,'new')
-        self.assertIn('no_SCF',r['status']);self.assertEqual((self.dest/'GenerateXML_dat.GRED').read_bytes(),self.gred)
+        self.assertIn('no_SCF',r['status']);self.assertEqual((self.dest/'new.GRED').read_bytes(),self.gred)
         self.assertEqual(before,{p:digest(p) for p in before})
         self.assertFalse(json.loads((self.dest/'new.d12.atom-order.json').read_text())['restart_certified'])
         with self.assertRaisesRegex(ValueError,'overwrite'):stage(self.options,self.input,self.cif,self.dest,'new')
@@ -64,36 +64,27 @@ class ReuseTest(unittest.TestCase):
             self.assertLess(branch,function.index('_lamagoet_crystal_cycle_zero'))
             self.assertIn('return 0',function[branch:function.index('_lamagoet_crystal_cycle_zero')])
             self.assertIn('qc_reuse check-options',text)
-    def test_gui_roundtrip_and_unsupported_backend(self):
+    def test_gui_migrates_legacy_reuse_to_generated_input_discovery(self):
         from PySide6.QtWidgets import QApplication
         from lamagoet_qt.main_window import MainWindow
         app=QApplication.instance() or QApplication([])
         path=self.dest/'job_options.txt';save_job_options(path,self.options)
         win=MainWindow(path)
-        self.assertEqual(win.qc_reuse_directory.text(),str(self.source))
-        self.assertEqual(win._current_values()['QC_REUSE_DIRECTORY'],str(self.source))
+        self.assertEqual(win.qc_reuse_directory.text(),'')
+        self.assertTrue(win.qc_reuse_directory.isHidden())
+        self.assertEqual(win._current_values()['QC_REUSE_DIRECTORY'],'')
+        self.assertEqual(win._current_values()['QC_ARCHIVE_DISCOVERY'],'true')
+        self.assertFalse(win.qc_archive_note.isHidden())
         win.program.setCurrentIndex(win.program.findData('Gaussian'))
-        with self.assertRaisesRegex(ValueError,'Crystal23 GRED only'):win._current_values()
-        win.qc_reuse_directory.clear();self.assertEqual(win._current_values()['QC_REUSE_DIRECTORY'],'');win.close()
+        self.assertTrue(win.qc_archive_note.isHidden())
+        self.assertEqual(win._current_values()['QC_REUSE_DIRECTORY'],'');win.close()
 
-    def test_discovery_is_geometry_based_and_prompt_defaults_no(self):
-        from PySide6.QtWidgets import QApplication,QMessageBox
-        from lamagoet_qt.main_window import MainWindow
-        app=QApplication.instance() or QApplication([])
+    def test_legacy_discovery_is_read_only_and_geometry_based(self):
         selected=self.source/'input.cif';selected.write_text(self.cif.read_text())
         self.assertEqual(discover_near_cif(selected),self.source)
         self.assertEqual(discover_near_cif(self.cif),self.source)
-        win=MainWindow(self.dest/'options.txt')
-        with patch.object(QMessageBox,'question',return_value=QMessageBox.StandardButton.No) as ask:
-            win._offer_existing_qc(selected)
-            self.assertEqual(win.qc_reuse_directory.text(),'')
-            self.assertEqual(ask.call_args.args[-1],QMessageBox.StandardButton.No)
-        with patch.object(QMessageBox,'question',return_value=QMessageBox.StandardButton.Yes):
-            win._offer_existing_qc(selected)
-            self.assertEqual(win.qc_reuse_directory.text(),str(self.source))
         for altered in [self.cif.read_text().replace('H1 0 0 0','H1 .01 0 0'),
                         self.cif.read_text().replace('_cell_length_a 5','_cell_length_a 6')]:
             selected.write_text(altered);self.assertIsNone(discover_near_cif(selected))
-        win.close()
 
 if __name__=='__main__':unittest.main()

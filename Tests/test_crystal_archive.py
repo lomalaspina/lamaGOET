@@ -30,6 +30,21 @@ class CrystalArchiveTest(unittest.TestCase):
         self.assertEqual(self.destination.stat().st_mtime_ns, before.st_mtime_ns)
         self.assertEqual(result['source_bytes'], len(original))
 
+    def test_quiet_cli_keeps_errors_visible(self):
+        import sys
+        args = [sys.executable, '-m', 'lamagoet_tools.crystal_archive', '--quiet',
+                str(self.source), str(self.destination)]
+        p = subprocess.run(args, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout, '')
+        self.assertEqual(p.stderr, '')
+        self.destination.write_bytes(b'corrupt archive')
+        p = subprocess.run(args, capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(p.stdout, '')
+        self.assertIn('original retained', p.stderr)
+        self.assertTrue(self.source.exists())
+
     def test_existing_identical_archive_can_remove_offline_original(self):
         archive.archive_file(self.source, self.destination)
         before = self.destination.read_bytes()
@@ -102,14 +117,14 @@ class CrystalArchiveTest(unittest.TestCase):
         repo = Path(__file__).resolve().parents[1]
         for runner in RUNNERS:
             source = runner.read_text()
-            begin = source.index('\t\tif [[ -s GenerateXML_dat.GRED ]]; then')
+            begin = source.index('\t\tif [[ -s ${JOBNAME}.GRED ]]; then')
             end = source.index('\n\tcp $JOBNAME.out', begin)
             block = source[begin:end]
-            self.assertIn('GenerateXML_dat.KRED', block)
+            self.assertIn('${JOBNAME}.KRED', block)
             dest = self.root/'1.Crystal14.cycle.test'
             dest.mkdir(exist_ok=True)
             for ext in ('GRED', 'KRED', 'XML'):
-                (self.root/('GenerateXML_dat.'+ext if ext!='XML' else 'GenerateXML.XML')).write_bytes(ext.encode()*20)
+                (self.root/('test.'+ext)).write_bytes(ext.encode()*20)
             script = f'source "{repo}/lamagoet_shell_env.sh"\nI=1; SCFCALCPROG=Crystal14; JOBNAME=test\nCRYSTAL_XML_RETENTION_ENABLED() {{ return 0; }}\n'+block
             p = subprocess.run(['bash','-c',script],cwd=self.root,capture_output=True,text=True)
             self.assertEqual(p.returncode,0,p.stderr)
@@ -117,7 +132,7 @@ class CrystalArchiveTest(unittest.TestCase):
                 self.assertEqual(gzip.decompress((dest/f'1.test.{ext}.gz').read_bytes()),ext.encode()*20)
             p = subprocess.run(['bash','-c','_lamagoet_gzip_verified(){ return 2; }; I=1; SCFCALCPROG=Crystal14; JOBNAME=test\n'+block],cwd=self.root,capture_output=True,text=True)
             self.assertEqual(p.returncode,1)
-            self.assertEqual(source.count('_lamagoet_gzip_verified GenerateXML_dat.KRED'),2)
+            self.assertEqual(source.count('_lamagoet_gzip_verified ${JOBNAME}.KRED'),2)
 
 
 if __name__ == '__main__':

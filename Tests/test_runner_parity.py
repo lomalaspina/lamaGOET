@@ -132,8 +132,8 @@ class RunnerParityTest(unittest.TestCase):
                 self.assertIn("r_free_selection= deterministic", text)
                 self.assertIn("periodic_xcw_restart=", text)
                 self.assertIn("periodic_xcw_write_checkpoint=", text)
-                self.assertIn("periodic_xcw_KRED_file_name= GenerateXML_dat.KRED", text)
-                self.assertIn("GenerateXML_dat.KRED.gz", text)
+                self.assertIn("periodic_xcw_KRED_file_name= ${JOBNAME}.KRED", text)
+                self.assertIn("${JOBNAME}.KRED.gz", text)
 
     def test_periodic_xcw_basis_selection_is_centralized(self):
         for runner in RUNNERS:

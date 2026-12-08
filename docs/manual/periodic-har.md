@@ -43,6 +43,21 @@ own import contracts; neither publication by itself validates these readers.
 
 ## Crystal23 interfaces
 
+### Interchange filenames and archived densities
+
+Both runners publish the current interchange files as `JOBNAME.GRED`,
+`JOBNAME.KRED` and `JOBNAME.XML`. Tonto inputs and subsequent archive operations
+use those names. The isolated CRYSTAL properties launcher may still use a
+`GenerateXML` scratch prefix internally; it is not the density filename handed
+to Tonto and does not replace the SCF's `JOBNAME.out` or restart files.
+
+Each cycle retains verified compressed `I.JOBNAME.GRED.gz`,
+`I.JOBNAME.KRED.gz` and/or `I.JOBNAME.XML.gz`, according to what was produced.
+Successful gzip operations no longer print JSON records in the terminal;
+verification and failure messages are unchanged. Previously archived files are
+not renamed by this update. Completed-calculation reuse and its Yes/No prompt
+are described in [the GUI reference](gui-reference.md#reuse-a-completed-first-qc-calculation).
+
 ### Open-shell DFT and spin locking
 
 With **Crystal23** selected and **Multiplicity** M greater than one, the

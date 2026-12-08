@@ -37,6 +37,25 @@ class ToldeeLayoutTest(unittest.TestCase):
             self.assert_setup_fits(reopened)
             reopened.close(); w.close()
 
+    def test_run_controls_stay_beside_logo_outside_scrolling_tabs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for mode, text in [('local', 'OK — run locally'),
+                               ('cluster', 'OK — submit to cluster')]:
+                w = MainWindow(Path(tmp)/'job_options.txt', submission_mode=mode)
+                w.resize(1420, 900); w.show(); self.settle()
+                self.assertEqual(w.run_button.text(), text)
+                self.assertFalse(w.kill_button.isEnabled())
+                logo_right = w.logo_label.geometry().right()
+                for button in (w.cancel_button, w.kill_button, w.run_button):
+                    self.assertIs(button.parent(), w.header_row)
+                    self.assertGreater(button.geometry().left(), logo_right)
+                    self.assertTrue(button.isVisible())
+                tabs = w.main_splitter.widget(0)
+                for index in range(tabs.count()):
+                    tabs.setCurrentIndex(index); self.settle()
+                    self.assertTrue(w.run_button.isVisible())
+                w.close()
+
     def assert_setup_fits(self, w):
         tabs = w.main_splitter.widget(0)
         for tab in range(tabs.count()):

@@ -1,0 +1,212 @@
+"""Exact-input discovery and safe counter/artifact restart, without an SCF."""
+import gzip,json,os
+from pathlib import Path
+import subprocess,sys,tempfile,unittest
+from unittest.mock import patch
+import test_qc_reuse as legacy_fixture
+from test_runner_regressions import RUNNERS,function_body
+from lamagoet_qt import qc_archive_restart as restart
+
+REPO=Path(__file__).resolve().parents[1]
+
+class ArchiveRestartTest(unittest.TestCase):
+    def setUp(self):
+        legacy_fixture.ReuseTest.setUp(self)
+        self.input.write_bytes((self.archive/'1.old.d12').read_bytes())
+
+    def candidates(self):
+        return restart.discover(self.source,'old',self.input,self.cif)
+
+    def test_exact_only_and_success_required(self):
+        candidates,rejected=self.candidates()
+        self.assertEqual(len(candidates),1);self.assertFalse(rejected)
+        original=self.input.read_text()
+        for altered in [original.replace('POB','other'),original.replace('1 0 0 0','1 .01 0 0'),
+                        original.replace('old\n','different title\n',1)]:
+            self.input.write_text(altered)
+            self.assertFalse(self.candidates()[0])
+        self.input.write_text(original)
+        (self.archive/'1.old.out').write_text('SCF failed')
+        self.assertFalse(self.candidates()[0])
+
+    def test_labels_and_corrupt_density_refused(self):
+        self.order['output_order'][0]['label']='H2';self.orderfile.write_text(json.dumps(self.order))
+        self.assertFalse(self.candidates()[0])
+        self.order['output_order'][0]['label']='H1';self.orderfile.write_text(json.dumps(self.order))
+        (self.archive/'1.old.GRED.gz').write_bytes(b'invalid gzip')
+        self.assertFalse(self.candidates()[0])
+
+    def test_explicit_xml_requires_xml_and_unknown_interface_is_rejected(self):
+        self.assertFalse(restart.discover(self.source,'old',self.input,self.cif,'xml')[0])
+        with gzip.open(self.archive/'1.old.XML.gz','wb') as f:f.write(b'<xml>fixture</xml>')
+        c=restart.discover(self.source,'old',self.input,self.cif,'xml')[0][0]
+        restart.stage(c,self.source,'old',self.input,self.cif,2,'xml')
+        self.assertEqual((self.source/'old.XML').read_bytes(),b'<xml>fixture</xml>')
+        with self.assertRaisesRegex(ValueError,'Unknown density interface'):
+            restart.inspect_archive(self.archive,'old',self.input,self.cif,'automatic')
+
+    def test_stage_preserves_source_and_never_reuses_existing_number(self):
+        c=self.candidates()[0][0]
+        before={p:restart.sha(p) for p in self.archive.iterdir()}
+        (self.source/'old.out').write_text('old working output')
+        number=restart.next_cycle(self.source,'old')
+        self.assertEqual(number,2)
+        record=restart.stage(c,self.source,'old',self.input,self.cif,number)
+        self.assertEqual(record['new_cycle'],2)
+        self.assertEqual((self.source/'old.GRED').read_bytes(),self.gred)
+        saved=self.source/'2.Crystal14.cycle.old'
+        self.assertEqual((saved/'previous-working-files/old.out').read_text(),'old working output')
+        self.assertEqual(before,{p:restart.sha(p) for p in before})
+        with self.assertRaisesRegex(ValueError,'new cycle'):
+            restart.stage(c,self.source,'old',self.input,self.cif,number)
+
+    def test_changed_source_and_later_tonto_archive(self):
+        c=self.candidates()[0][0]
+        (self.source/'5.tonto_cycle.old').mkdir()
+        self.assertEqual(restart.next_cycle(self.source,'old'),6)
+        (self.archive/'1.old.f9').write_text('changed')
+        with self.assertRaisesRegex(ValueError,'changed'):
+            restart.stage(c,self.source,'old',self.input,self.cif,6)
+        self.assertFalse((self.source/'6.Crystal14.cycle.old').exists())
+
+    def test_absent_optional_density_is_backed_up_not_reused(self):
+        (self.source/'old.KRED').write_bytes(b'stale KRED')
+        (self.source/'old.XML').write_bytes(b'stale XML')
+        c=self.candidates()[0][0]
+        record=restart.stage(c,self.source,'old',self.input,self.cif,2)
+        archive=self.source/'2.Crystal14.cycle.old'
+        for ext in ('KRED','XML'):
+            self.assertFalse((self.source/f'old.{ext}').exists())
+            self.assertEqual((archive/f'previous-working-files/old.{ext}').read_bytes(),f'stale {ext}'.encode())
+        self.assertFalse((archive/'old.GRED').exists())
+        self.assertEqual(restart.sha(self.source/'old.GRED'),record['restored_working_hashes']['GRED'])
+        self.assertEqual(len(self.candidates()[0]),2)
+
+    def test_nonregular_working_target_rejected_before_publication(self):
+        victim=self.dest/'unrelated';victim.write_text('do not touch')
+        (self.source/'old.KRED').symlink_to(victim)
+        with self.assertRaisesRegex(ValueError,'Nonregular'):
+            restart.stage(self.candidates()[0][0],self.source,'old',self.input,self.cif,2)
+        self.assertFalse((self.source/'2.Crystal14.cycle.old').exists())
+        self.assertEqual(victim.read_text(),'do not touch')
+
+    def test_failed_working_replace_rolls_back_and_is_not_reusable(self):
+        for ext in ('out','f9','f98','GRED'):(self.source/f'old.{ext}').write_text('old '+ext)
+        before={p:restart.sha(p) for p in self.source.glob('old.*')}
+        real_replace=os.replace
+        def fail_third(src,dst):
+            if Path(dst).name=='old.f98':raise OSError('simulated disk error')
+            return real_replace(src,dst)
+        with patch.object(restart.os,'replace',side_effect=fail_third):
+            with self.assertRaisesRegex(OSError,'simulated'):
+                restart.stage(self.candidates()[0][0],self.source,'old',self.input,self.cif,2)
+        self.assertEqual(before,{p:restart.sha(p) for p in before})
+        self.assertTrue((self.source/'2.Crystal14.cycle.old/FAILED_REUSE_TRANSACTION').exists())
+        self.assertEqual(len(self.candidates()[0]),1)
+
+    def test_actual_runner_yes_branch_skips_scf_and_numbers_first_fit(self):
+        # Use the real runner's post-input dispatch, real archive discovery and
+        # real restore. Only the modal answer and expensive TESTGEOM are stubbed.
+        (self.dest/'sitecustomize.py').write_text(
+            'from PySide6.QtWidgets import QMessageBox\n'
+            'QMessageBox.question=lambda *a: QMessageBox.StandardButton.Yes\n')
+        (self.source/'old.d12').write_bytes(self.input.read_bytes())
+        original={p:restart.sha(p) for p in self.archive.iterdir()}
+        for index,runner in enumerate(RUNNERS):
+            t=runner.read_text()
+            body=function_body(t,'TONTO_TO_CRYSTAL')
+            begin=body.index('\tif ! _lamagoet_crystal_cycle_zero')
+            end=body.index('\techo "Running Crystal, cycle number $I"',begin)
+            branch=body[begin:end]
+            script=f'source "{REPO}/lamagoet_shell_env.sh"\n'+f'''
+_lamagoet_qc_python() {{ printf '%s\\n' '{sys.executable}'; }}
+_lamagoet_crystal_cycle_zero() {{ test -s old.d12; }}
+probe() {{
+{branch}
+echo SCF_WOULD_RUN
+}}
+JOBNAME=old
+I=1; J=0
+LAMAGOET_ZERO_DIRECTORY=0.tonto_cycle.old
+probe || exit 7
+printf 'before-fit %s %s\\n' "$I" "$J"
+PROCESS_CIF() {{
+{function_body(t,'PROCESS_CIF')}
+SCFCALCPROG=Crystal14
+POWDER_HAR=false
+PROCESS_CIF
+J=$((J+1))
+printf 'first-tonto-cycle %s\\n' "$J"
+'''
+            p=subprocess.run(['bash','-c',script],cwd=self.source,text=True,capture_output=True,
+                timeout=30,env=dict(os.environ,DISPLAY=':fixture',PYTHONPATH=str(self.dest)+':'+str(REPO)))
+            self.assertEqual(p.returncode,0,p.stderr)
+            number=2+index
+            self.assertIn(f'before-fit {number} {number-1}',p.stdout)
+            self.assertIn(f'first-tonto-cycle {number}',p.stdout)
+            self.assertNotIn('SCF_WOULD_RUN',p.stdout)
+            self.assertIn('0.tonto_cycle.old/0.old.fractional.cif1',(self.source/'stdin').read_text())
+            self.assertEqual((self.source/'old.GRED').read_bytes(),self.gred)
+            self.assertTrue((self.source/f'{number}.Crystal14.cycle.old/qc-reuse.json').exists())
+        self.assertEqual(original,{p:restart.sha(p) for p in original})
+
+    def test_prompt_defaults_no_and_no_display_never_reuses(self):
+        from PySide6.QtWidgets import QApplication,QMessageBox
+        app=QApplication.instance() or QApplication([])
+        c=self.candidates()[0][0]
+        with patch.dict(os.environ,{'DISPLAY':':test'}),patch.object(QMessageBox,'question',return_value=QMessageBox.StandardButton.No) as ask:
+            self.assertFalse(restart.question(c,2))
+            self.assertEqual(ask.call_args.args[-1],QMessageBox.StandardButton.No)
+            self.assertIn('cycle 2',ask.call_args.args[2])
+        with patch.dict(os.environ,{},clear=True):self.assertFalse(restart.question(c,2))
+
+    def test_no_branch_preserves_zero_and_uses_next_free_cycle(self):
+        (self.source/'old.d12').write_bytes(self.input.read_bytes())
+        original={p:restart.sha(p) for p in self.source.rglob('*') if p.is_file()}
+        script=f'source "{REPO}/lamagoet_shell_env.sh"\n'+'''
+JOBNAME=old
+_lamagoet_initial_archive_directory || exit 3
+printf '%s\n' "$LAMAGOET_ZERO_DIRECTORY" > zero-path
+QC_ARCHIVE_DISCOVERY=false
+_lamagoet_try_completed_crystal
+status=$?
+printf '%s %s %s\n' "$status" "$I" "$J"
+'''
+        p=subprocess.run(['bash','-c',script],cwd=self.source,text=True,capture_output=True)
+        self.assertEqual(p.returncode,0,p.stderr);self.assertEqual(p.stdout.strip(),'1 2 1')
+        self.assertNotEqual((self.source/'zero-path').read_text().strip(),'0.tonto_cycle.old')
+        self.assertEqual(original,{p:restart.sha(p) for p in original})
+
+    def test_unsupported_workflows_keep_original_counters(self):
+        for options in ('unset LAMAGOET_ZERO_DIRECTORY',
+                        'LAMAGOET_ZERO_DIRECTORY=zero; POWDER_HAR=true',
+                        'LAMAGOET_ZERO_DIRECTORY=zero; XCW_MODE=periodic; XCWONLY=true',
+                        'LAMAGOET_ZERO_DIRECTORY=zero; XCW_MODE=periodic; XWR=true'):
+            script=f'source "{REPO}/lamagoet_shell_env.sh"\n'+f'''
+I=1; J=0; JOBNAME=old
+{options}
+_lamagoet_qc_python() {{ echo unexpected-call >&2; return 2; }}
+_lamagoet_try_completed_crystal
+printf '%s %s %s\\n' "$?" "$I" "$J"
+'''
+            p=subprocess.run(['bash','-c',script],cwd=self.source,text=True,capture_output=True)
+            self.assertEqual(p.stdout.strip(),'1 1 0');self.assertNotIn('unexpected-call',p.stderr)
+
+    def test_first_fit_uses_selected_initial_cif_not_stale_cycle(self):
+        for runner in RUNNERS:
+            body=function_body(runner.read_text(),'PROCESS_CIF')
+            script='PROCESS_CIF(){\n'+body+'''\nPOWDER_HAR=false
+SCFCALCPROG=Crystal14
+J=4
+JOBNAME=old
+LAMAGOET_FIRST_FIT_CIF=.lamagoet_initial_inputs/current/0.old.fractional.cif1
+PROCESS_CIF
+'''
+            p=subprocess.run(['bash','-c',script],cwd=self.dest,text=True,capture_output=True)
+            self.assertEqual(p.returncode,0,p.stderr)
+            text=(self.dest/'stdin').read_text()
+            self.assertIn('.lamagoet_initial_inputs/current/0.old.fractional.cif1',text)
+            self.assertNotIn('4.tonto_cycle',text)
+            (self.dest/'stdin').unlink()
+
+if __name__=='__main__':unittest.main()

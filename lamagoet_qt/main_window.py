@@ -441,9 +441,12 @@ class MainWindow(QMainWindow):
                 )
             )
             self.logo_label.setToolTip("lamaGOET")
-        central_layout.addWidget(
-            self.logo_label, 0, Qt.AlignmentFlag.AlignHCenter
-        )
+        self.header_row = QWidget()
+        self.header_layout = QHBoxLayout(self.header_row)
+        self.header_layout.setContentsMargins(12, 0, 12, 0)
+        self.header_layout.addWidget(self.logo_label)
+        self.header_layout.addStretch(1)
+        central_layout.addWidget(self.header_row)
 
         self.main_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.main_splitter.addWidget(self._job_panel())
@@ -489,14 +492,13 @@ class MainWindow(QMainWindow):
         self.program.currentIndexChanged.connect(self._program_changed)
         self.program.activated.connect(self._program_activated)
         job_form.addRow("SCF program", self.program)
-        qc_row = QWidget();qc_layout = QHBoxLayout(qc_row);qc_layout.setContentsMargins(0,0,0,0)
-        self.qc_reuse_directory = QLineEdit()
-        self.qc_reuse_directory.setPlaceholderText('Optional: completed Crystal23/GRED job folder')
-        self.qc_reuse_directory.setToolTip('Skip only the first single point and properties calculation. Requires a new result folder, converged archived cycle 1, matching ordered geometry, labels, cell, basis and SCF settings. Later HAR cycles calculate normally. Other QC backends are not yet supported.')
-        qc_layout.addWidget(self.qc_reuse_directory)
-        qc_browse=QPushButton('Browse…');qc_browse.clicked.connect(self._choose_qc_reuse);qc_layout.addWidget(qc_browse)
-        qc_clear=QPushButton('Clear');qc_clear.clicked.connect(self.qc_reuse_directory.clear);qc_layout.addWidget(qc_clear)
-        job_form.addRow('Reuse completed first QC',qc_row)
+        # Discovery now happens after the first actual input has been written,
+        # not when a CIF is selected. Retain no hidden legacy source selection.
+        self.qc_reuse_directory = QLineEdit(self)
+        self.qc_reuse_directory.hide()
+        self.qc_archive_note = QLabel('Completed CRYSTAL cycles in this working directory are checked after writing the first input. Exact successful matches prompt before reuse.')
+        self.qc_archive_note.setWordWrap(True)
+        job_form.addRow(self.qc_archive_note)
 
         cif_row = QWidget()
         cif_layout = QHBoxLayout(cif_row)
@@ -793,10 +795,11 @@ class MainWindow(QMainWindow):
         self.network_compound = QCheckBox("Network compound outputs")
         self.use_previous_crystal_guess = QCheckBox("Reuse previous-cycle guess")
         self.use_previous_crystal_guess.setToolTip(
-            "Reuse requires a verified restart and unchanged ordered CRYSTAL input. "
-            "Changed geometry, atom order, basis or settings currently trigger a "
-            "warning and a fresh SCF guess. Safe inter-cycle acceleration with "
-            "FIXINDEX is not yet validated; this preference remains saved."
+            "Enable reuse of a verified previous-cycle CRYSTAL wavefunction. "
+            "Exact-input restart and validated Natrolite GUESSYMP geometry changes "
+            "are supported. Changed-geometry reuse for other systems, spin states "
+            "or runtimes is not yet validated and falls back explicitly to cold SCF. "
+            "When unchecked, no previous-cycle guess is requested."
         )
         crystal_flags_layout.addWidget(self.use_hm_symbol)
         crystal_flags_layout.addWidget(self.network_compound)
@@ -1590,17 +1593,17 @@ class MainWindow(QMainWindow):
         save_button.clicked.connect(self.save_options)
         action_row.addWidget(save_button)
         action_row.addStretch(1)
-        cancel_button = QPushButton("Cancel")
-        cancel_button.clicked.connect(self.close)
-        action_row.addWidget(cancel_button)
+        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.clicked.connect(self.close)
+        self.header_layout.addWidget(self.cancel_button)
         self.kill_button = QPushButton("Kill job")
         self.kill_button.setEnabled(False)
         self.kill_button.clicked.connect(self.kill_job)
-        action_row.addWidget(self.kill_button)
-        ok_button = QPushButton(ok_text)
-        ok_button.setDefault(True)
-        ok_button.clicked.connect(self.submit_job)
-        action_row.addWidget(ok_button)
+        self.header_layout.addWidget(self.kill_button)
+        self.run_button = QPushButton(ok_text)
+        self.run_button.setDefault(True)
+        self.run_button.clicked.connect(self.submit_job)
+        self.header_layout.addWidget(self.run_button)
         layout.addLayout(action_row)
         layout.addStretch(1)
         scroll.setWidget(content)
@@ -2552,7 +2555,7 @@ class MainWindow(QMainWindow):
         index = self.program.findData(program)
         self.program.setCurrentIndex(max(0, index))
         self.job_name.setText(self._option("JOBNAME", "my_job"))
-        self.qc_reuse_directory.setText(self._option('QC_REUSE_DIRECTORY'))
+        self.qc_reuse_directory.clear()
         self.cif_path.setText(self._option("CIF"))
         self.hkl_path.setText(self._option("HKL"))
         self.complete_structure.setChecked(self._bool_option("COMPLETESTRUCT"))
@@ -3620,6 +3623,7 @@ class MainWindow(QMainWindow):
             program not in {"elmodb", "Crystal14", "CP2K"}
         )
         self.crystal_group.setVisible(program == "Crystal14")
+        self.qc_archive_note.setVisible(program == "Crystal14")
         self.stockholder_group.setVisible(
             program not in {"optgaussian", "optorca"}
         )
@@ -4575,7 +4579,8 @@ class MainWindow(QMainWindow):
                 raise ValueError(str(exc)) from exc
         result: dict[str, object] = {
             "SCFCALCPROG": program,
-            "QC_REUSE_DIRECTORY": self.qc_reuse_directory.text().strip(),
+            "QC_REUSE_DIRECTORY": "",
+            "QC_ARCHIVE_DISCOVERY": self._option("QC_ARCHIVE_DISCOVERY", "true"),
             "JOBNAME": self.job_name.text().strip() or "my_job",
             "CIF": self.cif_path.text().strip(),
             "HKL": self.hkl_path.text().strip(),
@@ -5543,10 +5548,6 @@ class MainWindow(QMainWindow):
             15000,
         )
 
-    def _choose_qc_reuse(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, 'Completed Crystal23 job (source remains untouched)',
-            self.qc_reuse_directory.text() or str(self.option_path.parent), options=_dialog_options())
-        if folder:self.qc_reuse_directory.setText(folder)
 
     def choose_options(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(
@@ -5568,20 +5569,8 @@ class MainWindow(QMainWindow):
             self.cif_path.setText(filename)
             self._load_cif_from_field()
 
-            if self.structure is not None:
-                self._offer_existing_qc(filename)
+            # Reuse is offered only after comparing the generated QC input.
 
-    def _offer_existing_qc(self, filename) -> None:
-        if self.qc_reuse_directory.text().strip():return
-        from .qc_reuse import discover_near_cif
-        source=discover_near_cif(filename)
-        if source is None:return
-        answer=QMessageBox.question(self,'Matching completed Crystal23 calculation found',
-            f'A converged first-cycle Crystal23/GRED archive with the same labelled geometry, cell and symmetry was found in:\n{source}\n\n'
-            'Use these files for the first SCF step? This skips only the initial single point and properties calculation, not later HAR cycles. '
-            'Select Crystal23 with the original basis/settings and a NEW result folder. Exact ordered input is checked again before reuse; mismatches stop the job. '
-            'No original files will be modified.',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)
-        if answer==QMessageBox.StandardButton.Yes:self.qc_reuse_directory.setText(str(source))
 
     def choose_hkl(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(
