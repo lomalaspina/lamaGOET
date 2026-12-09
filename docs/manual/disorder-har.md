@@ -230,8 +230,59 @@ deployments retain input-only preparation: use their bounded
 new compatible deployment. Do not launch a second equivalent family. Reuse
 requires verified identity and geometry, not simply a similar filename. Existing
 result directories are refused, and partial outputs remain for inspection.
-Graphical group assignment and automatic chemical model construction are still
-not provided.
+The group editor below can change explicit membership and joint probabilities
+in an existing general recipe. Automatic chemical model construction and
+generation of the unwrapped full-site union are still not provided.
+
+### Editing groups and joint populations
+
+In the input-preparation window, **Edit explicit groups and joint populations…**
+opens an input-only editor. Choose **Load general recipe…** to load
+`tonto_explicit_general_disorder_groups_v1`. This editor does not reinterpret a
+CIF, an implicit P1-group recipe, a SHELXL file or a fitted result as that schema.
+
+The first table lists every explicit full-site label, atomic number and
+unwrapped fractional position. These three fields are read-only. The coordinate
+display is shortened for readability; saving retains the original full-precision
+values. Enter an **Assembly** and **Group** for an alternative site. Leave both
+blank for a common atom present in every configuration. An entire CH3 group can
+therefore share one pair of identifiers rather than four independent populations.
+Atom identity, positions, image definitions, riding constraints and restraints
+are preserved; they are not reconstructed from the edited groups.
+
+The second table specifies **complete joint states**: one group choice in every
+assembly, followed by its probability. Add or remove states explicitly. Use
+**Update state-table assembly columns (preserve choices)** after changing the
+assembly list. Removing or renaming an assembly cannot silently discard existing
+choices: clear those cells explicitly first, then supply the new choices. Empty,
+unknown or duplicate states are rejected at saving. Probabilities must be finite,
+strictly between zero and one, and sum to one; the editor never normalizes them.
+Every declared group must occur in at least one state. Missing combinations are
+not generated and do not imply independent assemblies.
+
+For example, two binary assemblies can have the explicit joint probabilities
+$(0.35,0.15,0.15,0.35)$ for states $(a,a),(a,b),(b,a),(b,b)$. Each assembly has
+half-occupied alternatives, but their choices are correlated. Changing these to
+$(0.40,0.10,0.10,0.40)$ retains those marginals while changing the correlation.
+The native symmetry calculation, not the table size, determines the number of
+independent population parameters. Two symmetry-equivalent exclusive states may
+have fixed half probabilities and no free population parameter.
+
+Confirm the intended complete model and select **Save new recipe and return to
+preparation…**. Existing files are refused. Input CIF and reflection paths are
+made absolute so they still refer to the same files when the new recipe is saved
+elsewhere. Changed source recipes or referenced inputs require reloading. The
+saved file is **not yet a validated preparation or density**. The parent clears
+any earlier acceptance/confirmation and does not start a calculation.
+
+Next select the validated deployment, confirm the model again, and click
+**Prepare input files only**. Native checks still enforce site and whole-state
+symmetry, original CIF occupancies, composition, integer electrons and coexistence
+of riding-group references. A changed marginal inconsistent with the original CIF
+is refused; the editor does not silently rewrite that CIF. Chemically complete,
+neutral finite RHF molecules still require explicit confirmation. This facility
+does not enable periodic disorder, charge/spin inference, automatic molecular
+growing, or an unrestricted set of SHELXL AFIX/restraint codes.
 
 ### Starting or continuing HAR from verified sources
 
@@ -343,9 +394,40 @@ in embedded text are not followed.
 The AFIX table contains the parent, H labels, `mn` code, defining heavy
 neighbours, X-H length and H/parent Uiso multiplier. In SHELXL notation, `m`
 specifies geometry and `n` the refinement mode. This molecular route currently
-implements **13, 23, 43, 137 and 163**, not just methyl, but **not every SHELXL code**.
+implements **13, 23, 43, 93, 137 and 163**, not just methyl, but **not every SHELXL code**.
 Other codes remain visible for inspection and are refused if selected for
 activation. Heavy-atom rigid-group codes are not reinterpreted as H riding.
+
+**AFIX 93** defines a terminal planar $X=CH_2$ or $X=NH_2^+$ group, following
+the geometry described in the [SHELXL AFIX manual](https://shelx.uni-goettingen.de/shelxl_html.php).
+Select the terminal C or N as **Parent** and its two distinct H labels. The
+**Heavy references** column is ordered: first the bonded atom $X$, then a
+substituent $Y$ on $X$ that defines the plane. The second reference is **not**
+another bond to the terminal parent. Neither the nearest substituent, formal
+charge nor complete disorder configurations are inferred from code 93.
+All selected atoms must coexist in each complete state containing the H pair.
+
+With explicit unwrapped Cartesian positions $c,x,y$, define
+
+$$
+e=\frac{x-c}{\lVert x-c\rVert},\qquad
+t=\frac{(y-c)-e[e\cdot(y-c)]}{\lVert(y-c)-e[e\cdot(y-c)]\rVert},\qquad
+h_{\pm}=c+l\left(-\tfrac12e\pm\tfrac{\sqrt3}{2}t\right).
+$$
+
+This fixes the three angles at the terminal parent to $120^\circ$ and uses the
+explicit X-H length $l$ and H/parent Uiso multiplier. The closest unique H-label
+assignment is retained; ambiguous assignments, coincident or collinear
+references, incompatible site symmetry and noncoexisting atoms are rejected.
+The full response to both reference coordinates enters the constraint Jacobian
+and joint covariance. This differs from SHELXL's within-cycle parent-only
+riding shift: the geometry responds during each native trial. No independent
+H-position or bond-length parameter is added; codes 94, 97 and 98 are not
+enabled. Tests cover analytical derivatives, synthetic recovery, complementary
+populations, DFIX/SADI and serialized covariance at general, inversion and
+mirror positions. They do not establish a new experimental result or a
+separate complete-HAR benchmark for 93. Use a deployment explicitly supporting
+93; older deployments must reject it.
 
 **AFIX 163** is linear acetylenic C-H with a fixed, explicitly supplied bond
 length and a linked H/parent Uiso multiplier. It requires a carbon parent and

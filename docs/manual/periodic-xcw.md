@@ -351,6 +351,36 @@ independent comparison with larger exchange ranges, k meshes and imported
 density support. At exactly zero $\Delta P$, the response is zero and this
 test provides no exchange-range evidence.
 
+## Exporting the accepted state
+
+The **Periodic wavefunction export** block is on the **XCW** tab. Its opt-in
+TREXIO control applies to both periodic HAR and native periodic XCW, with
+separate state sources and filenames. HAR writes the final external SCF
+orbitals to `JOBNAME.periodic.trexio`. XCW must instead write the accepted
+refined Tonto orbitals, at the final converged lambda, to
+`JOBNAME.periodic_XCW.periodic.trexio`; an external reference export is never
+used as a fallback. The current native XCW engine remains restricted,
+GRED/KRED-based; this is not a new CP2K-XCW or unrestricted-XCW implementation.
+
+For XCW, retain the TREXIO file **together with** its `.density.npz` and `.json`
+sidecars. The NPZ preserves the actual accepted and reference direct-lattice
+density matrices, lattice vectors, accepted/reference Bloch projectors and
+overlaps in TREXIO spherical AO order. The JSON records lambda, provenance,
+convergence and numerical checks. Native real-space density follows the
+reference-plus-change equation below, not the absolute inverse transform of
+the refined Bloch projector. A generic TREXIO-only reader cannot recover that
+finite-footprint reference correction. The bundle preserves it explicitly;
+external analysis software must support the sidecar to reproduce Tonto's
+native real-space density. No fort.9/TOPOND compatibility is asserted here.
+
+The exporter checks cell and atom/AO mapping, overlap orthonormality,
+electron count, agreement of the orbitals with the accepted projector,
+direct-density reconstruction, R/-R pairing and written-array readback.
+It does not run another SCF, alter the XCW state, or export reference/damped
+eigenvalues as physical canonical XCW orbital energies. Existing bundles are
+preserved rather than overwritten. A failed or missing accepted state is an
+error, not permission to export the original HAR wavefunction as refined.
+
 ## Why both GRED and KRED are required
 
 Crystal23 supplies complementary representations:

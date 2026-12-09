@@ -360,11 +360,14 @@ Executable and basis-file paths are on **Settings**.
 
 These controls are in the **XCW** tab, not the HAR tab. Moving the panel does
 not activate XCW: the export options still apply independently to the selected
-Crystal23/CP2K job. Their saved keys, defaults and runner behavior are unchanged.
+Crystal23/CP2K job. The same opt-in key selects the external HAR state or,
+after a successful periodic XCW, its accepted refined state with a required
+direct-density sidecar. They have distinct filenames and never substitute for
+one another. See [periodic-XCW export](periodic-xcw.md#exporting-the-accepted-state).
 
 | Entry | Key | Meaning |
 |---|---|---|
-| Write final periodic wavefunction as TREXIO | `PERIODIC_WAVEFUNCTION_EXPORT` | exact periodic representation for supported Crystal23/CP2K result |
+| Export periodic HAR / accepted XCW wavefunction as TREXIO | `PERIODIC_WAVEFUNCTION_EXPORT` | external SCF orbitals for HAR; accepted refined orbitals plus mandatory direct-density sidecar for native periodic XCW |
 | Run finite all-electron crystal-cluster calculation | `FINITE_WAVEFUNCTION_EXPORT` | separate finite approximation producing `.47`/WFN/WFX |
 | Finite basis directory/name | `FINITE_WAVEFUNCTION_BASIS_DIR`, `FINITE_WAVEFUNCTION_BASIS_NAME` | Tonto all-electron basis for new finite SCF |
 | Active-region centre atom | `FINITE_WAVEFUNCTION_CENTER_ATOM` | one-based unit-cell atom index |

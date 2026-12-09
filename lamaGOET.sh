@@ -3460,6 +3460,7 @@ CRYSTAL_XML_RETENTION_ENABLED(){
 
 EXPORT_FINAL_PERIODIC_WAVEFUNCTION(){
 	PERIODIC_WAVEFUNCTION_EXPORT_ENABLED || return 0
+	local state_kind=${1:-har} accepted_state=${2:-}
 	local exporter use_unified_exporter=false
 	local resolved_exporter support_dir python_command output log_file mokp_file
 	local -a crystal_export_options exporter_command
@@ -3496,7 +3497,25 @@ EXPORT_FINAL_PERIODIC_WAVEFUNCTION(){
 	fi
 	output="$JOBNAME.periodic.trexio"
 	log_file="$JOBNAME.periodic-wavefunction-export.log"
-	rm -f -- "$output" "$output.json" "$log_file"
+	if [[ "$state_kind" == "xcw" ]]; then
+		output="${JOBNAME}.periodic_XCW.periodic.trexio"
+		log_file="${JOBNAME}.periodic_XCW.periodic-wavefunction-export.log"
+		if [[ ! -s "$accepted_state" || ! -s "${JOBNAME}.GRED" ]]; then
+			echo "ERROR: XCW export requires the accepted native state and matching GRED; no reference fallback." >&2
+			return 1
+		fi
+	elif [[ "$state_kind" != "har" ]]; then
+		echo "ERROR: unknown periodic export state: $state_kind" >&2
+		return 1
+	fi
+	if [[ -e "$output" || -e "$output.json" || -e "$output.density.npz" ]]; then
+		echo "ERROR: preserving existing periodic export bundle: $output" >&2
+		return 1
+	fi
+	if [[ "$state_kind" == "xcw" ]]; then
+		"${exporter_command[@]}" tonto-xcw --state "$accepted_state" \
+			--gred "${JOBNAME}.GRED" --output "$output" > "$log_file" 2>&1
+	else
 	case "$SCFCALCPROG" in
 		CP2K)
 			mokp_file=$(find "${CP2K_LAST_CYCLE_DIR:-.}" -maxdepth 1 -type f -name '*.mokp' -print 2>/dev/null | sort | tail -1)
@@ -3532,6 +3551,7 @@ EXPORT_FINAL_PERIODIC_WAVEFUNCTION(){
 				"${crystal_export_options[@]}" > "$log_file" 2>&1
 			;;
 	esac
+	fi
 	local export_status=$?
 	if [[ "$export_status" -ne 0 || ! -s "$output" || ! -s "$output.json" ]]; then
 		tail -n 30 "$log_file" >&2 2>/dev/null || true
@@ -6145,6 +6165,9 @@ PERIODIC_XCW(){
 		echo "   periodic_xcw_restart= ${PERIODIC_XCW_RESTART:-false}"
 		echo "   periodic_xcw_write_checkpoint= ${PERIODIC_XCW_WRITE_CHECKPOINT:-true}"
 		echo "   periodic_xcw"
+		if PERIODIC_WAVEFUNCTION_EXPORT_ENABLED; then
+			echo "   put_periodic_xcw_export"
+		fi
 		echo "}"
 	} >> stdin
 
@@ -6188,6 +6211,16 @@ PERIODIC_XCW(){
 	for artifact in "$xcw_job",lambda=*; do
 		[[ -f "$artifact" ]] && cp "$artifact" "$archive_dir/$artifact"
 	done
+	if PERIODIC_WAVEFUNCTION_EXPORT_ENABLED; then
+		_lamagoet_gzip_verified "$xcw_job.periodic_xcw_export" \
+			"$archive_dir/$xcw_job.periodic_xcw_export.gz" || return 1
+		EXPORT_FINAL_PERIODIC_WAVEFUNCTION xcw "$xcw_job.periodic_xcw_export" || return 1
+		for artifact in "$xcw_job.periodic.trexio" "$xcw_job.periodic.trexio.json" \
+			"$xcw_job.periodic.trexio.density.npz" "$xcw_job.periodic-wavefunction-export.log"; do
+			[[ -s "$artifact" ]] || return 1
+			cp -- "$artifact" "$archive_dir/$artifact" || return 1
+		done
+	fi
 	{
 		echo ""
 		echo "###############################################################################################"
