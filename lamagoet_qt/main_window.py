@@ -1439,6 +1439,35 @@ class MainWindow(QMainWindow):
         self.extinction_geometry_scan.clicked.connect(self._inspect_extinction_geometry)
         extinction_form.addRow(self.extinction_geometry_scan)
         refinement_form.addRow(self.extinction_options)
+
+        self.lambda_half_correction = QCheckBox(
+            "Refine λ/2 contamination fraction"
+        )
+        self.lambda_half_correction.setToolTip(
+            "Model λ/2 radiation in the beam: F²pred(h) = k [F²calc(h) + "
+            "α F²calc(2h)]. α is refined with the scale. F(2h) is computed "
+            "for every reflection, including 2h beyond the data limit, with "
+            "f′ and f″ at λ/2 when dispersion is on. Each term has its own "
+            "extinction correction; the λ versus λ/2 Lorentz-polarisation "
+            "ratio is absorbed into α. HAR and IAM only, not XCW, XWR or "
+            "the Flack estimate."
+        )
+        self.lambda_half_correction.toggled.connect(
+            self._lambda_half_controls_changed
+        )
+        refinement_form.addRow(self.lambda_half_correction)
+        self.lambda_half_start_label = QLabel("Starting λ/2 fraction α")
+        self.lambda_half_start = QDoubleSpinBox()
+        self.lambda_half_start.setRange(0.0, 0.5)
+        self.lambda_half_start.setDecimals(6)
+        self.lambda_half_start.setSingleStep(0.001)
+        self.lambda_half_start.setValue(0.0)
+        self.lambda_half_start.setToolTip(
+            "Starting value of α. Zero is fine: the refinement moves off it."
+        )
+        refinement_form.addRow(
+            self.lambda_half_start_label, self.lambda_half_start
+        )
         layout.addWidget(refinement)
 
         self.cp2k_group = QGroupBox("CP2K periodic all-electron settings")
@@ -2811,6 +2840,11 @@ class MainWindow(QMainWindow):
             self._float_option("EXTINCTION_MEAN_PATH_MM", 0.3)
         )
         self._extinction_controls_changed()
+        self.lambda_half_correction.setChecked(self._bool_option("LAMBDA_HALF"))
+        self.lambda_half_start.setValue(
+            self._float_option("LAMBDA_HALF_START", 0.0)
+        )
+        self._lambda_half_controls_changed()
         self.energy_convergence.setText(self._option("CONVTOLE", "0.00001"))
         self.linear_dependence.setText(self._option("LINEDEP"))
         refinement_target = self._option(
@@ -3367,6 +3401,31 @@ class MainWindow(QMainWindow):
             self.tonto_least_squares_solver.setCurrentIndex(lm_index)
         self.lm_max_trials.setValue(max(20, self.lm_max_trials.value()))
         self.max_ls_cycles.setValue(max(200, self.max_ls_cycles.value()))
+
+    def _lambda_half_controls_changed(self, *_args) -> None:
+        enabled = self.lambda_half_correction.isChecked()
+        self.lambda_half_start_label.setVisible(enabled)
+        self.lambda_half_start.setVisible(enabled)
+
+    def _resolved_lambda_half_dispersion_values(
+        self,
+    ) -> list[DispersionCoefficient]:
+        """f′/f″ at λ/2 from the selected source.
+
+        Manual overrides are values at λ and are not carried over.
+        """
+        elements = self._dispersion_elements()
+        if not elements:
+            raise DispersionError(
+                "Open the job CIF before enabling anomalous dispersion so "
+                "lamaGOET can determine all element types."
+            )
+        return resolve_dispersion(
+            elements,
+            0.5 * self._dispersion_wavelength(),
+            self.dispersion_source.currentData() or "fprime",
+            None,
+        )
 
     def _extinction_controls_changed(self, *_args) -> None:
         enabled = self.extinction_correction.isChecked()
@@ -4416,6 +4475,17 @@ class MainWindow(QMainWindow):
             raise ValueError(
                 "SHELXL WGHT requires the F-squared least-squares target."
             )
+        if self.lambda_half_correction.isChecked():
+            if self.xcw_only.isChecked() or self.xray_restrained.isChecked():
+                raise ValueError(
+                    "The λ/2 contamination correction is implemented for HAR "
+                    "and IAM only, not for XCW or XWR."
+                )
+            if self.calculate_flack_parameter.isChecked():
+                raise ValueError(
+                    "The λ/2 contamination correction cannot be combined "
+                    "with the post-refinement Flack analysis."
+                )
         if (
             program not in {"optgaussian", "optorca"}
             and self.calculate_flack_parameter.isChecked()
@@ -4589,6 +4659,17 @@ class MainWindow(QMainWindow):
                 )
             except DispersionError as exc:
                 raise ValueError(str(exc)) from exc
+        lambda_half_dispersion_coefficients = ""
+        if (
+            self.dispersion_correction.isChecked()
+            and self.lambda_half_correction.isChecked()
+        ):
+            try:
+                lambda_half_dispersion_coefficients = serialize_coefficients(
+                    self._resolved_lambda_half_dispersion_values()
+                )
+            except DispersionError as exc:
+                raise ValueError(f"At λ/2: {exc}") from exc
         result: dict[str, object] = {
             "SCFCALCPROG": program,
             "QC_REUSE_DIRECTORY": "",
@@ -4807,6 +4888,11 @@ class MainWindow(QMainWindow):
                 self.extinction_nature.currentData() == "anisotropic"
             ),
             "EXTINCTION_MEAN_PATH_MM": self.extinction_mean_path.value(),
+            "LAMBDA_HALF": _bool_text(self.lambda_half_correction.isChecked()),
+            "LAMBDA_HALF_START": self.lambda_half_start.value(),
+            "LAMBDA_HALF_DISPERSION_COEFFICIENTS": (
+                lambda_half_dispersion_coefficients
+            ),
             "CALCULATE_FLACK_PARAMETER": _bool_text(
                 self.calculate_flack_parameter.isChecked()
             ),

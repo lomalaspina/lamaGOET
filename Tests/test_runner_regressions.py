@@ -236,6 +236,7 @@ class RunnerRegressionTest(unittest.TestCase):
         for runner, text in self.runner_text.items():
             definition = (
                 "WRITE_EXTINCTION_OPTIONS(){ :; }\n"
+                + "WRITE_LAMBDA_HALF_OPTIONS(){ :; }\n"
                 + "WRITE_TONTO_WEIGHTING_OPTIONS(){ :; }\n"
                 + "WRITE_TONTO_SOLVER_OPTIONS(){ :; }\n"
                 + "TONTO_IAM_BLOCK(){\n"
@@ -301,6 +302,7 @@ class RunnerRegressionTest(unittest.TestCase):
         for runner, text in self.runner_text.items():
             definition = (
                 "WRITE_EXTINCTION_OPTIONS(){ :; }\n"
+                + "WRITE_LAMBDA_HALF_OPTIONS(){ :; }\n"
                 + "WRITE_TONTO_WEIGHTING_OPTIONS(){ :; }\n"
                 + "WRITE_TONTO_SOLVER_OPTIONS(){ :; }\n"
                 + "TONTO_IAM_BLOCK(){\n"
@@ -1341,6 +1343,82 @@ class RunnerRegressionTest(unittest.TestCase):
             self.assertIn("extinction_distribution= lorentzian", generated)
             self.assertIn("extinction_anisotropic= true", generated)
             self.assertIn("extinction_mean_path_mm= 0.425", generated)
+
+    def test_lambda_half_reaches_iam_and_har_inputs_only(self):
+        for name, text in self.runner_text.items():
+            with self.subTest(runner=name):
+                self.assertIn(
+                    "WRITE_LAMBDA_HALF_OPTIONS",
+                    function_body(text, "TONTO_IAM_BLOCK"),
+                )
+                self.assertIn(
+                    "WRITE_LAMBDA_HALF_OPTIONS",
+                    function_body(text, "CRYSTAL_BLOCK"),
+                )
+                # Tonto refuses the correction for X-ray constrained
+                # wavefunctions, so the periodic XCW input must not get it.
+                self.assertNotIn(
+                    "WRITE_LAMBDA_HALF_OPTIONS",
+                    function_body(text, "PERIODIC_XCW_CRYSTAL_BLOCK"),
+                )
+                self.assertIn(
+                    "LAMBDA_HALF_DISPERSION_COEF || return",
+                    function_body(text, "DISPERSION_COEF"),
+                )
+
+    @unittest.skipUnless(
+        os.name == "posix" and shutil.which("bash"),
+        "generated lambda/2 input test requires bash",
+    )
+    def test_generated_lambda_half_options(self):
+        cases = (
+            ("false", "yes", "", False, False, 0),
+            ("true", "no", "", True, False, 0),
+            ("true", "yes", "Na 0.01 0.006 O 0.003 0.001", True, True, 0),
+            ("true", "yes", "", True, False, 2),
+        )
+        for runner, text in self.runner_text.items():
+            definition = (
+                "WRITE_LAMBDA_HALF_OPTIONS(){\n"
+                + function_body(text, "WRITE_LAMBDA_HALF_OPTIONS")
+                + "LAMBDA_HALF_DISPERSION_COEF(){\n"
+                + function_body(text, "LAMBDA_HALF_DISPERSION_COEF")
+            )
+            for enabled, disp, coefficients, options, table, code in cases:
+                with self.subTest(
+                    runner=runner, enabled=enabled, disp=disp, table=table
+                ), tempfile.TemporaryDirectory() as directory:
+                    script = (
+                        definition
+                        + f'\nLAMBDA_HALF="{enabled}"\n'
+                        + 'LAMBDA_HALF_START="0.005"\n'
+                        + f'DISP="{disp}"\n'
+                        + f'LAMBDA_HALF_DISPERSION_COEFFICIENTS="{coefficients}"\n'
+                        + "touch stdin\n"
+                        + "WRITE_LAMBDA_HALF_OPTIONS\n"
+                        + "LAMBDA_HALF_DISPERSION_COEF; status=$?\n"
+                        + "cat stdin\n"
+                        + "exit $status\n"
+                    )
+                    result = subprocess.run(
+                        ["bash", "-c", script],
+                        cwd=directory,
+                        text=True,
+                        capture_output=True,
+                    )
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(
+                    "refine_lambda_half= true" in result.stdout, options
+                )
+                self.assertEqual(
+                    "lambda_half_fraction= 0.005" in result.stdout, options
+                )
+                self.assertEqual(
+                    "lambda_half_dispersion= {" in result.stdout,
+                    table,
+                )
+                if table:
+                    self.assertIn(coefficients, result.stdout)
 
     def test_weighting_selection_reaches_every_xray_data_block(self):
         for name, text in self.runner_text.items():

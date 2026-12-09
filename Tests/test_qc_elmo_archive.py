@@ -181,7 +181,7 @@ class ElmoArchive(unittest.TestCase):
             for cycle,initial,wanted in [(0,False,True),(7,True,True),(7,False,False)]:
                 with self.subTest(runner=runner.name,cycle=cycle,initial=initial),tempfile.TemporaryDirectory() as tmp:
                     stubs='\n'.join(n+'(){ :; }' for n in ['WRITE_TONTO_WEIGHTING_OPTIONS','WRITE_TONTO_SOLVER_OPTIONS',
-                        'WRITE_EXTINCTION_OPTIONS','WRITE_FLACK_OPTIONS','WRITE_TONTO_CUTOFF_OPTION'])
+                        'WRITE_EXTINCTION_OPTIONS','WRITE_LAMBDA_HALF_OPTIONS','WRITE_FLACK_OPTIONS','WRITE_TONTO_CUTOFF_OPTION'])
                     script=stubs+'\nCRYSTAL_BLOCK(){\n'+function_body(runner.read_text(),'CRYSTAL_BLOCK')+'\n'
                     script+=f'SCFCALCPROG=elmodb; INITADP=false; J={cycle}; LAMAGOET_ELMO_INITIAL_FIT={str(initial).lower()}\nCRYSTAL_BLOCK\n'
                     p=subprocess.run(['bash','-e','-c',script],cwd=tmp,text=True,capture_output=True)

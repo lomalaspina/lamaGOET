@@ -223,6 +223,9 @@ requires the external [JANA system](https://jana.fzu.cz/).
 | `EXTINCTION_DISTRIBUTION` | `gaussian` | Gaussian or Lorentzian mosaic distribution |
 | `EXTINCTION_ANISOTROPIC` | `false` | isotropic when false; reciprocal-vector tensor approximation when true (different from XD's beam-direction model) |
 | `EXTINCTION_MEAN_PATH_MM` | `0.3` | fixed absorption-weighted path in mm for every reflection; use 0.5 to match XD's isotropic fallback when tbar is absent |
+| `LAMBDA_HALF` | `false` | refine the λ/2 contamination fraction α in F²pred(h) = k [F²calc(h) + α F²calc(2h)] with the scale; HAR and IAM only, not XCW, XWR or the Flack estimate |
+| `LAMBDA_HALF_START` | `0.0` | starting value of α |
+| `LAMBDA_HALF_DISPERSION_COEFFICIENTS` | *(empty)* | resolved flat `element f' f''` list at λ/2 from the same source as `DISPERSION_COEFFICIENTS` (manual overrides are not carried over); written when dispersion and `LAMBDA_HALF` are both on |
 
 The model names and required CIF description follow the [IUCr CIF Core
 extinction definition](https://www.iucr.org/__data/iucr/cifdic_html/3/CORE_DIC/Irefine_ls.extinction_method.html).

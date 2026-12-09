@@ -1469,6 +1469,7 @@ DISPERSION_COEF(){
 	echo "   	 ${DISPERSION_COEFFICIENTS}" >> stdin
 	echo "   	 }" >> stdin
 	echo "" >> stdin
+	LAMBDA_HALF_DISPERSION_COEF || return
 }
 
 WRITE_ANHARMONIC_PDF_OPTIONS(){
@@ -1502,6 +1503,34 @@ WRITE_EXTINCTION_OPTIONS(){
 			fi
 			;;
 	esac
+}
+
+WRITE_LAMBDA_HALF_OPTIONS(){
+	# Lambda/2 contamination fraction, refined with the scale (HAR and IAM).
+	case "${LAMBDA_HALF:-false}" in
+		true|TRUE|yes|YES|1|on|ON)
+			echo "         refine_lambda_half= true" >> stdin
+			echo "         lambda_half_fraction= ${LAMBDA_HALF_START:-0.0}" >> stdin
+			;;
+	esac
+}
+
+LAMBDA_HALF_DISPERSION_COEF(){
+	# f' and f'' at lambda/2, for the contaminating reflections 2h.
+	[[ "${DISP:-no}" == "yes" ]] || return 0
+	case "${LAMBDA_HALF:-false}" in
+		true|TRUE|yes|YES|1|on|ON) ;;
+		*) return 0 ;;
+	esac
+	if [[ -z "${LAMBDA_HALF_DISPERSION_COEFFICIENTS:-}" ]]; then
+		echo "ERROR: the lambda/2 correction with dispersion needs f-prime/f-double-prime at lambda/2." >&2
+		echo "Open this job in lamaGOET Qt and save the options again." >&2
+		return 2
+	fi
+	echo "   	 lambda_half_dispersion= {" >> stdin
+	echo "   	 ${LAMBDA_HALF_DISPERSION_COEFFICIENTS}" >> stdin
+	echo "   	 }" >> stdin
+	echo "" >> stdin
 }
 
 WRITE_FLACK_OPTIONS(){
@@ -1640,6 +1669,7 @@ TONTO_IAM_BLOCK(){
 	WRITE_TONTO_WEIGHTING_OPTIONS || return 1
 	WRITE_TONTO_SOLVER_OPTIONS || return 1
 	WRITE_EXTINCTION_OPTIONS
+	WRITE_LAMBDA_HALF_OPTIONS
 	WRITE_FLACK_OPTIONS
 	echo "         correct_dispersion= $DISP" >> stdin
 	echo "         wavelength= $WAVE Angstrom" >> stdin
@@ -1817,6 +1847,7 @@ CRYSTAL_BLOCK(){
                         fi
                         if [[ "$PLOT_TONTO" == "false" ]]; then
 			WRITE_EXTINCTION_OPTIONS
+			WRITE_LAMBDA_HALF_OPTIONS
 			WRITE_FLACK_OPTIONS
         			echo "         correct_dispersion= $DISP" >> stdin
         			echo "         optimise_scale_factor= true" >> stdin
