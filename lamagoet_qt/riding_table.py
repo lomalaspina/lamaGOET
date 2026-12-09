@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 import re
 
-SUPPORTED={13:(1,3),23:(2,2),43:(1,2),137:(3,1),163:(1,1)}
+SUPPORTED={13:(1,3),23:(2,2),43:(1,2),93:(2,2),137:(3,1),163:(1,1)}
 GEOMETRY={0:'No idealization',1:'Tertiary CH',2:'Methylene CH2',3:'Staggered methyl',
   4:'Aromatic CH / amide NH',5:'Pentagonal rigid group',6:'Hexagonal rigid group',
   7:'Hexagonal rigid group (reserved)',8:'Hydroxyl, H-bond orientation',9:'Terminal planar CH2 / NH2',
@@ -28,7 +28,8 @@ def afix_description(code):
     m,n=divmod(code,10)
     shape=GEOMETRY.get(m,'User FRAG/FEND geometry' if m>16 else 'Unknown geometry')
     status='Supported in explicit molecular-disorder HAR' if code in SUPPORTED else 'Not implemented in this HAR route'
-    return f'{shape}; {MODES[n]}. {status}.'
+    roles=' References in order: bonded heavy atom, then its plane-defining substituent.' if code==93 else ''
+    return f'{shape}; {MODES[n]}. {status}.'+roles
 
 
 def parse_res(text):
@@ -192,6 +193,7 @@ def update_explicit_recipe(recipe,rows,allow_new=False):
             if atomic[row['parent']]<=1 or any(atomic[n]<=1 for n in row['neighbors']) or any(atomic[n]!=1 for n in row['hydrogens']):
                 raise ValueError('New group H/heavy chemical identities disagree')
             if code==163 and atomic[row['parent']]!=6:raise ValueError('AFIX163 requires a carbon parent')
+            if code==93 and atomic[row['parent']] not in (6,7):raise ValueError('AFIX93 requires a carbon or nitrogen parent')
             images=riding.get('site_images',[])
             if not isinstance(images,list) or len(images)!=len(atomic) or not all(isinstance(im,dict) for im in images) or {im.get('site') for im in images}!=set(atomic):
                 raise ValueError('Complete explicit source images required before adding groups')

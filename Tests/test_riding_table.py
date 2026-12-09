@@ -54,8 +54,8 @@ class TableTests(unittest.TestCase):
         self.assertEqual(len(a),5);self.assertEqual(len(g),1);self.assertEqual(g[0]['code'],137)
         self.assertEqual(g[0]['parent'],'C1');self.assertEqual(g[0]['hydrogens'],['H1','H2','H3'])
         self.assertEqual(len(w),2)
-        for code in (13,23,43,137,163):self.assertIn('Supported',afix_description(code))
-        for code in (14,24,33,83,93,123,147,153,164,167,168,169,65):self.assertIn('Not implemented',afix_description(code))
+        for code in (13,23,43,93,137,163):self.assertIn('Supported',afix_description(code))
+        for code in (14,24,33,83,94,97,98,123,147,153,164,167,168,169,65):self.assertIn('Not implemented',afix_description(code))
         self.assertIn('Rigid-group pivot',afix_description(66))
     def test_inventory_embedded_identity_and_geometry(self):
         with tempfile.TemporaryDirectory() as t:
@@ -104,6 +104,36 @@ class TableTests(unittest.TestCase):
         text=RES.replace('AFIX 137 1.09','AFIX 163 1.06').replace('H2 2 .2 .4 .4 11 -1.5\n','').replace('H3 2 .2 .3 .5 11 -1.5\n','')
         _,groups,_=parse_res(text);self.assertEqual(groups[0]['code'],163)
         self.assertEqual(groups[0]['hydrogens'],['H1'])
+
+    def test_planar93_ordered_references_and_preserved_identity(self):
+        original=recipe();g=original['fit_options']['riding']['groups'][0]
+        g.update(hydrogens=['H1','H2'],neighbors=['O1','C2'],geometry=9,mode=3)
+        before=copy.deepcopy(original)
+        row=dict(parent='C1',hydrogens=['H1','H2'],neighbors=['O1','C2'],afix=93,bond_length_A=1.07,Uiso_multiplier=1.2)
+        result=update_explicit_recipe(original,[row])
+        self.assertEqual(original,before)
+        self.assertEqual(result['fit_options']['riding']['groups'][0]['neighbors'],['O1','C2'])
+        self.assertEqual(result['fit_options']['riding']['site_images'],before['fit_options']['riding']['site_images'])
+        self.assertIn('in order',afix_description(93))
+        text=RES.replace('AFIX 137 1.09','AFIX 93 1.07').replace('H3 2 .2 .3 .5 11 -1.5\n','')
+        _,groups,_=parse_res(text)
+        self.assertEqual((groups[0]['code'],groups[0]['hydrogens']),(93,['H1','H2']))
+        for change in (dict(afix=94),dict(afix=97),dict(neighbors=['O1']),dict(neighbors=['O1','O1']),dict(hydrogens=['H1'])):
+            with self.assertRaises(ValueError):update_explicit_recipe(original,[dict(row,**change)])
+        w=RidingTab(lambda:'unused.cif');w.display([row]);self.assertEqual(w.rows()[0]['neighbors'],['O1','C2'])
+        self.assertIn('FIRST',w.table.horizontalHeaderItem(4).toolTip())
+        w.close();w.deleteLater();QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
+
+    def test_new_planar93_requires_C_or_N_and_two_explicit_references(self):
+        original=general_recipe();full=original['fullcell']
+        full['site_labels'].append('C2');full['atomic_numbers'].append(6);full['fractional_sites'].append([.1,.2,.4])
+        row=dict(parent='C1',hydrogens=['H1','H2'],neighbors=['O1','C2'],afix=93,bond_length_A=1.07,Uiso_multiplier=1.2)
+        for z in (6,7):
+            full['atomic_numbers'][0]=z;result=update_explicit_recipe(original,[row],allow_new=True)
+            self.assertEqual(result['fullcell'],full)
+            self.assertEqual(result['fit_options']['riding']['groups'][0]['neighbors'],['O1','C2'])
+        full['atomic_numbers'][0]=8
+        with self.assertRaisesRegex(ValueError,'carbon or nitrogen'):update_explicit_recipe(original,[row],allow_new=True)
 
     def test_new_group_is_explicit_no_atom_state_or_image_inference(self):
         original=general_recipe();saved=copy.deepcopy(original)

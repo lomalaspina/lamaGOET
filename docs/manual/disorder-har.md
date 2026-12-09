@@ -343,9 +343,40 @@ in embedded text are not followed.
 The AFIX table contains the parent, H labels, `mn` code, defining heavy
 neighbours, X-H length and H/parent Uiso multiplier. In SHELXL notation, `m`
 specifies geometry and `n` the refinement mode. This molecular route currently
-implements **13, 23, 43, 137 and 163**, not just methyl, but **not every SHELXL code**.
+implements **13, 23, 43, 93, 137 and 163**, not just methyl, but **not every SHELXL code**.
 Other codes remain visible for inspection and are refused if selected for
 activation. Heavy-atom rigid-group codes are not reinterpreted as H riding.
+
+**AFIX 93** defines a terminal planar $X=CH_2$ or $X=NH_2^+$ group, following
+the geometry described in the [SHELXL AFIX manual](https://shelx.uni-goettingen.de/shelxl_html.php).
+Select the terminal C or N as **Parent** and its two distinct H labels. The
+**Heavy references** column is ordered: first the bonded atom $X$, then a
+substituent $Y$ on $X$ that defines the plane. The second reference is **not**
+another bond to the terminal parent. Neither the nearest substituent, formal
+charge nor complete disorder configurations are inferred from code 93.
+All selected atoms must coexist in each complete state containing the H pair.
+
+With explicit unwrapped Cartesian positions $c,x,y$, define
+
+$$
+e=\frac{x-c}{\lVert x-c\rVert},\qquad
+t=\frac{(y-c)-e[e\cdot(y-c)]}{\lVert(y-c)-e[e\cdot(y-c)]\rVert},\qquad
+h_{\pm}=c+l\left(-\tfrac12e\pm\tfrac{\sqrt3}{2}t\right).
+$$
+
+This fixes the three angles at the terminal parent to $120^\circ$ and uses the
+explicit X-H length $l$ and H/parent Uiso multiplier. The closest unique H-label
+assignment is retained; ambiguous assignments, coincident or collinear
+references, incompatible site symmetry and noncoexisting atoms are rejected.
+The full response to both reference coordinates enters the constraint Jacobian
+and joint covariance. This differs from SHELXL's within-cycle parent-only
+riding shift: the geometry responds during each native trial. No independent
+H-position or bond-length parameter is added; codes 94, 97 and 98 are not
+enabled. Tests cover analytical derivatives, synthetic recovery, complementary
+populations, DFIX/SADI and serialized covariance at general, inversion and
+mirror positions. They do not establish a new experimental result or a
+separate complete-HAR benchmark for 93. Use a deployment explicitly supporting
+93; older deployments must reject it.
 
 **AFIX 163** is linear acetylenic C-H with a fixed, explicitly supplied bond
 length and a linked H/parent Uiso multiplier. It requires a carbon parent and
