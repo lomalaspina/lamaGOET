@@ -32,7 +32,7 @@ import numpy as np
 from cp2k_tonto_bridge import AtomRecord, BridgeError, ShellRecord, read_mokp
 
 
-EXPORT_VERSION = "1.1.0"
+EXPORT_VERSION = "1.2.0"
 
 
 _ELEMENT_SYMBOLS = (
@@ -67,6 +67,9 @@ class PeriodicOrbitals:
     occupations: np.ndarray  # (nk, nspin, nmo)
     coefficients: np.ndarray  # (nk, nspin, nao, nmo), TREXIO AO order
     description: str
+    orbital_kind: str = "Canonical periodic Bloch orbitals"
+    write_orbital_energies: bool = True
+    state_kind: str = "external_periodic_SCF_for_HAR"
 
     @property
     def nk(self) -> int:
@@ -334,7 +337,8 @@ def read_crystal23_gred_basis(path: Path) -> CrystalGredBasis:
     """
 
     try:
-        with path.open("r", encoding="utf-8", errors="strict") as stream:
+        opener = gzip.open if path.suffix.lower() == ".gz" else open
+        with opener(path, "rt", encoding="utf-8", errors="strict") as stream:
             title = stream.readline()
             numeric_text = stream.read().replace("D", "E").replace("d", "e")
     except OSError as exc:
@@ -952,11 +956,12 @@ def write_trexio(orbitals: PeriodicOrbitals, output: Path, *, text_backend: bool
             np.repeat(np.arange(orbitals.nk), orbitals.nmo), orbitals.nspin
         )
         mo_num = int(energies.size)
-        trexio.write_mo_type(handle, "Canonical periodic Bloch orbitals")
+        trexio.write_mo_type(handle, orbitals.orbital_kind)
         trexio.write_mo_num(handle, mo_num)
         trexio.write_mo_coefficient(handle, coefficient_rows.real)
         trexio.write_mo_coefficient_im(handle, coefficient_rows.imag)
-        trexio.write_mo_energy(handle, energies)
+        if orbitals.write_orbital_energies:
+            trexio.write_mo_energy(handle, energies)
         trexio.write_mo_occupation(handle, occupations)
         trexio.write_mo_spin(handle, spins)
         trexio.write_mo_k_point(handle, mo_kpoints)
@@ -995,6 +1000,24 @@ def validate_trexio(path: Path, expected: PeriodicOrbitals | None = None) -> dic
             for key, value in wanted.items():
                 if summary[key] != value:
                     raise ExportError(f"TREXIO {key} is {summary[key]}, expected {value}")
+            wanted_coefficients = expected.coefficients.transpose(1, 0, 3, 2).reshape(-1, expected.nao)
+            if not np.array_equal(coefficients + 1j*coefficients_im, wanted_coefficients):
+                raise ExportError("TREXIO coefficient readback differs from the selected state")
+            for reader, wanted_array in (
+                (trexio.read_pbc_k_point, expected.kpoints),
+                (trexio.read_pbc_k_point_weight, expected.weights),
+                (trexio.read_mo_occupation, expected.occupations.transpose(1, 0, 2).reshape(-1)),
+            ):
+                if not np.array_equal(np.asarray(reader(handle)), wanted_array):
+                    raise ExportError("TREXIO k mesh, weights or occupation readback differs")
+        elif trexio.read_mo_type(handle) == "Accepted periodic XCW Bloch subspaces":
+            from periodic_xcw_export import validate_bundle
+            summary["XCW_bundle"] = validate_bundle(
+                path, coefficients + 1j*coefficients_im,
+                np.asarray(trexio.read_mo_occupation(handle)),
+                np.asarray(trexio.read_pbc_k_point(handle)),
+                np.asarray(trexio.read_pbc_k_point_weight(handle)),
+            )
         return summary
     finally:
         handle.close()
@@ -1006,6 +1029,7 @@ def _write_manifest(output: Path, orbitals: PeriodicOrbitals, validation: dict[s
         "format": "TREXIO periodic wavefunction",
         "exporter_version": EXPORT_VERSION,
         "source": orbitals.source,
+        "state_kind": orbitals.state_kind,
         "description": orbitals.description,
         "trexio_file": output.name,
         "validation": validation,
@@ -1027,6 +1051,10 @@ def _parser() -> argparse.ArgumentParser:
     cp2k = subparsers.add_parser("cp2k", help="export a CP2K MO_KP .mokp file")
     cp2k.add_argument("--mokp", required=True, type=Path)
     cp2k.add_argument("--output", required=True, type=Path)
+    xcw = subparsers.add_parser("tonto-xcw", help="export an accepted native XCW state, never the external reference")
+    xcw.add_argument("--state", required=True, type=Path)
+    xcw.add_argument("--gred", required=True, type=Path)
+    xcw.add_argument("--output", required=True, type=Path)
     crystal = subparsers.add_parser(
         "crystal23", help="reconstruct orbitals from Crystal23 CRYAPI data"
     )
@@ -1058,6 +1086,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if arguments.command == "validate":
             print(json.dumps(validate_trexio(arguments.path), indent=2))
+            return 0
+        if arguments.command == "tonto-xcw":
+            from periodic_xcw_export import export_xcw
+            result = export_xcw(arguments.state, arguments.gred, arguments.output)
+            print(json.dumps(result, indent=2))
             return 0
         if arguments.command == "cp2k":
             orbitals = read_cp2k_orbitals(arguments.mokp)

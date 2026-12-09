@@ -1,14 +1,50 @@
 # Periodic wavefunction export
 
-lamaGOET can optionally write the final CP2K or Crystal23 wavefunction as
-`JOBNAME.periodic.trexio`. Enable **Write the final CP2K/Crystal23
-wavefunction as TREXIO** in the Qt interface, or set:
+lamaGOET can optionally write the final CP2K or Crystal23 HAR wavefunction as
+`JOBNAME.periodic.trexio`. Enable **Export periodic HAR / accepted XCW
+wavefunction as TREXIO** on the **XCW** tab, or set:
 
 ```bash
 PERIODIC_WAVEFUNCTION_EXPORT="true"
 ```
 
 in `job_options.txt`.
+
+## HAR versus accepted periodic XCW
+
+The HAR export describes the external SCF evaluated at its exact QC geometry,
+not an unevaluated subsequent geometry shift. The periodic-XCW export is a
+separate path: after Tonto reports convergence it writes its **current accepted
+refined** Bloch orbitals and density, never a new diagonalization of the
+external reference Fock. The supported XCW engine is the existing restricted
+native GRED/KRED route; choosing CP2K for HAR does not imply a CP2K-XCW engine.
+
+The final XCW files have the distinct prefix `JOBNAME.periodic_XCW`:
+
+- `.periodic.trexio`: accepted refined Bloch orbitals, full k mesh, occupations,
+  exact GRED basis and primitive cell. Orbital energies are omitted rather than
+  labeling reference or damped-iteration eigenvalues as refined canonical energies.
+- `.periodic.trexio.density.npz`: **required** accepted/reference direct-lattice
+  densities, accepted/reference Bloch projectors, overlaps, lattice vectors,
+  cell and k mesh, all in the same TREXIO spherical AO order.
+- `.periodic.trexio.json`: state identity, lambda, convergence certificate,
+  source/output hashes and numerical validation results.
+
+Keep these files together. Tonto evaluates
+`P_lambda(R) = P0(R) + inverseFT[P_lambda(k) - P0(k)]` on its retained lattice
+footprint. A finite k mesh alone would instead give aliased absolute inverse
+transforms. A generic **TREXIO-only** reader sees the refined Bloch projector,
+not this real-space reference correction. The sidecar preserves the native
+physical density, but a consumer must explicitly support it to reproduce that
+density. This is **not** a fort.9/TOPOND interface and does not claim that an
+arbitrary TREXIO viewer evaluates the same real-space density.
+
+Export validates source atom/AO identity, cell, orthonormality, electron count,
+projector agreement, direct-density reconstruction and R/-R pairing, then reads
+back the written coefficients and density arrays. Missing or failed accepted
+states are errors; no external-reference fallback is allowed. Existing bundles
+are not overwritten. The native portable handoff and bundle are retained in
+the periodic-XCW archive; no extra SCF is launched for export.
 
 ## Why TREXIO
 

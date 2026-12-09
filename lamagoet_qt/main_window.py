@@ -1498,18 +1498,23 @@ class MainWindow(QMainWindow):
         self.periodic_wavefunction_group = QGroupBox("Periodic wavefunction export")
         periodic_export_layout = QVBoxLayout(self.periodic_wavefunction_group)
         self.periodic_wavefunction_export = QCheckBox(
-            "Write the final CP2K/Crystal23 wavefunction as TREXIO"
+            "Export periodic HAR / accepted XCW wavefunction as TREXIO"
         )
         self.periodic_wavefunction_export.setToolTip(
             "TREXIO retains the unit cell, k points, weights, complex Bloch "
-            "coefficients, occupations and orbital energies."
+            "coefficients and occupations. HAR exports the external SCF state; "
+            "XCW exports the accepted refined state plus its required real-space "
+            "density sidecar. XCW orbital energies are not asserted."
         )
         periodic_export_layout.addWidget(self.periodic_wavefunction_export)
         periodic_export_note = QLabel(
             "Molecular WFN, WFX and NBO .47 files cannot exactly represent an "
             "infinite periodic wavefunction. lamaGOET therefore writes TREXIO. "
             "Crystal23 orbitals are reconstructed from its periodic overlap and "
-            "Fock/Kohn–Sham matrices; CP2K orbitals come from MO_KP."
+            "Fock/Kohn–Sham matrices; CP2K orbitals come from MO_KP. "
+            "Periodic XCW uses Tonto's accepted refined orbitals instead. Keep "
+            "its TREXIO, density NPZ and JSON together: TREXIO alone does not "
+            "include the native real-space reference-density correction."
         )
         periodic_export_note.setWordWrap(True)
         periodic_export_layout.addWidget(periodic_export_note)
@@ -1561,8 +1566,9 @@ class MainWindow(QMainWindow):
         )
         finite_form.addRow("Testing mode", self.finite_prepare_only)
         finite_note = QLabel(
-            "The periodic TREXIO file remains the exact periodic result. The finite "
-            "files are a new buffered-cluster approximation. Inspect every generated "
+            "Keep the periodic export bundle, including both XCW sidecars. The finite "
+            "files are a separate buffered-cluster calculation, not a conversion of "
+            "the refined XCW density. Inspect every generated "
             "XYZ and compare active-region observables across buffer radii before use."
         )
         finite_note.setWordWrap(True)
