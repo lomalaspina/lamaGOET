@@ -1568,7 +1568,8 @@ class MainWindow(QMainWindow):
         finite_note.setWordWrap(True)
         finite_form.addRow(finite_note)
         periodic_export_layout.addWidget(self.finite_wavefunction_options)
-        layout.addWidget(self.periodic_wavefunction_group)
+        # Construct these shared controls here before loading saved options;
+        # their single Qt parent/layout is the XCW tab below, not the HAR form.
 
         if self.submission_mode == "cluster":
             note_text = (
@@ -2165,6 +2166,7 @@ class MainWindow(QMainWindow):
         form.addRow("Initial lambda", self.lambda_initial)
         form.addRow("Lambda step", self.lambda_step)
         form.addRow("Maximum lambda", self.lambda_max)
+        form.addRow(self.periodic_wavefunction_group)
         self._xcw_mode_changed()
         return self._form_scroll(form)
 

@@ -358,6 +358,10 @@ Executable and basis-file paths are on **Settings**.
 
 ## Periodic wavefunction export
 
+These controls are in the **XCW** tab, not the HAR tab. Moving the panel does
+not activate XCW: the export options still apply independently to the selected
+Crystal23/CP2K job. Their saved keys, defaults and runner behavior are unchanged.
+
 | Entry | Key | Meaning |
 |---|---|---|
 | Write final periodic wavefunction as TREXIO | `PERIODIC_WAVEFUNCTION_EXPORT` | exact periodic representation for supported Crystal23/CP2K result |
@@ -485,6 +489,10 @@ inversion-twin refinement, and {doc}`outputs` for the CIF fields.
 The molecular and periodic controls are described in {doc}`xcw` and
 {doc}`periodic-xcw`. Their exact variable mapping is listed in
 {doc}`options-reference`.
+
+The **Periodic wavefunction export** block is also here, including the optional
+finite-cluster export settings described above. It remains available for
+Crystal23/CP2K even when **Perform XCW only** and **Perform XWR** are unchecked.
 
 ## Plots tab
 
