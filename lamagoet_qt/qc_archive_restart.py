@@ -1,7 +1,8 @@
 """Discover exact-input CRYSTAL archives after writing/ordering the new input.
 
 Completed-density reuse is distinct from a previous-density initial SCF guess.
-No geometry tolerance, input normalization or changed-basis shortcut is used.
+No geometry tolerance or changed-basis shortcut is used. The sole input
+equivalence is the sign of exact zero in an atomic coordinate field.
 Other electronic backends require their own validated artifact adapters.
 """
 from __future__ import annotations
@@ -113,9 +114,9 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
     for path in files.values():
         if path.is_symlink() or not path.is_file() or not path.stat().st_size:
             raise ValueError('Missing/nonregular archive artifact: '+str(path))
-    # Byte identity is deliberately stricter than comparing geometry alone.
-    if files['d12'].read_bytes() != Path(input_path).read_bytes():
-        raise ValueError('Generated input is not byte-identical')
+    # No numerical tolerance: only exact signed coordinate zero is equivalent.
+    from .qc_crystal_input_match import input_match
+    match_kind=input_match(files['d12'],input_path)
     deck = Path(input_path).read_text()
     if any(line.strip().upper() in {'EXTERNAL','EXTPOT','GHOSTS','OPTGEOM','FREQCALC'} for line in deck.splitlines()):
         raise ValueError('External/optimized input dependencies not validated for archive reuse')
@@ -127,7 +128,9 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
     order = json.loads(files['atom-order.json'].read_text())
     _, identities, _ = identify(input_path, cif_path)
     if order.get('ordered_input_sha256') != sha(files['d12']):
-        raise ValueError('Archived ordered input hash does not match')
+        from .qc_revalidated_mapping import read_revalidated_mapping
+        order, certificate = read_revalidated_mapping(archive,stem,order,sha)
+        files['atom-order-revalidated.json']=certificate
     aliases=archive_label_mapping(order.get('output_order'),identities)
     for ext in ('GRED','KRED','XML'):
         paths=[archive/(stem+'.'+ext+suffix) for suffix in ('.gz','')]
@@ -141,7 +144,7 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
             raise ValueError('Raw and compressed '+ext+' archives disagree; no automatic choice')
         # Prefer compressed evidence when both verified representations exist.
         path=present[0];files[ext+('.gz' if path.suffix=='.gz' else '')]=path
-    return dict(cycle=cycle, archive=str(archive.resolve()), files=files,
+    return dict(cycle=cycle, archive=str(archive.resolve()), files=files,input_match=match_kind,
                 hashes={k:sha(v) for k,v in files.items()}, identities=identities,label_aliases=aliases)
 
 
@@ -171,6 +174,10 @@ def question(candidate, next_number):
     aliases={old:new for old,new in candidate.get('label_aliases',{}).items() if old!=new}
     if aliases:
         text += '\n\nUnique-element label aliases verified: '+', '.join(old+' -> '+new for old,new in aliases.items())+'. Your current CIF labels are retained.'
+    if 'atom-order-revalidated.json' in candidate.get('files',{}):
+        text += '\n\nThis older archive has a separate, validated atom-mapping audit. Its original uncertified record is retained; this does not certify a future SCF guess.'
+    if candidate.get('input_match')=='coordinate_signed_zero_only':
+        text += '\nThe inputs differ only in the sign of exact zero in coordinate fields (-0 and 0); no nonzero coordinate or method setting differs.'
     return QMessageBox.question(None,'Matching successful SCF found',text,
             QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
@@ -216,6 +223,10 @@ def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
                      current_label_for_initial_label=checked['label_aliases'],
                      source_cif_sha256=sha(cif_path),restart_certified=False,
                      reused_source_order_sha256=checked['hashes']['atom-order.json'])
+        if 'atom-order-revalidated.json' in checked['files']:
+            order.update(status='reused_independently_revalidated_archive_mapping',
+                         ordered_input_sha256=sha(checked['files']['d12']),
+                         revalidated_source_sha256=checked['hashes']['atom-order-revalidated.json'])
         order_path.write_text(json.dumps(order,indent=2)+'\n')
         for ext in ('GRED','KRED','XML'):
             compressed=temporary/f'{number}.{job}.{ext}.gz'
@@ -242,7 +253,8 @@ def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
             restored_working_hashes=restored_hashes,
             generated_input_sha256=sha(input_path), generated_cif_sha256=sha(cif_path),
             source_label_to_current_label=checked['label_aliases'],
-            policy='Exact input bytes and labelled geometry; user consent; no GUESSP certification')
+            input_match=checked['input_match'],
+            policy='Exact input bytes except signed coordinate zero; labelled geometry; user consent; no GUESSP certification')
         (temporary/'REUSE_TRANSACTION_PENDING').write_text('Working artifacts not yet restored.\n')
         # mkdir, not rename over a potentially raced directory.
         evidence.mkdir(exist_ok=True)

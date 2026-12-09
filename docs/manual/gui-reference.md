@@ -654,6 +654,26 @@ scopes. Serial unrestricted reuse is limited to the tested scope described
 above; unsupported settings or a missing-vector mapping refusal still require
 a fresh SCF from scratch. No vendor executable or globally installed vendor launcher is edited.
 
+**Older CRYSTAL archives with a failed atom-order record:** a successful SCF is
+not, by itself, enough to bypass that record. An explicit retrospective audit
+can instead produce a separate `I.JOBNAME.atom-order-revalidated.json`. It checks
+the exact saved input against a uniquely labelled precise asymmetric CIF, the
+completed output and symmetry orbits, the binary/formatted wavefunction binding
+using a properties-only calculation, and the GRED ordered geometry and spin-channel
+count. It does not rerun SCF or replace the original failed record. All
+archived artifacts are hash-bound; changing one invalidates the certificate.
+The normal input-match check and Yes/No popup still apply. This certificate
+validates completed-density reuse only, not a future `USEGUESS` restart.
+The private Tonto validation utility is
+`scripts/certify_crystal_archive_mapping.py`; it is an explicit audit, not an
+automatic repair whenever an archive is rejected.
+
+CRYSTAL input comparison permits one exact equivalence: `-0` and `0` in atomic
+coordinate fields. This can arise during a fractional/Cartesian round trip.
+It is not a coordinate tolerance: every nonzero coordinate and all remaining
+input bytes, including the electronic settings, must still agree. The popup
+and reuse receipt state when this signed-zero exception was used.
+
 If there is no eligible match, or the answer is No, counters remain at cycle 1
 and a fresh calculation can start in an unused working directory. If numbered
 results already exist, the runner stops before SCF with a clear instruction to

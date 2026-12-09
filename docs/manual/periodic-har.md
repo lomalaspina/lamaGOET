@@ -134,6 +134,15 @@ fragment, the current input is left unchanged and restart provenance is
 invalidated: SCF starts afresh, with a warning, rather than guessing a mapping.
 An atom-order audit is saved with each archived Crystal input.
 
+Tonto restart CIFs contain both publication-rounded `_atom_site_fract_*`
+coordinates and precise `_atom_site_Cryst_*` coordinates. The corrected native
+reader uses a complete precise fractional table when present, matched by atom
+label rather than table order. Standard occupancies and disorder groups are
+retained; separate precise coordinate uncertainties are used when supplied.
+Incomplete or duplicate precise tables are rejected. Cartesian restart CIFs
+keep their existing precedence. This avoids accidentally changing a saved SCF
+geometry merely by reading its matching archive CIF again.
+
 This is a geometry export and ordering safeguard, not a conversion of the
 refinement CIF into a primitive-cell CIF. The XML/GRED importers must still
 map cells and symmetry-equivalent representatives on every import. It also
