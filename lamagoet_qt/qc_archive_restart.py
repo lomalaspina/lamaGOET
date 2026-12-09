@@ -163,6 +163,15 @@ def question(candidate, next_number):
     if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')): return False
     from PySide6.QtWidgets import QApplication, QMessageBox
     app = QApplication.instance() or QApplication([])
+    if candidate.get('program')=='elmodb':
+        text=(f'A successful ELMO transfer with the same PDB geometry, settings and libraries was found in folder\n'
+              f'"{candidate["archive"]}".\n\nUse its transferred density and continue from cycle {next_number}?\n\n'
+              'All existing folders will be kept. The first ELMO transfer will be skipped. '
+              f'Tonto and the following new ELMO transfer will both use cycle {next_number}. '
+              'ELMO transfer is not an SCF calculation; no SCF energy is implied.')
+        return QMessageBox.question(None,'Matching successful ELMO transfer found',text,
+                QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
     text = (f'A successful SCF file with the same geometry and level of theory was found in folder\n'
             f'"{candidate["archive"]}".\n\nWould you like to use that as input and continue '
             f'the counting from cycle {next_number}?\n\n'

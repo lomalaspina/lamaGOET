@@ -81,6 +81,64 @@ _lamagoet_try_completed_occ() {
     _lamagoet_try_completed_molecular OCC xyz fchk qc_occ_archive "${LAMAGOET_OCC_INPUT_RECORD:-}"
 }
 
+_lamagoet_capture_elmo_input() {
+    local python_command folder
+    LAMAGOET_ELMO_INPUT_RECORD=
+    python_command=$(_lamagoet_qc_python) || return 0
+    [ ! -L .lamagoet_elmo_inputs ] || return 0
+    mkdir -p .lamagoet_elmo_inputs || return 0
+    folder=$(mktemp -d ".lamagoet_elmo_inputs/$JOBNAME.XXXXXX") || return 0
+    if PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_tools.elmo_archive_contract capture \
+        --input-file "$JOBNAME.elmodb.inp" --executable "$SCFCALC_BIN" \
+        --charge "$CHARGE" --multiplicity "$MULTIPLICITY" --destination "$folder/input.json" 2> "$folder/capture.log"; then
+        LAMAGOET_ELMO_INPUT_RECORD="$folder/input.json"
+    else
+        echo "WARNING: ELMO transfer will not be certified for future archive reuse: $(tail -n 1 "$folder/capture.log")" >&2
+    fi
+}
+
+_lamagoet_archive_elmo_input() {
+    local status=$1 python_command stem="$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME"
+    [ -n "${LAMAGOET_ELMO_INPUT_RECORD:-}" ] || return 0
+    python_command=$(_lamagoet_qc_python) || return 0
+    cp "$PDB" "$stem.elmodb.pdb" || return 2
+    if ! PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_tools.elmo_archive_contract archive \
+        --snapshot "$LAMAGOET_ELMO_INPUT_RECORD" --input-file "$stem.elmodb.inp" \
+        --pdb-file "$stem.elmodb.pdb" --output-file "$stem.elmodb.out" --fchk-file "$stem.elmodb.fchk" \
+        --destination "$stem.elmo-archive.json" --exit-code "$status" 2> "$LAMAGOET_ELMO_INPUT_RECORD.archive.log"; then
+        echo "WARNING: ELMO archive not certified for reuse: $(tail -n 1 "$LAMAGOET_ELMO_INPUT_RECORD.archive.log")" >&2
+    fi
+}
+
+_lamagoet_try_completed_elmo() {
+    local python_command number status=1 result
+    python_command=$(_lamagoet_qc_python) || return 2
+    number=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -c \
+        'import sys; from lamagoet_qt.qc_archive_restart import next_cycle; print(next_cycle(".",sys.argv[1],"elmodb"))' "$JOBNAME") || return 2
+    if [ -n "${LAMAGOET_ELMO_INPUT_RECORD:-}" ] && [ "${QC_ARCHIVE_DISCOVERY:-true}" = true ] &&
+       [ "${USEGAMESS:-false}" != true ] && [ "${INITADP:-false}" != true ] &&
+       [ "${IAMTONTO:-false}" != true ] && [ "${SCCHARGES:-false}" != true ] &&
+       [ "${POWDER_HAR:-false}" != true ] && [ "${USENOSPHERA2:-false}" != true ] &&
+       [ "${XWR:-false}" != true ] && [ "${XCWONLY:-false}" != true ] && [ "${XHALONG:-false}" != true ]; then
+        result=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_qt.qc_elmo_archive \
+            --job "$JOBNAME" --input "$LAMAGOET_ELMO_INPUT_RECORD" --cif "$PDB" --result-json)
+        status=$?
+        if [ "$status" -eq 0 ]; then
+            _lamagoet_read_reuse_result "$python_command" "$result" || return 2
+            number=$LAMAGOET_REUSED_CYCLE
+            LAMAGOET_FIRST_FIT_FCHK=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["wavefunction"])' "$LAMAGOET_REUSE_RECEIPT") || return 2
+            LAMAGOET_ELMO_INITIAL_FIT=true
+            I=$((number-1)); J=$((number-1))
+            echo "Reusing completed ELMO transfer; first Tonto result and following new transfer will be cycle $number. No SCF energy is asserted. Existing cycles preserved." | tee -a "$JOBNAME.lst" >&2
+        fi
+    fi
+    if [ "$status" -eq 1 ] && [ "$number" -gt 1 ]; then
+        echo 'ERROR: no ELMO transfer was reused; counters unchanged. Existing results are preserved. Use a new working directory or accept a validated archive. No transfer started.' >&2
+        return 2
+    fi
+    return "$status"
+}
+
 _lamagoet_try_completed_cp2k() {
     local snapshot=$1 geometry=$2 python_command number status=1 result record
     python_command=$(_lamagoet_qc_python) || return 2

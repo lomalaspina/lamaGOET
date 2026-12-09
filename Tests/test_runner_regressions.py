@@ -670,7 +670,7 @@ class RunnerRegressionTest(unittest.TestCase):
                 self.assertIn("6D 10F Fchk", gaussian)
                 self.assertIn("cat basis_gen.txt", gaussian)
                 elmodb = function_body(text, "READ_ELMO_FCHK")
-                self.assertIn("read_g09_fchk_file", elmodb)
+                self.assertIn("read_elmo_fchk_file", elmodb)
 
     def test_orca_external_basis_contract_is_native_and_file_checked(self):
         for name, text in self.runner_text.items():
@@ -2430,7 +2430,7 @@ check Crystal14 periodic
                         "Gaussian:oc-hirshfeld=yes",
                         "Orca:oc-hirshfeld=yes",
                         "OCC:oc-hirshfeld=yes",
-                        "elmodb:oc-hirshfeld=yes",
+                        "elmodb:oc-hirshfeld=no",
                         "Tonto:oc-hirshfeld=yes",
                         "Tonto:oc-observed=no",
                         "CP2K:periodic=no",

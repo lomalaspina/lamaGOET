@@ -170,7 +170,13 @@ Cartesian import path. OCC's generated MolSSI JSON declares `gto_spherical`,
 so OCC is invoked with the staged JSON path, charge, multiplicity, and
 `--spherical`. Tonto retains the resulting 5D/7F representation and converts
 only at an output boundary that requires Cartesian primitives. ELMOdb does
-not expose BSE; its formatted checkpoints use the Cartesian reader path. OCC's
+not expose BSE; its formatted checkpoints use the Cartesian reader path through
+`read_elmo_fchk_file`. A transferred ELMO density need not contain a total
+energy: Tonto explicitly records this as unavailable, while ordinary Gaussian
+FCHK imports still require total-energy metadata. ELMO's archived FCHK remains
+the wavefunction artifact; legacy WFN/WFX energy exports are not fabricated.
+See [completed-transfer reuse](gui-reference.md#save-run-submit-and-cancel)
+for the supported PDB/library provenance checks. OCC's
 non-orbital auxiliary bases are still resolved from the OCC installation data
 directory. Tonto reads the generated native library from the calculation
 directory rather than interpreting the external-basis sentinel `gen` as a

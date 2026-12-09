@@ -64,7 +64,7 @@ def input_geometry(path):
     return dict(route=route, charge=charge, multiplicity=multiplicity, atoms=atoms)
 
 
-def read_fchk(path, require_total_energy=True):
+def read_fchk(path, require_total_energy=True, *, require_scf_energy=True):
     """Stream quadratic MO/density arrays; retain only small identity arrays.
 
     Gaussian's documented A40 labels and numeric I/R records are used. Unknown
@@ -83,6 +83,10 @@ def read_fchk(path, require_total_energy=True):
                'Number of contracted shells', 'Number of primitive shells',
                'SCF Energy', 'Total Energy'}
     required_scalars=scalars if require_total_energy else scalars-{'Total Energy'}
+    if not require_scf_energy:
+        # ELMO transfers have no SCF energy. Gaussian/OCC keep their strict
+        # defaults; the ELMO-specific validator checks transfer evidence.
+        required_scalars=required_scalars-{'SCF Energy'}
     result = {}; counts = {}
     with Path(path).open() as stream:
         next(stream, '')
@@ -196,7 +200,7 @@ def inspect_archive(archive, job, generated_input):
 
 
 def discover(root, job, generated_input, program='Gaussian', inspector=None):
-    if program not in ('Gaussian','Orca','OCC'): raise ValueError('Unsupported molecular archive program')
+    if program not in ('Gaussian','Orca','OCC','elmodb'): raise ValueError('Unsupported molecular archive program')
     inspector=inspector or inspect_archive
     safe_job(job); accepted=[]; rejected=[]
     for path in Path(root).iterdir():
@@ -211,7 +215,7 @@ def stage(candidate, root, job, generated_input, cif, number, inspector=None):
     """Use new evidence files directly; never replace any old QC or root output."""
     root=Path(root); checked=(inspector or inspect_archive)(candidate['archive'],job,generated_input)
     program=checked['program']
-    if program not in ('Gaussian','Orca','OCC'): raise ValueError('Unsupported molecular archive program')
+    if program not in ('Gaussian','Orca','OCC','elmodb'): raise ValueError('Unsupported molecular archive program')
     wave_extension='molden.input' if program=='Orca' else 'fchk'
     if checked['hashes']!=candidate['hashes']:
         raise ValueError('Molecular archive changed while awaiting the answer')
@@ -238,6 +242,10 @@ def stage(candidate, root, job, generated_input, cif, number, inspector=None):
                       wavefunction=str((dest/f'{number}.{job}.{wave_extension}').resolve()),
                       policy='Exact input; successful SCF; program-specific geometry, settings, charge, spin and orbital checks; explicit consent')
         record[wave_extension]=record['wavefunction']
+        if program=='elmodb':
+            record['status']='reused_completed_ELMO_transfer_no_new_transfer'
+            record['generated_pdb_sha256']=record.pop('generated_cif_sha256')
+            record['policy']='Exact PDB and transfer settings; producer-bound executable/basis/library; successful ELMO transfer and FCHK checks; explicit consent; no SCF energy asserted'
         (dest/'qc-reuse.json').write_text(json.dumps(record,indent=2)+'\n')
         (dest/'REUSE_TRANSACTION_PENDING').unlink()
         return record
@@ -268,7 +276,7 @@ def main(program='Gaussian',inspector=None):
         if not question(candidate,number): return 1
         record=stage(candidate,args.root,args.job,args.input,args.cif,number,inspector)
         print_stage_result(record,args.result_json);return 0
-    except (ValueError,OSError,EOFError) as exc:
+    except (ValueError,OSError,EOFError,KeyError,TypeError) as exc:
         parser.exit(2,program+' archive reuse refused: '+str(exc)+'\n')
 
 

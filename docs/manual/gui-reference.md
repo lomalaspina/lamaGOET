@@ -793,7 +793,35 @@ with energies agreeing within $1.4\times10^{-9}$ hartree. This is not a blanket
 validation of changed basis sets, cell/spin changes, or arbitrary restart files.
 See the [CP2K restart documentation](https://manual.cp2k.org/trunk/methods/restarting.html).
 
-Automatic archive reuse for ELMO, native molecular Tonto and the
+**ELMOdb transfer reuse** uses a separate, explicitly labelled Yes/No prompt.
+An ELMO transfer is not an SCF calculation and supplies no SCF convergence
+energy. After writing the initial PDB-mode transfer input, the runner searches
+`I.elmodb.cycle.JOBNAME` folders for a successful transfer with matching PDB
+bytes, transfer settings, executable, basis files and orbital-library files.
+New eligible transfers retain a producer-bound `I.JOBNAME.elmo-archive.json`
+receipt. Output geometry, atom order, charge, electron count, basis dimensions
+and complete restricted FCHK data must also agree. Moving unchanged input and
+library trees is permitted; changing their content is not.
+
+On Yes, the first Tonto fit reads a protected copy of that FCHK via
+`read_elmo_fchk_file`. It does not load an old refinement CIF merely because
+the cycle number matches. Reusing transfer 1 gives Tonto 2, followed by a new
+transfer 2 using the refined XYZ geometry. Existing numbered results are never
+overwritten. No or an ineligible archive leaves the counters unchanged; an
+occupied result directory then stops safely rather than starting over it.
+
+This initial reuse contract is limited to complete-occupancy standard
+amino-acid PDB input, a singlet transfer, and native overlap evaluation.
+Custom residues/tails, disulfide definitions, GAMESS overlaps, initial-ADP
+overrides, and later XYZ-mode transfers are not certified for automatic reuse.
+Historical transfers without their original producer receipt cannot be
+certified from today's library files. Unsupported modes may run normally in
+a fresh directory, but do not receive a reuse certificate. The native reader
+marks absent total energy as **unavailable**; it never reports a computed
+energy of zero. The original FCHK is retained. Automatic legacy WFN/WFX energy
+exports are skipped for ELMO rather than supplying fictitious energy metadata.
+
+Automatic archive reuse for native molecular Tonto and the
 separate non-Gaussian ADP commands is **not yet implemented**. External input
 dependencies and optimized geometries are not accepted by the CRYSTAL adapter.
 

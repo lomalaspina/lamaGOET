@@ -2817,13 +2817,13 @@ GAMESS_ELMODB_OLD_PDB(){
 }
 
 ELMODB(){
+	local initial_elmo=false reuse_status elmo_status
+	if [ "${I:-0}" = 0 ]; then initial_elmo=true; fi
+	LAMAGOET_ELMO_INPUT_RECORD=
 	I=$[ $I + 1 ]
-	if [[ ! -f "$( echo $SCFCALC_BIN | awk -F "/" '{print $NF}' )" ]]; then
-		cp $SCFCALC_BIN .
-	fi
 	if [ "$I" = "1" ]; then
-		BASISSETDIR=$( echo "$(dirname $BASISSETDIR)/" )
-		ELMOLIB=$( echo "$(dirname $ELMOLIB)/" )
+		BASISSETDIR="$(dirname "$BASISSETDIR")/"
+		ELMOLIB="$(dirname "$ELMOLIB")/"
 #this is correct but until the elmo problem is solved I will keep it commented
 #		if [[ "$INITADP" == "true" ]];then
 #			echo " "'$INPUT_METHOD'"      job_title='$JOBNAME' basis_set='$BASISSETG' cif=.true. iprint_level=1 ncpus=$NUMPROC alloc_mem=$MEM bset_path='$BASISSETDIR' lib_path='$ELMOLIB' nci=.true. "'$END'" " > $JOBNAME.elmodb.inp		
@@ -2857,9 +2857,24 @@ ELMODB(){
 			echo "$SSBONDATOMS" >> $JOBNAME.elmodb.inp
 		fi
 	fi
+	if [ "$initial_elmo" = true ]; then
+		I=0
+		_lamagoet_capture_elmo_input
+		if _lamagoet_try_completed_elmo; then return 0; else reuse_status=$?; fi
+		[ "$reuse_status" -eq 1 ] || exit "$reuse_status"
+		I=1
+	fi
+	if [ -e "$I.$SCFCALCPROG.cycle.$JOBNAME" ] || [ -L "$I.$SCFCALCPROG.cycle.$JOBNAME" ]; then
+		echo "ERROR: ELMO result path already exists; refusing to overwrite it." >&2
+		exit 2
+	fi
+	mkdir "$I.$SCFCALCPROG.cycle.$JOBNAME" || exit 2
+	cp "$JOBNAME.elmodb.inp" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.inp" || exit 2
 	echo "Running elmodb"
-	./$( echo $SCFCALC_BIN | awk -F "/" '{print $NF}' ) < $JOBNAME.elmodb.inp > $JOBNAME.elmodb.out
-	if ! grep -q 'CONGRATULATIONS: THE ELMO-TRANSFERs ENDED GRACEFULLY!!!' "$JOBNAME.elmodb.out"; then
+	"$SCFCALC_BIN" < "$JOBNAME.elmodb.inp" > "$JOBNAME.elmodb.out"
+	elmo_status=$?
+	if [ "$elmo_status" -ne 0 ] || ! grep -q 'CONGRATULATIONS: THE ELMO-TRANSFERs ENDED GRACEFULLY!!!' "$JOBNAME.elmodb.out"; then
+		cp "$JOBNAME.elmodb.out" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.out"
 		echo "ERROR: elmodb finished with error, please check the $I.th elmodb.out file for more details" | tee -a $JOBNAME.lst
 		exit 1
 	else
@@ -2870,6 +2885,7 @@ ELMODB(){
 		cp $JOBNAME.elmodb.out  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.out
 		cp $JOBNAME.elmodb.inp  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.inp
 		cp $JOBNAME.fchk  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.fchk
+		_lamagoet_archive_elmo_input "$elmo_status" || exit 2
 		if [ "$I" != "1" ]; then
 			cp $JOBNAME.xyz  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.xyz
 		fi
@@ -3054,7 +3070,7 @@ TONTO_HEADER(){
 READ_ELMO_FCHK(){
         echo "   name= $JOBNAME" >> stdin 
         echo "" >> stdin
-	echo "   read_g09_fchk_file $JOBNAME.fchk" >> stdin
+	echo "   read_elmo_fchk_file \"${LAMAGOET_FIRST_FIT_FCHK:-$JOBNAME.fchk}\"" >> stdin
         echo "" >> stdin
 }
 
@@ -3379,8 +3395,12 @@ TONTO_FINAL_WAVEFUNCTION_EXPORTS_AVAILABLE(){
 	# provide one, so requesting the writers there would either fail or export
 	# the wrong (IAM-prior) wavefunction.
 	case "$SCFCALCPROG" in
-		Gaussian|Orca|OCC|elmodb)
+		Gaussian|Orca|OCC)
 			return 0
+			;;
+		elmodb)
+			# Transfer FCHK has no total energy; retain it, never invent WFN/WFX energy.
+			return 1
 			;;
 		Tonto)
 			! TONTO_OBSERVED_DENSITY_INPUT
@@ -4020,7 +4040,7 @@ CRYSTAL_BLOCK(){
 	if [[ "$SCFCALCPROG" == "Tonto" && "${PARTITION_MODEL:-oc-hirshfeld}" =~ ^(observed|oc-observed)$ && "${OBSERVED_DENSITY_RECONSTRUCTION:-constrained}" == "constrained" ]]; then
 		echo "      r_free_percentage= ${OBSERVED_DENSITY_R_FREE_PERCENTAGE:-10}" >> stdin
 	fi
-	if [[ "$SCFCALCPROG" == "elmodb" && $J == 0 && "$INITADP" == "false" ]]; then
+	if [[ "$SCFCALCPROG" == "elmodb" && ( $J == 0 || "${LAMAGOET_ELMO_INITIAL_FIT:-false}" == "true" ) && "$INITADP" == "false" ]]; then
 		echo "      REDIRECT tonto.cell" >> stdin
 	fi
 #	if [[ "$POWDER_HAR" == "true" && $PROFILE_COUNTER -gt 1  ]]; then
@@ -4580,11 +4600,11 @@ SCF_TO_TONTO(){
 		CP2K_TONTO_PERIODIC_SETUP || return 1
 	fi
 	# END LAMAGOET CP2K INTEGRATION: periodic density import
-	if [[ $J -gt 0 && "$SCFCALCPROG" == "elmodb" ]]; then
+	if [[ $J -gt 0 && "$SCFCALCPROG" == "elmodb" && "${LAMAGOET_ELMO_INITIAL_FIT:-false}" != "true" ]]; then
 		PROCESS_CIF
 		DEFINE_JOB_NAME
 	fi
-	if [[ $J -eq 0 && "$SCFCALCPROG" == "elmodb" && "$INITADP" == "true" ]]; then
+	if [[ ( $J -eq 0 || "${LAMAGOET_ELMO_INITIAL_FIT:-false}" == "true" ) && "$SCFCALCPROG" == "elmodb" && "$INITADP" == "true" ]]; then
 		echo "   ! Process the CIF" >> stdin
 		echo "   CIF= {" >> stdin
 		echo "       file_name= $INITADPFILE" >> stdin
@@ -4652,7 +4672,7 @@ SCF_TO_TONTO(){
 	echo "}" >> stdin 
 	J=$[ $J + 1 ]
 	echo "Running Tonto, cycle number $J" 
-	unset LAMAGOET_FIRST_FIT_CIF LAMAGOET_FIRST_FIT_FCHK LAMAGOET_FIRST_FIT_MOLDEN LAMAGOET_INITIAL_CRYSTAL
+	unset LAMAGOET_FIRST_FIT_CIF LAMAGOET_FIRST_FIT_FCHK LAMAGOET_FIRST_FIT_MOLDEN LAMAGOET_INITIAL_CRYSTAL LAMAGOET_ELMO_INITIAL_FIT
         if [[ "$NUMPROCTONTO" != "1" ]]; then
 		mpirun -n $NUMPROCTONTO $TONTO	
 	else
@@ -5551,6 +5571,9 @@ FIT_TABLE_SUMMARY(){
 
 GET_RESIDUALS(){
 	local export_final_wavefunction=false
+	if [[ "$SCFCALCPROG" == "elmodb" ]]; then
+		echo "ELMO: source FCHK retained; WFN/WFX energy exports skipped because no total energy was supplied." | tee -a "$JOBNAME.lst"
+	fi
 	if TONTO_FINAL_WAVEFUNCTION_EXPORTS_AVAILABLE; then
 		export_final_wavefunction=true
 	fi
