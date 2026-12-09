@@ -230,8 +230,59 @@ deployments retain input-only preparation: use their bounded
 new compatible deployment. Do not launch a second equivalent family. Reuse
 requires verified identity and geometry, not simply a similar filename. Existing
 result directories are refused, and partial outputs remain for inspection.
-Graphical group assignment and automatic chemical model construction are still
-not provided.
+The group editor below can change explicit membership and joint probabilities
+in an existing general recipe. Automatic chemical model construction and
+generation of the unwrapped full-site union are still not provided.
+
+### Editing groups and joint populations
+
+In the input-preparation window, **Edit explicit groups and joint populations…**
+opens an input-only editor. Choose **Load general recipe…** to load
+`tonto_explicit_general_disorder_groups_v1`. This editor does not reinterpret a
+CIF, an implicit P1-group recipe, a SHELXL file or a fitted result as that schema.
+
+The first table lists every explicit full-site label, atomic number and
+unwrapped fractional position. These three fields are read-only. The coordinate
+display is shortened for readability; saving retains the original full-precision
+values. Enter an **Assembly** and **Group** for an alternative site. Leave both
+blank for a common atom present in every configuration. An entire CH3 group can
+therefore share one pair of identifiers rather than four independent populations.
+Atom identity, positions, image definitions, riding constraints and restraints
+are preserved; they are not reconstructed from the edited groups.
+
+The second table specifies **complete joint states**: one group choice in every
+assembly, followed by its probability. Add or remove states explicitly. Use
+**Update state-table assembly columns (preserve choices)** after changing the
+assembly list. Removing or renaming an assembly cannot silently discard existing
+choices: clear those cells explicitly first, then supply the new choices. Empty,
+unknown or duplicate states are rejected at saving. Probabilities must be finite,
+strictly between zero and one, and sum to one; the editor never normalizes them.
+Every declared group must occur in at least one state. Missing combinations are
+not generated and do not imply independent assemblies.
+
+For example, two binary assemblies can have the explicit joint probabilities
+$(0.35,0.15,0.15,0.35)$ for states $(a,a),(a,b),(b,a),(b,b)$. Each assembly has
+half-occupied alternatives, but their choices are correlated. Changing these to
+$(0.40,0.10,0.10,0.40)$ retains those marginals while changing the correlation.
+The native symmetry calculation, not the table size, determines the number of
+independent population parameters. Two symmetry-equivalent exclusive states may
+have fixed half probabilities and no free population parameter.
+
+Confirm the intended complete model and select **Save new recipe and return to
+preparation…**. Existing files are refused. Input CIF and reflection paths are
+made absolute so they still refer to the same files when the new recipe is saved
+elsewhere. Changed source recipes or referenced inputs require reloading. The
+saved file is **not yet a validated preparation or density**. The parent clears
+any earlier acceptance/confirmation and does not start a calculation.
+
+Next select the validated deployment, confirm the model again, and click
+**Prepare input files only**. Native checks still enforce site and whole-state
+symmetry, original CIF occupancies, composition, integer electrons and coexistence
+of riding-group references. A changed marginal inconsistent with the original CIF
+is refused; the editor does not silently rewrite that CIF. Chemically complete,
+neutral finite RHF molecules still require explicit confirmation. This facility
+does not enable periodic disorder, charge/spin inference, automatic molecular
+growing, or an unrestricted set of SHELXL AFIX/restraint codes.
 
 ### Starting or continuing HAR from verified sources
 
