@@ -354,6 +354,26 @@ for the two-Gaussian mixture. The alternating harmonic lobes are substantially
 reduced, but the mixture still has smaller extrema in this slice.
 ```
 
+```{figure} _static/native-overtone-cl-cloud-viewer.png
+:alt: Actual lamaGOET probability-cloud viewer showing the fitted Cl1 overtone distribution and the Cu1 bond direction.
+:width: 100%
+
+The **same native CuCl overtone endpoint** displayed in lamaGOET's probability-cloud
+viewer, not a reconstructed ellipsoid or an artist's sketch. Only Cl1 and Cu1
+are visible here to show the bond direction clearly; their fitted positions and
+the displacement distribution are unchanged. The 49³ display grid integrates
+to 1.000000 and the surface encloses 50.02% probability. Automatic display
+quadrature selects 32 phase points per nonzero axis, with a 32/64 surface-level
+change of $2.84\times10^{-10}$; it does not change the fitted parameters.
+```
+
+The enclosed 50% is **probability mass within one fitted displacement
+distribution**, not a 50% confidence region for its shape. The amplitude-boundary
+status and absence of ordinary boundary ESDs still apply. The equivalent
+second-moment ellipsoid can be selected in the same viewer, but does not show
+the complete non-Gaussian distribution. See the profiles below for alternative
+shapes compatible with the observations under the stated, uncalibrated criteria.
+
 The previous time-limited native attempt and other failed unrestricted
 fits remain failed records; they were not relabelled by this result.
 This is a new full-data native validation, **not** a repeat or expansion of

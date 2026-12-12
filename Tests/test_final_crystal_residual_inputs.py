@@ -16,7 +16,8 @@ class FinalResidualInputs(unittest.TestCase):
         text = runner.read_text(encoding="utf-8")
         names = ("GET_RESIDUALS", "READ_CRYSTAL_WFN",
                  "CRYSTAL_GRED_IMPORT_SUPPORTED", "CRYSTAL_GRED_TONTO_PROATOM_BASIS",
-                 "DISPERSION_COEF", "PREPARE_DISPERSION_COEFFICIENTS")
+                 "DISPERSION_COEF", "PREPARE_DISPERSION_COEFFICIENTS",
+                 "LAMBDA_HALF_DISPERSION_COEF")
         definitions = "\n".join(name + "(){\n" + function_body(text, name)
                                 for name in names)
         # Stop at the executable boundary, after writing the actual input.

@@ -55,6 +55,40 @@ class Transactions(unittest.TestCase):
         self.assertFalse(Path('job.out').exists())
         self.assertEqual((self.folder/'previous.out').read_text(),'previous SCF ENDED')
 
+    def test_source_failure_retains_reason_and_does_not_prepare_or_launch(self):
+        # A formerly valid source must not survive a failed new certification.
+        cr.save(self.provenance,dict(status='verified_source_pair',source_pair_file='stale'))
+        with patch.object(cr.provenance,'plain_input',return_value='fixture'), \
+             patch.object(cr,'validated_scope',side_effect=ValueError('Outside validated spin settings')), \
+             patch.object(cr,'prepare_pair') as make_pair, \
+             patch.object(cr.subprocess,'run') as launch:
+            with self.assertRaisesRegex(ValueError,'Outside validated spin settings'):
+                cr.record_source('job','fixture|2')
+            rejected=json.loads(self.provenance.read_text())
+            self.assertEqual(rejected['status'],'invalid_no_completed_source_pair')
+            self.assertEqual(rejected['failure_stage'],'source_certification')
+            with self.assertRaisesRegex(ValueError,'Outside validated spin settings'):
+                cr.prepare('job','fixture|2')
+            make_pair.assert_not_called();launch.assert_not_called()
+        self.assertEqual(json.loads(self.meta.read_text())['status'],'invalid_no_candidate')
+        self.assertEqual(Path('job.d12').read_bytes(),self.cold)
+        self.assertEqual(Path('job.f9').read_bytes(),b'original source 9')
+
+    def test_legacy_invalid_or_incomplete_source_records_have_actionable_refusals(self):
+        cases=[(dict(status='invalid_no_completed_source_pair'),'preceding certification warning'),
+               (dict(status='verified_source_pair'),'provenance or checksum')]
+        incomplete=dict(status='verified_source_pair',version=3,method='GUESSYMP')
+        incomplete['payload_sha256']=cr.common.payload_hash(incomplete)
+        cases.append((incomplete,'missing its reducible-density path'))
+        for record,message in cases:
+            with self.subTest(record=record),patch.object(cr,'runtime') as runtime:
+                cr.save(self.provenance,record)
+                with self.assertRaisesRegex(ValueError,message):cr.prepare('job','fixture|2')
+                runtime.assert_not_called()
+        self.provenance.unlink()
+        with self.assertRaisesRegex(ValueError,'No previous successful SCF'):
+            cr.prepare('job','fixture|2')
+
     def test_only_supported_refusal_rolls_back_byte_exact_and_preserves_logs(self):
         self.promote();Path('job.out').write_text(REFUSAL)
         (self.base/'job.scf-wrapper.log').write_text('wrapper failure log')

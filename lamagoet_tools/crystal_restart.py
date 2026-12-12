@@ -202,6 +202,17 @@ def prepare_pair(job,base,properties,validation_scope='natrolite_closed_shell',a
 
 def record_source(job,config,import_receipt=None):
     base,path,_=paths(job);save(path,dict(status='invalid_no_completed_source_pair'))
+    try:
+        _record_source(job,config,import_receipt,base,path)
+    except Exception as exc:
+        # A failed certification must invalidate an older successful source,
+        # but retain its actual refusal instead of leaving a missing-key error
+        # for the next HAR cycle. No partial pair can become a restart source.
+        save(path,dict(status='invalid_no_completed_source_pair',
+                       reason=str(exc),failure_stage='source_certification'))
+        raise
+
+def _record_source(job,config,import_receipt,base,path):
     context,_,properties=runtime(config)
     submitted=Path(job+'.d12').read_text();plain=provenance.plain_input(submitted)
     scope=validated_scope(plain,context)
@@ -237,8 +248,19 @@ def adopt(job,config,receipt):
 
 def prepare(job,config):
     base,path,candidate_path=paths(job);save(candidate_path,dict(status='invalid_no_candidate'))
+    require(path.is_file(),'No previous successful SCF has a certified GUESSYMP source pair')
+    record=json.loads(path.read_text())
+    require(isinstance(record,dict),'Invalid GUESSYMP source-pair record')
+    require(record.get('status')=='verified_source_pair',
+            'Previous SCF guess was not certified: '+str(record.get('reason') or
+            'no completed source pair; inspect the preceding certification warning'))
+    require(record.get('version')==3 and record.get('method')=='GUESSYMP' and
+            record.get('payload_sha256')==common.payload_hash(record),
+            'Invalid GUESSYMP source-pair provenance or checksum')
+    require(isinstance(record.get('source_pair_file'),str) and bool(record['source_pair_file']),
+            'Certified GUESSYMP source pair is missing its reducible-density path')
+    source13=owned(record['source_pair_file'],base)
     context,_,_=runtime(config)
-    record=json.loads(path.read_text());source13=owned(record['source_pair_file'],base)
     current=Path(job+'.d12').read_text();atoms,evidence=identities(job,Path(job+'.d12'))
     validated_scope(current,context)
     deck,audit=provenance.prepare(record,current,atoms,Path(job+'.f9'),source13,context)
