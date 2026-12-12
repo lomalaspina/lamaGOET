@@ -23,15 +23,15 @@ def model_paths(path):
     if path.stat().st_size > 40 * 1024 * 1024:
         raise ValueError("Model artifact exceeds the viewer size limit")
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("schema") != "tonto.multi-angular-adp":
+    if data.get("schema") not in {"tonto.multi-angular-adp", "tonto.multi-positive-adp"}:
         return [(str(data.get("target_label", "Target")), path)]
     if data.get("version") != 1 or not isinstance(data.get("targets"), list) or not 1 <= len(data["targets"]) <= 64:
-        raise ValueError("Invalid joint angular model manifest")
+        raise ValueError("Invalid joint displacement model manifest")
     result, labels = [], set()
     for row in data["targets"]:
         label, name = row.get("target_label"), row.get("model_file")
         if not isinstance(label, str) or not label or label in labels:
-            raise ValueError("Missing or repeated joint angular target label")
+            raise ValueError("Missing or repeated joint displacement target label")
         if not isinstance(name, str) or not name or Path(name).name != name or "\\" in name:
             raise ValueError("Joint model entries must be sibling artifact filenames")
         target = (path.parent/name).resolve()

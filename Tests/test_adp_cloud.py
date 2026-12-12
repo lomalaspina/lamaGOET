@@ -40,13 +40,16 @@ class CloudTests(unittest.TestCase):
             (root/'second.json').write_text(json.dumps(second))
             manifest = dict(schema='tonto.multi-angular-adp',version=1,targets=[
                 dict(target_label='Cl1',model_file='first.json'),dict(target_label='H5',model_file='second.json')])
-            path=root/'curved.model.json';path.write_text(json.dumps(manifest))
-            self.assertEqual([label for label,_ in model_paths(path)], ['Cl1','H5'])
-            with patch.object(AdpCloudDialog, 'rebuild'):
-                dialog=AdpCloudDialog(path)
-                dialog.target_selector.setCurrentIndex(1)
-                self.assertEqual(dialog.model.data['target_label'], 'H5')
-                dialog.close()
+            path=root/'curved.model.json'
+            for schema in ('tonto.multi-angular-adp', 'tonto.multi-positive-adp'):
+                with self.subTest(schema=schema):
+                    manifest['schema']=schema;path.write_text(json.dumps(manifest))
+                    self.assertEqual([label for label,_ in model_paths(path)], ['Cl1','H5'])
+                    with patch.object(AdpCloudDialog, 'rebuild'):
+                        dialog=AdpCloudDialog(path)
+                        dialog.target_selector.setCurrentIndex(1)
+                        self.assertEqual(dialog.model.data['target_label'], 'H5')
+                        dialog.close()
             for name in ('../outside.json', str(root/'first.json'), 'missing.json', 'curved.model.json'):
                 bad=copy.deepcopy(manifest);bad['targets'][0]['model_file']=name
                 path.write_text(json.dumps(bad))

@@ -23,6 +23,9 @@ ADAPTED_SHA='fd7362164a426c48e205580c5f3fac36f7ee256d5828e47dfd43102ba6719cf2'
 # hash: they are checked independently against the preceding source geometry.
 NATROLITE_INVARIANTS_SHA='5942869cf8947144fe539877616e4e99977dfab69ef49a971302bf1c705d5a58'
 SERIAL_UKS_INVARIANTS_SHA='a0037bcfe8022a2d961947dcf2a1374609f8565bf4a50aaecda7f6e689fb74ed'
+# Serial Co/V: unchanged-geometry and saved HAR8->9 charge/spin controls pass.
+# HAR7->8 is a documented pre-SCF missing-vector refusal, not a passing test.
+SERIAL_CO_UKS_INVARIANTS_SHA='372db80eeef69811ee22be9984446d79b82790a34124559532fc5b1fd83346d1'
 BAD_COPY=' cp -f $INPDIR/"$F9PREFIX".f13 ${n}:$TMPDIR/fort.13'
 GOOD_COPY=' cp -f $INPDIR/"$F9PREFIX".f13 $TMPDIR/fort.13'
 require=contract.require
@@ -317,7 +320,8 @@ def rollback_missing_vector(job,config):
 def validated_scope(plain,context=None):
     signature=hashlib.sha256(json.dumps(contract.parse(plain).invariants(),separators=(',',':')).encode()).hexdigest()
     supported={NATROLITE_INVARIANTS_SHA:('natrolite_closed_shell',2),
-               SERIAL_UKS_INVARIANTS_SHA:('tetragonal_serial_uks',1)}
+               SERIAL_UKS_INVARIANTS_SHA:('tetragonal_serial_uks',1),
+               SERIAL_CO_UKS_INVARIANTS_SHA:('tetragonal_co_serial_uks',1)}
     require(signature in supported,'Changed-geometry reuse is outside the validated cell/basis/spin/SCF settings')
     name,nproc=supported[signature]
     require(context is None or context['nproc']==nproc,'This physical input has not been validated at the requested processor count')

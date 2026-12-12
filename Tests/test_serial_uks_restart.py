@@ -78,6 +78,23 @@ class SerialUKS(unittest.TestCase):
                   {'dimensions':dict(atoms=27,shells=206,AOs=465)}):
     with self.subTest(change=change),self.assertRaises(ValueError):gc.verify_source_pair(dict(r,**change),w,d)
 
+ def test_co_scope_has_its_own_spin_normalization_and_serial_requirement(self):
+  signature=hashlib.sha256(json.dumps(rc.parse(DECK).invariants(),separators=(',',':')).encode()).hexdigest()
+  with patch.object(cr,'SERIAL_CO_UKS_INVARIANTS_SHA',signature):
+   self.assertEqual(cr.validated_scope(DECK,{'nproc':1}),'tetragonal_co_serial_uks')
+   with self.assertRaises(ValueError):cr.validated_scope(DECK,{'nproc':2})
+   with self.assertRaises(ValueError):cr.validated_scope(DECK.replace('PBE0','PBE'),{'nproc':1})
+  with tempfile.TemporaryDirectory() as tmp:
+   w=Path(tmp)/'9';d=Path(tmp)/'13';w.write_bytes(b'wave');d.write_bytes(b'density')
+   r=dict(status='pass_source_pair',source_unchanged=True,clean_properties_completion=True,
+          no_SCF=True,exit_code=0,source_sha256=cr.sha(w),reducible_sha256=cr.sha(d),
+          validation_scope='tetragonal_co_serial_uks',dimensions=dict(atoms=27,shells=206,AOs=464),
+          F000=[223.,0.],spin_F000=[5.,0.],n_spin=2)
+   gc.verify_source_pair(r,w,d)
+   for change in ({'F000':[224.,0.]},{'spin_F000':[4.,0.]},{'n_spin':1},
+                  {'validation_scope':'tetragonal_serial_uks'},{'source_unchanged':False}):
+    with self.subTest(change=change),self.assertRaises(ValueError):gc.verify_source_pair(dict(r,**change),w,d)
+
  def test_serial_runtime_uses_serial_hash_and_no_vendor_patch(self):
   with tempfile.TemporaryDirectory() as tmp:
    base=Path(tmp);runner=base/'runcry23';runner.write_bytes(b'serial driver')

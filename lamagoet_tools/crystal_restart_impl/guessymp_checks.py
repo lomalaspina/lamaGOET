@@ -22,7 +22,8 @@ def verify_source_pair(record,wavefunction,reducible):
     r.require(record.get('reducible_sha256')==sha(reducible), 'Reducible density changed')
     scope=record.get('validation_scope','natrolite_closed_shell')
     limits={'natrolite_closed_shell':(dict(atoms=46,shells=360,AOs=776),380.,1,0.),
-            'tetragonal_serial_uks':(dict(atoms=27,shells=206,AOs=464),224.,2,4.)}
+            'tetragonal_serial_uks':(dict(atoms=27,shells=206,AOs=464),224.,2,4.),
+            'tetragonal_co_serial_uks':(dict(atoms=27,shells=206,AOs=464),223.,2,5.)}
     r.require(scope in limits,'Unknown source-pair validation scope')
     dimensions,electrons,nspin,spin=limits[scope]
     r.require(record.get('dimensions')==dimensions,'Source dimensions differ from the validation scope')

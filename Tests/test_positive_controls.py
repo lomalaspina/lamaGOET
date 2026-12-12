@@ -47,7 +47,7 @@ class PositiveOptionsTest(unittest.TestCase):
         for model in ('shared_u_mixture','independent_overtone'):
             for key,value in [('POSITIVE_TARGET',''),('REFANHARM','true'),('CURVED_LOCAL_U_CONFIRMED','false'),
                               ('CURVED_ADDITIONAL_TARGETS','[{}]'),('TONTO_REFINEMENT_TARGET','f'),
-                              ('H_POSITION_MODEL','riding'),('XCW','true'),('EXTI','true')]:
+                              ('H_POSITION_MODEL','riding'),('XCW','true'),('EXTI','true'),('LAMBDA_HALF','true')]:
                 with self.subTest(model=model,key=key),self.assertRaises(ValueError):validate_options(self.options(model,**{key:value}))
     def test_prepare_and_input_preservation(self):
         for model in ('shared_u_mixture','independent_overtone'):

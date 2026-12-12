@@ -243,6 +243,8 @@ def validate_options(o):
         raise ValueError("Multi-harmonic angular refinement supports sigma or SHELXL weights")
     if enabled(o.get("EXTI")):
         raise ValueError("Multi-harmonic angular refinement currently requires zero fixed extinction")
+    if enabled(o.get("LAMBDA_HALF")):
+        raise ValueError("These separate non-Gaussian ADP routes do not yet support lambda/2 contamination; it must not be silently ignored")
     if o.get("H_POSITION_MODEL", "refine") not in {"refine", "free", "fixed"}:
         raise ValueError("Multi-harmonic angular refinement does not yet support riding H atoms")
     for key in ("REFANHARM", "REFNOTHING", "REFUISO", "POSONLY", "ADPSONLY", "XWR", "XCW",

@@ -137,7 +137,7 @@ For unchanged inputs, lamaGOET retains the checksum- and provenance-guarded
 whitespace and the `GUESSP` keyword.
 
 For changed geometries, a separate, narrowly validated **GUESSYMP** route has
-two supported scopes:
+three supported scopes:
 
 - The tested closed-shell Natrolite PBE0 setup, using **two MPI ranks**.
 - The tested tetragonal Ni/V-phosphate unrestricted PBE0 setup, using **one
@@ -145,6 +145,11 @@ two supported scopes:
   `POB-TZVP-REV2`, `SHRINK 4 4`, `TOLINTEG 8 8 8 8 16`, `TOLDEE 9`, and
   `SPINLOCK 4 30`. Its source has 27 primitive-cell atoms, 206 shells,
   464 basis functions, 224 electrons and alpha-minus-beta population 4.
+- The tested tetragonal Co/V-phosphate unrestricted PBE0 setup, also using
+  **one serial process**: space group 87, cell $a=6.25550$, $c=13.38984$
+  Angstrom, the same basis/shrink/integral/energy settings as above, and
+  `SPINLOCK 5 30`. Its source has 27 primitive-cell atoms, 206 shells,
+  464 basis functions, 223 electrons and alpha-minus-beta population 5.
 
 Each scope requires the exact validated cell, space group, ordered elements,
 basis and SCF settings, and the validated CRYSTAL23 v1.0.1 Linux binaries and
@@ -173,7 +178,7 @@ tests support this scoped acceleration, not a guarantee for every geometry.
 The larger tested LM update was refused by CRYSTAL with `PGGP: G-VECTOR NOT
 FOUND IN PREVIOUS DENSITY MATRIX` **before any SCF iteration**.
 
-For the serial unrestricted case, an unchanged-geometry restart took 2 SCF
+For the serial Ni/V unrestricted case, an unchanged-geometry restart took 2 SCF
 iterations versus 23 in the saved calculation started from scratch. A small changed-geometry
 step took 5 versus 24. Both charge and spin normalization, charge/spin structure
 factors, and total/alpha/beta/spin density comparisons were checked. The larger
@@ -194,6 +199,17 @@ passing. The original failed comparisons remain recorded. No acceptance
 tolerance was relaxed, no failed reference was relabelled as passing, and
 lamaGOET does **not** silently increase the user's `TOLDEE` setting. Energy
 convergence alone is not a certificate of a more stringent density accuracy.
+
+For Co/V, an unchanged-geometry control and the saved HAR cycle-8-to-9
+geometry change passed the same original gates without tightening the reference
+or relaxing acceptance criteria. The changed-geometry restart mapped all
+13,389 destination lattice vectors; its energy differed from the saved
+fresh-SCF result by $1.00\times10^{-9}$ hartree. Total, spin, alpha and beta
+density relative L2 errors were at most $7.88\times10^{-7}$, and both charge
+and spin factor checks passed. In contrast, cycle 7 to 8 was refused before
+SCF because only 13,388 of 13,389 required vectors mapped. Consecutive HAR
+cycles are therefore **not automatically compatible**. That failed transition
+remains a failure record; the narrowly classified fresh-SCF retry below applies.
 
 For exactly that pre-SCF missing-vector refusal, lamaGOET preserves the failed
 output and launcher log, restores the original input without a restart guess
