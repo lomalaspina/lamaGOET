@@ -43,6 +43,53 @@ the ELMO route invokes it, the [GAMESS-US program
 paper](https://doi.org/10.1063/5.0005188). Full citations and reporting rules
 are collected in {doc}`references`.
 
+## Saving atomic factors and trying a different refinement
+
+Use this for molecular or periodic HAR when you want to compare structural
+models with the **same electronic partition**.
+
+1. During a normal HAR select **Save atomic scattering factors in every
+   Tonto cycle folder**. Run the job as usual, using one Tonto process.
+   The electronic calculations and the HAR loop still run. For example,
+   step 3 of job `example` writes `3.tonto_cycle.example/3.example.tsf`.
+   When Tonto computes multiple partitions inside one invocation, look
+   for `3.example.tsf.part-2.tsf`, `3.example.tsf.part-3.tsf`, etc. in
+   that folder. Files are not overwritten. Check available disk space:
+   the complex array alone takes 16 bytes per unique atom per scattering vector.
+2. To test any saved step, open the job, select **One refinement from saved
+   atomic factors — no new SCF**, and choose the corresponding `.tsf`.
+   Keep the matching reflection data, wavelength and dispersion settings for
+   a like-for-like comparison. The starting cell, sites, occupancies and
+   displacement tensors come from the **selected partition**, not the
+   currently displayed CIF or the coordinates at the end of that step.
+3. Change the structural refinement settings and run. One fit can take
+   many least-squares iterations, but it does not launch any electronic
+   calculation or repartition the density. Inspect the new
+   `JOBNAME.fixed.XXXXXXXX` folder, including the options snapshot,
+   input checksums, `reference.cif`, and fit output. Check convergence
+   before interpreting a result; a saved partition is not a certificate
+   that the fit which followed it converged.
+
+The table contains complex **atomic** contributions before thermal motion
+and dispersion. An FCF contains summed structure factors and cannot replace
+this file. The ordinary fit uses the structural settings, including
+hydrogen treatment, fixed atoms, harmonic or Gram–Charlier ADPs, target,
+weights, solver, extinction and dispersion, subject to their normal
+compatibility rules. Multi-harmonic angular, Lissajous, shared-U mixture
+and independent overtone fits use their own native joint solvers and
+restrictions. Choosing a table does not make an unsupported combination
+valid or turn these fits into conventional Gram–Charlier refinements.
+
+Use a matching Tonto build and a conventional in-memory HAR partition.
+This is not a wavefunction or a real-space density: it cannot replace a
+new SCF for XCW, observed-density reconstruction or wavefunction exports.
+The table is checked for corruption, cell, symmetry, site identities and
+reciprocal-space coverage. Reflections can be reordered or omitted; a
+request for an unavailable scattering vector stops the fit. If necessary
+save a new partition with wider coverage. In particular, changing the
+structural model does **not** update the electronic density. For a final
+self-consistent HAR, run the chosen model through the full HAR loop.
+
 ## Molecular HAR cycle
 
 For an external molecular program, lamaGOET performs:

@@ -1268,6 +1268,22 @@ class MainWindow(QMainWindow):
         hydrogen_layout.addWidget(self.h_adp)
         refinement_form.addRow(hydrogen_row)
 
+        self.save_factors = QCheckBox("Save atomic scattering factors in every Tonto cycle folder")
+        self.replay_factors = QCheckBox("One refinement from saved atomic factors — no new SCF")
+        refinement_form.addRow(self.save_factors)
+        refinement_form.addRow(self.replay_factors)
+        self.factor_file = QLineEdit()
+        self.factor_file.setPlaceholderText("Tonto atomic factors (*.tsf)")
+        self.factor_browse = QPushButton("Browse…")
+        self.factor_browse.clicked.connect(self._choose_factors)
+        factor_row = QHBoxLayout()
+        factor_row.addWidget(self.factor_file)
+        factor_row.addWidget(self.factor_browse)
+        refinement_form.addRow(factor_row)
+        self.factor_note = QLabel()
+        self.factor_note.setWordWrap(True)
+        refinement_form.addRow(self.factor_note)
+
         anharmonic_row = QWidget()
         anharmonic_layout = QHBoxLayout(anharmonic_row)
         anharmonic_layout.setContentsMargins(0, 0, 0, 0)
@@ -1293,6 +1309,9 @@ class MainWindow(QMainWindow):
         self.curved_controls = CurvedControls()
         self.curved_controls.structure_loader = self._angular_input_structure
         refinement_form.addRow(self.curved_controls)
+        self.save_factors.toggled.connect(self._factor_mode_changed)
+        self.replay_factors.toggled.connect(self._factor_mode_changed)
+        self._factor_mode_changed()
         self.anharmonic_h_warning = QLabel(
             "IAM warning: anisotropic H ADPs are normally poorly determined "
             "by a spherical independent-atom model. This does not prohibit "
@@ -2792,6 +2811,10 @@ class MainWindow(QMainWindow):
         self.fourth_order.setChecked(self._bool_option("FOURTHORD"))
         self.gc_groups.load(self._option("ANHARMONIC_GROUPS_JSON"))
         self.curved_controls.load(self.saved_options)
+        self.factor_file.setText(self._option("FACTOR_FILE"))
+        self.save_factors.setChecked(self._option("FACTOR_MODE") == "save")
+        self.replay_factors.setChecked(self._option("FACTOR_MODE") == "replay")
+        self._factor_mode_changed()
         self.output_anharmonic_pdf_cubes.setChecked(
             self._bool_option("OUTPUT_ANHARMONIC_PDF_CUBES")
         )
@@ -3288,6 +3311,26 @@ class MainWindow(QMainWindow):
         explicit_enabled = self.explicit_molecules.isChecked()
         self.explicit_radius.setEnabled(explicit_enabled)
         self.complete_explicit_molecules.setEnabled(explicit_enabled)
+
+    def _choose_factors(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose Tonto atomic factors",
+            str(self.option_path.parent), "Atomic factors (*.tsf)", options=_dialog_options())
+        if path:
+            self.factor_file.setText(path)
+
+    def _factor_mode_changed(self):
+        replay = self.replay_factors.isChecked()
+        self.save_factors.setEnabled(not replay)
+        self.factor_file.setVisible(replay)
+        self.factor_browse.setVisible(replay)
+        self.factor_note.setVisible(replay or self.save_factors.isChecked())
+        self.factor_note.setText(
+            "Uses the saved reference geometry and U, not the open CIF. Choose matching "
+            "reflections and change the refinement controls. One structural fit, "
+            "with no electronic calculation. Results go to a new folder." if replay else
+            "Normal HAR, plus a .tsf file for each in-memory partition. Use one Tonto process.")
+        self.curved_controls.saved_partition = replay
+        self.curved_controls._changed()
 
     def _refinement_controls_changed(self) -> None:
         self.curved_controls.set_job_context(self.program.currentData(),
@@ -5120,6 +5163,12 @@ class MainWindow(QMainWindow):
                 }
             )
         result.update(self.curved_controls.values())
+        result.update(FACTOR_MODE="replay" if self.replay_factors.isChecked() else
+                      "save" if self.save_factors.isChecked() else "off",
+                      FACTOR_FILE=self.factor_file.text().strip())
+        if result["FACTOR_MODE"] != "off":
+            from .saved_factors import validate
+            validate(result)
         validate_curved_options(result)
         from .qc_reuse import validate_options as validate_qc_reuse
         validate_qc_reuse(result, self.option_path.parent)

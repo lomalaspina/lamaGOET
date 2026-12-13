@@ -26,6 +26,15 @@ class CubeFeatureTests(unittest.TestCase):
             cube=Path(d)/'r.cube'
             cube.write_text('one\ntwo\n0 0 0 0\n2 1 0 0\n2 0 1 0\n2 0 0 1\n-1 -1 -1 -1 1 1 1 1\n')
             dialog=ResidualCubeDialog(cube)
+            self.assertIn('raw values',dialog.extrema.text())
+            dialog.units.setCurrentIndex(1)
+            self.assertIn(f'Minimum: {-1/BOHR**3:.8g}',dialog.extrema.text())
+            self.assertIn(f'Maximum: {1/BOHR**3:.8g}',dialog.extrema.text())
+            dialog.units.setCurrentIndex(2)
+            dialog.isovalue.setValue(2.0)
+            self.assertIn('Minimum: -1',dialog.extrema.text())
+            self.assertIn('Maximum: 1',dialog.extrema.text())
+            self.assertIn('e/Å³',dialog.extrema.text())
             ref=weakref.ref(dialog);dialog.close();del dialog
             self.assertIsNone(ref(), 'A child-button callback retained the closed residual dialog')
 

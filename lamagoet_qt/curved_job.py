@@ -269,6 +269,10 @@ def validate_options(o):
         for suffix in "ABCDEF":
             number(o[f"SHELXL_WEIGHT_{suffix}"])
     source = o.get("CURVED_ELECTRONIC_SOURCE", "iam")
+    if o.get('FACTOR_MODE') == 'replay':
+        if source != 'current_har':
+            raise ValueError('Saved factors require the native static HAR adapter')
+        return
     if source == 'current_har':
         if not is_positive and (o['CURVED_MODEL'] != 'free_surface' or
                                 any(row['model'] != 'free_surface' for row in angular_targets(o))):

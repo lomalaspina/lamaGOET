@@ -104,7 +104,7 @@ _lamagoet_archive_anharmonic_pdf_cubes() {
 # all legacy backends continue through this runner unchanged.
 if [[ -f job_options.txt ]]; then
 	source ./job_options.txt
-	if [[ "${CURVED_MODEL:-off}" != "off" && "${CURVED_ELECTRONIC_SOURCE:-}" == current_har ]]; then
+	if [[ "${FACTOR_MODE:-off}" == replay || ( "${CURVED_MODEL:-off}" != "off" && "${CURVED_ELECTRONIC_SOURCE:-}" == current_har ) ]]; then
 		exec bash "${LAMAGOET_MONOLITHIC:-$_lamagoet_env_dir/lamaGOET.sh}" --run-job-options "$PWD/job_options.txt"
 	elif [[ "${CURVED_MODEL:-off}" != "off" ]]; then
 		exec python3 "$_lamagoet_env_dir/curved_refinement.py" --job-options "$PWD/job_options.txt"
@@ -2462,6 +2462,11 @@ SCF_TO_TONTO(){
 	J=$[ $J + 1 ]
 	echo "Running Tonto, cycle number $J" 
 	unset LAMAGOET_FIRST_FIT_CIF LAMAGOET_FIRST_FIT_FCHK LAMAGOET_FIRST_FIT_MOLDEN LAMAGOET_INITIAL_CRYSTAL LAMAGOET_ELMO_INITIAL_FIT
+	if [[ "${FACTOR_MODE:-off}" == save && "${_joint_positive_har:-false}" != true ]] &&
+	   grep -Eiq '^[[:space:]]*(ha_fit|refine_hirshfeld_atoms|fit_hirshfeld_atoms)[[:space:]]*$' stdin; then
+		local TONTO_SAVE_FACTORS
+		_lamagoet_factor_path || exit 2
+	fi
         if [[ "$NUMPROCTONTO" != "1" ]]; then
 		mpirun -n $NUMPROCTONTO $TONTO	
 	else
@@ -5296,6 +5301,9 @@ fi
 
 source ./job_options.txt
 VALIDATE_TONTO_SOLVER_CAPABILITY || exit 2
+if [[ "${FACTOR_MODE:-off}" != off ]]; then
+    source "$_lamagoet_env_dir/lamagoet_saved_factors.sh" || exit 2
+fi
 if [[ -n "${QC_REUSE_DIRECTORY:-}" ]]; then
     PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" python3 -m lamagoet_qt.qc_reuse check-options \
         --options ./job_options.txt --destination . || exit 2

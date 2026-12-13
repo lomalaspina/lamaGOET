@@ -20,6 +20,8 @@ OPTION_DEFAULTS: dict[str, str] = {
     "ACCURACY": "extreme",
     "ADDNUCINTER": "false",
     "ADPSONLY": "false",
+    "FACTOR_MODE": "off",
+    "FACTOR_FILE": "",
     "ANHARMATOMS": "",
     "ANHARMONIC_GROUPS_JSON": "",
     "ANHARMONIC_PDF_CUBE_ATOMS": "",

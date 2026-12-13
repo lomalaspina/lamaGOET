@@ -66,6 +66,19 @@ are stable. Report the units and sign convention. In particular:
 
 ## Residual-density and Hirshfeld-atom cubes
 
+The residual cube viewer reports the **minimum and maximum over the entire
+loaded grid**, not just the visible surfaces or the current slice.
+Changing the isovalue does not change those extrema. Check the indicated
+units: if the units are unknown the viewer reports raw grid values.
+
+For Gram–Charlier refinements use a current Tonto build for **both** the
+fit and subsequent map generation. It preserves high-precision third- and
+fourth-order coefficients and transforms the tensors when growing symmetry
+images. Reopening a file in which the coefficients had already been rounded
+cannot recover their original precision. For an older job compare the map
+against the corresponding fitted FCF or regenerate it using the original
+full-precision coefficients.
+
 The standard final residual cube, optional nominal FMAP 2 coefficient
 comparison, and optional Hirshfeld-atom cubes are separate from the legacy
 plot types and have stronger regression coverage. Use a cube viewer and verify

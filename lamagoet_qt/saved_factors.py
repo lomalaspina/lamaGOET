@@ -1,0 +1,132 @@
+"""Replay a static atomic partition. No job scripts or paths are read from the file."""
+import argparse
+import math
+from pathlib import Path
+import re
+import struct
+import zlib
+import numpy as np
+
+from .cube_grid import ELEMENTS
+from .job_options import load_job_options
+
+_HEADER = struct.Struct("<32s4i128s128s9d")
+_ATOM = struct.Struct("<128s2i13d")
+_BOHR = .5291772108  # Tonto's conversion, not the displayer's rounded value
+
+
+def geometry(path):
+    """Recover the exact reference frame; native code independently verifies it."""
+    with Path(path).open('rb') as stream:
+        size = stream.seek(0, 2)
+        if size < _HEADER.size + 4:
+            raise ValueError('Incomplete atomic factor file')
+        stream.seek(0)
+        magic, n, count, ops, ns, group, partition, *cell = _HEADER.unpack(stream.read(_HEADER.size))
+        if (magic.rstrip() != b'TONTO_ATOMIC_FF_V1_BOHR' or min(n, count, ops) < 1
+                or count > 100000 or ns != ops * 16 or
+                size != _HEADER.size + 4 + count * _ATOM.size + ns * 8 + (24 + 16 * count) * n):
+            raise ValueError('Invalid or incompatible Tonto atomic factor file')
+        stream.seek(0)
+        left, crc = size - 4, 0
+        while left:
+            block = stream.read(min(left, 1048576))
+            if not block:
+                raise ValueError('Incomplete atomic factor file')
+            left -= len(block)
+            crc = zlib.crc32(block, crc)
+        if stream.read() != struct.pack('<I', crc):
+            raise ValueError('Saved atomic factor checksum failed')
+        stream.seek(_HEADER.size)
+        group = group.decode('ascii').strip()
+        if not re.fullmatch(r'[a-zA-Z0-9/ :.+_()-]+', group):
+            raise ValueError('Unsupported Hermann–Mauguin setting')
+        d = np.array(cell).reshape(3, 3).T
+        inverse = np.linalg.inv(d)
+        lengths = np.linalg.norm(d, axis=0)
+        unit = d / lengths
+        axes = inverse / np.linalg.norm(inverse, axis=1)[:, None]
+        data = ['data_fixed_partition', f"_symmetry_space_group_name_H-M '{group}'"]
+        for i, name in enumerate('abc'):
+            data.append(f'_cell_length_{name} {lengths[i]*_BOHR:.16g}')
+        for i, name in enumerate(('alpha', 'beta', 'gamma')):
+            angle = math.degrees(math.acos(unit[:, (i+1)%3] @ unit[:, (i+2)%3]))
+            data.append(f'_cell_angle_{name} {angle:.16g}')
+        data += ['loop_'] + ['_atom_site_' + name for name in (
+            'label', 'type_symbol', 'fract_x', 'fract_y', 'fract_z',
+            'U_iso_or_equiv', 'adp_type', 'occupancy')]
+        adps = ['loop_', '_atom_site_aniso_label'] + [
+            '_atom_site_aniso_U_' + ij for ij in ('11','22','33','12','13','23')]
+        labels = set()
+        for _ in range(count):
+            raw, z, mult, occ, *values = _ATOM.unpack(stream.read(_ATOM.size))
+            label = raw.decode('ascii').strip()
+            if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_'.()+-]*", label)
+                    or label.casefold() in labels or not 0 < z < len(ELEMENTS)
+                    or mult < 1 or not np.isfinite([occ, *values]).all()):
+                raise ValueError('Invalid, duplicate or unsupported atomic factor label/site')
+            labels.add(label.casefold())
+            xyz = inverse @ values[:3]
+            tensor = np.array(values[3:]).reshape(3,3) * _BOHR**2
+            u = axes @ tensor @ axes.T
+            data.append(' '.join([label, ELEMENTS[z], *(f'{v:.16g}' for v in xyz),
+                                  f'{tensor.trace()/3:.16g}', 'Uani', f'{occ:.16g}']))
+            adps.append(label + ' ' + ' '.join(f'{u[i,j]:.16g}' for i,j in
+                                              [(0,0),(1,1),(2,2),(0,1),(0,2),(1,2)]))
+        return '\n'.join(data + adps) + '\n'
+
+
+def validate(options):
+    if options.get('FACTOR_MODE', 'off') not in ('save', 'replay'):
+        raise ValueError('Unknown saved factor mode')
+    from .curved_job import enabled
+    for key in ('ONLYIAMTONTO', 'XCWONLY', 'XCW', 'XWR', 'POWDER_HAR', 'PLOT_TONTO'):
+        if enabled(options.get(key)):
+            raise ValueError(f'{key} is not a rigid-atom HAR refinement')
+    if options.get('PARTITION_MODEL') in ('observed', 'oc-observed'):
+        raise ValueError('Observed-density reconstruction cannot be replaced by static factors')
+    if options['FACTOR_MODE'] == 'save':
+        if (options.get('CURVED_MODEL', 'off') != 'off'
+                and options.get('CURVED_ELECTRONIC_SOURCE') != 'current_har'):
+            raise ValueError('Save factors in a normal HAR or a current-density joint HAR, not a standalone ADP job')
+        if int(options.get('NUMPROCTONTO', 1)) != 1:
+            raise ValueError('Use one Tonto process when saving atomic factors')
+        return
+    if not options.get('FACTOR_FILE'):
+        raise ValueError('Choose the saved Tonto atomic factor file')
+    if options.get('QC_REUSE_DIRECTORY'):
+        raise ValueError('Choose either a QC archive or saved factors, not both')
+    for key in ('FINITE_WAVEFUNCTION_EXPORT', 'PERIODIC_WAVEFUNCTION_EXPORT', 'OUTPUT_HIRSHFELD_ATOM_CUBES'):
+        if enabled(options.get(key)):
+            raise ValueError(f'{key} requires a wavefunction or density, not just atomic factors')
+
+
+def prepare(options, source):
+    """Build only trusted data, never executable input supplied by an archive."""
+    from .curved_job import validate_options, make_namelist, resolve_angular_geometry
+    from .crystal import CrystalStructure
+    options = dict(options, CURVED_ELECTRONIC_SOURCE='current_har')
+    validate(options)
+    validate_options(options)
+    cif = Path('reference.cif')
+    with cif.open('x') as stream:
+        stream.write(geometry(source))
+    model = options['CURVED_MODEL']
+    if model == 'off':
+        return
+    targets = None
+    if model not in ('lissajous', 'shared_u_mixture', 'independent_overtone'):
+        targets = resolve_angular_geometry(options, CrystalStructure.from_cif(cif))
+    with Path('model.nml').open('x') as stream:
+        stream.write(make_namelist(options, targets))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('options', type=Path)
+    parser.add_argument('source', type=Path)
+    args = parser.parse_args()
+    try:
+        prepare(load_job_options(args.options), args.source)
+    except (ValueError, OSError, struct.error, np.linalg.LinAlgError) as exc:
+        parser.error(str(exc))

@@ -92,6 +92,8 @@ The ordinary workflow is unchanged when `CURVED_MODEL=off`.
 |---|---|---|
 | `QC_ARCHIVE_DISCOVERY` | `true` | offer exact-input CRYSTAL archive reuse after writing the first input |
 | `QC_REUSE_DIRECTORY` | *(empty)* | legacy command-line source directory; cleared by GUI |
+| `FACTOR_MODE` | `off` | `save` during normal HAR or `replay` for one structural fit without SCF; see {doc}`har` |
+| `FACTOR_FILE` | *(empty)* | Tonto static atomic scattering factors (`.tsf`) for replay |
 
 `QC_ARCHIVE_DISCOVERY` defaults to `true`. After writing the first CRYSTAL
 input, offer Yes/No reuse of a byte-identical successful cycle archive in the

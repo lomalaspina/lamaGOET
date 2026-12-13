@@ -260,6 +260,8 @@ class CurvedControls(QGroupBox):
             self._changed()
 
     def _positive_source(self):
+        if getattr(self, 'saved_partition', False):
+            return 'current_har'
         if self.model.currentData() == 'free_surface' and self._job_program == 'Crystal14':
             return 'iam' if self._job_iam_only else 'current_har'
         if self.model.currentData() in {'shared_u_mixture', 'independent_overtone'}:
@@ -326,6 +328,8 @@ class CurvedControls(QGroupBox):
             elif automatic_source == 'iam':
                 self.scope_note.setText('Tonto IAM only: all listed atoms refine jointly using spherical scattering factors. '
                                         'No SCF is run. Use F with sigma or F² with sigma/SHELXL. Both allow scalar Zachariasen extinction.')
+            if getattr(self, 'saved_partition', False):
+                self.scope_note.setText('Saved atomic factors: one joint structural fit with the native model solver; no new SCF.')
             self.scope_note.setVisible(True)
             self.molecule.setEnabled(self.source.currentData() == 'molecular_hirshfeld')
             QTimer.singleShot(0,self._sync_height)
@@ -396,6 +400,8 @@ class CurvedControls(QGroupBox):
                 'Use periodic stockholder weights, F with sigma or F² with sigma/SHELXL, optionally with '
                 'Zachariasen extinction. No riding H, Gram–Charlier or residual cubes. Only converged, '
                 'full-rank interior fits advance. Special-site shapes may not be identifiable.')
+        if getattr(self, 'saved_partition', False):
+            self.scope_note.setText('Saved atomic factors: one joint structural fit with the native model solver; no new SCF.')
         self.scope_note.setVisible(show_advanced or automatic_source == 'current_har')
         self.molecule.setEnabled(self.source.currentData() == "molecular_hirshfeld")
         QTimer.singleShot(0,self._sync_height)

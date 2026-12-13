@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QObject,QRunnable,QThreadPool,Signal,Slot
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QLabel,QComboBox,QDoubleSpinBox,QCheckBox,QPushButton
-from .cube_grid import read_cube,ELEMENTS
+from .cube_grid import read_cube,ELEMENTS,BOHR
 from .crystal import DisplayAtom
 from .viewer import StructureView
 
@@ -33,6 +33,12 @@ class ResidualCubeDialog(QDialog):
         row.addWidget(self.units);row.addWidget(QLabel('± isovalue (e / Å³):'))
         self.isovalue=QDoubleSpinBox();self.isovalue.setDecimals(5);self.isovalue.setRange(.00001,10000);self.isovalue.setValue(.2);self.isovalue.setSingleStep(.05);row.addWidget(self.isovalue)
         self.apply=QPushButton('Update surfaces');self.apply.clicked.connect(self.rebuild);row.addWidget(self.apply);layout.addLayout(row)
+        self.extrema=QLabel()
+        self.extrema.setWordWrap(True)
+        layout.addWidget(self.extrema)
+        self._range=(float(self.cube.values.min()),float(self.cube.values.max()))
+        self.units.currentIndexChanged.connect(self._show_range)
+        self._show_range()
         row=QHBoxLayout();self.positive=QCheckBox('Positive — green');self.negative=QCheckBox('Negative — red')
         for box in (self.positive,self.negative):box.setChecked(True);box.toggled.connect(self._show_meshes);row.addWidget(box)
         self.labels=QCheckBox('Atom labels');self.labels.setChecked(True)
@@ -50,6 +56,14 @@ class ResidualCubeDialog(QDialog):
                for i,(z,_,p) in enumerate(self.cube.atoms)]
         self.viewer.set_structure(None,atoms);layout.addWidget(self.viewer,1)
         if self.cube.value_units!='unspecified':self.rebuild()
+    @Slot()
+    def _show_range(self):
+        units=self.units.currentData()
+        scale=1/BOHR**3 if units=='bohr^-3' else 1
+        low,high=self._range
+        suffix='e/Å³' if units else 'raw values — select density units above'
+        self.extrema.setText(f'Full cube   •   Minimum: {low*scale:.8g}   •   Maximum: {high*scale:.8g}   ({suffix})')
+
     @Slot()
     def _zoom_in(self):self.viewer.zoom_by(1.25)
     @Slot()

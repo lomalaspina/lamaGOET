@@ -118,14 +118,17 @@ def _previous(folder, reader=read_accepted_cycle):
     return accepted, state
 
 
-def _run_native(folder, exe, limit, gred, option='--positive-adp'):
+def _run_native(folder, exe, limit, gred, option='--positive-adp', *, save=False):
+    env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
+    if save:
+        env['TONTO_SAVE_FACTORS'] = str((folder/'atomic.tsf').resolve())
     with (folder/'process.log').open('xb') as log:
         # The ordinary runner archives GRED as gzip. A persistent link to
         # scratch would silently point to the following cycle's density.
         (folder/'density.GRED').symlink_to(gred.resolve(strict=True))
         try:
             subprocess.run([str(exe), option, 'cycle.nml'], cwd=folder,
-                           env={**os.environ, 'OMP_NUM_THREADS':'1', 'OPENBLAS_NUM_THREADS':'1'},
+                           env=env,
                            stdout=log, stderr=subprocess.STDOUT, timeout=limit, check=True)
         finally:
             link = folder/'density.GRED'
@@ -167,7 +170,8 @@ def fit(opts, exe, root, step, cycle, density, remaining):
     (folder/'cycle.nml').write_text(namelist)
     inputs['namelist'] = _digest(folder/'cycle.nml')
     _save(folder/'inputs.json', dict(inputs=inputs, density_cycle=density, cycle=cycle, energy=energy))
-    _run_native(folder, exe, remaining, Path(job+'.GRED'), '--'+model+'-adp')
+    extra = {'save': True} if opts.get('FACTOR_MODE') == 'save' else {}
+    _run_native(folder, exe, remaining, Path(job+'.GRED'), '--'+model+'-adp', **extra)
     if inputs['density'] != _digest(Path(job+'.GRED')):
         raise ValueError('Current GRED changed during the fit')
     state = reader(folder, folder/'input.cif', crystal23=True)
@@ -197,6 +201,8 @@ def fit(opts, exe, root, step, cycle, density, remaining):
                            (model+'.fcf', f'{cycle}.{job}.archive.fcf'),
                            ('stdout', f'{cycle}.stdout'), ('stdin', f'{cycle}.stdin')]:
         shutil.copy2(folder/original, archive/name)
+    if opts.get('FACTOR_MODE') == 'save':
+        shutil.copy2(folder/'atomic.tsf', archive/f'{cycle}.{job}.tsf')
     scratch = Path(job+'.xyz')
     if scratch.is_symlink():
         raise ValueError('Refusing a linked CRYSTAL scratch geometry')
