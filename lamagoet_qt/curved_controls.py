@@ -308,8 +308,8 @@ class CurvedControls(QGroupBox):
                     'Runs the separate Tonto --positive-adp command. Select all independent atoms in the one target table. '
                     'Multiple targets require a native build advertising positive_adp_joint_targets_v1; they share scale and full covariance. '
                     'Local Gaussian U, shape and allowed structural parameters refine jointly, with site-symmetry averaging. '
-                    'Only sigma/SHELXL F², IAM or one restricted molecular-SCF density are supported here; not periodic HAR, '
-                    'XCW, extinction, riding H or simultaneous Gram–Charlier. Full weighted rank and undamped/outer-IRLS '
+                    'Use F with sigma and optional Zachariasen extinction, or F² with sigma/SHELXL without extinction. '
+                    'No XCW, riding H or simultaneous Gram–Charlier. Full weighted rank and undamped/outer-IRLS '
                     'convergence are mandatory. Exported ESDs are local approximations, not calibrated global shape ranges. '
                     'This experimental selector does not guarantee convergence or physical interpretation. '
                     'One CPU thread, 10 GiB address limit; existing results are never overwritten.')
@@ -317,13 +317,13 @@ class CurvedControls(QGroupBox):
                 self.scope_note.setText(
                     'CRYSTAL23 periodic HAR: the current GRED density supplies the scattering factors at every cycle. '
                     'Enter each independent atom once. Positions, local U and shape parameters refine jointly '
-                    'with one intensity scale. Use periodic stockholder weights and F² (sigma or SHELXL). '
-                    'The native joint solver is used. No extinction, riding H, simultaneous Gram–Charlier or '
+                    'with one scale. Use periodic stockholder weights. Choose F with sigma and optional scalar Zachariasen extinction, or F² with sigma/SHELXL and no extinction. '
+                    'The native joint solver is used. No riding H, simultaneous Gram–Charlier or '
                     'residual cube output. Only full-rank interior fits can continue. '
                     'For IAM instead, select Only perform Tonto IAM.')
             elif automatic_source == 'iam':
                 self.scope_note.setText('Tonto IAM only: all listed atoms refine jointly using spherical scattering factors. '
-                                        'No SCF is run. Full-rank F² fits only.')
+                                        'No SCF is run. Use F with sigma and optional Zachariasen extinction, or F² with sigma/SHELXL without extinction.')
             self.scope_note.setVisible(True)
             self.molecule.setEnabled(self.source.currentData() == 'molecular_hirshfeld')
             QTimer.singleShot(0,self._sync_height)

@@ -302,12 +302,13 @@ discard measured reflections.
    covariance retains cross-target, structural and scale correlations. A common
    fit does not by itself establish correlated physical motion between atoms.
 3. Confirm that the starting anisotropic tensor is **local Gaussian U**.
-   Select F² and sigma or SHELXL weights, a finite iteration/time bound and
-   a new output subdirectory. Failed or rank-deficient fits remain failed.
+   Select F with sigma weights and optional Zachariasen extinction, or F²
+   with sigma or SHELXL weights and no extinction. Set finite time and
+   iteration limits and a new output directory. Failed fits have no ESDs.
 4. With CRYSTAL23, follow the periodic instructions below. For a standalone
    fit, choose IAM (no SCF) or the single-density molecular route. The latter
    requires a complete nonrelativistic, unembedded singlet fragment and one
-   converged native restricted RHF/PBE/BLYP/B3LYP SCF. Riding H, extinction,
+   converged native restricted RHF/PBE/BLYP/B3LYP SCF. Riding H,
    XCW and simultaneous Gram–Charlier are rejected.
 
 The runner verifies `--positive-adp` in the executable's help before creating
@@ -316,6 +317,53 @@ ordinary ADPs. Jobs retain the chosen reflection, merging, dispersion and H
 settings. Standalone fits use one thread and a 10 GiB address-space limit.
 Choose a new result directory. The native solver is independent of the
 ordinary solver widget.
+
+(positive-amplitudes)=
+### Refinement against F with extinction
+
+For the **shared-U mixture** and **independent-phase overtone**, choose
+**F** and **sigma** in the normal refinement settings. For an extinction
+correction, enable **Extinction** and choose **Zachariasen**. This adds
+**one** coefficient for the whole dataset, not one per atom. The executable
+must advertise `positive_adp_f_zachariasen_v1`. For direct native input use
+`target_labels` even for a single atom. Do not use the legacy `target_label`.
+
+Let $r_h=|F_{c,h}|$ include the selected electronic scattering, dispersion
+and all atomic displacement factors. With wavelength in Å, extinction
+coefficient $e$ and fixed weights $w_h=1/\sigma(F_{o,h})^2$, Tonto uses
+
+$
+a_h = \frac{0.001\lambda^3}{\max(\sin(2\theta_h),10^{-6})},\qquad
+B_h = r_h(1+e a_h r_h^2)^{-1/4}.
+$
+
+At every trial, including trials that change the atomic shape, Tonto solves
+for the amplitude scale $s$ and minimizes the weighted amplitude residual:
+
+$
+s=\frac{\sum_h w_h B_h F_{o,h}}{\sum_h w_h B_h^2},\qquad
+S=\sum_h w_h(sB_h-F_{o,h})^2.
+$
+
+With extinction off, $e=0$ and $B_h=r_h$. Otherwise the solver refines $e$
+jointly with the structural and shape parameters. It differentiates both
+the attenuation and the fitted scale. The reported covariance includes the
+intensity scale $k=s^2$ and, when enabled, $e$ as its last entry. Each HAR
+fit re-estimates both quantities; both enter the between-cycle shift check.
+
+Use `positive.summary` to check `least_squares_target f`, `amplitude_scale`,
+`wR_F_all` and, when selected, `extinction_factor`. The weighted residual
+on F is not a weighted residual on F². In `positive.factors`, the prediction
+is on the measured amplitude scale. The LIST 6 FCF instead retains the raw
+calculated amplitude and phase, and divides the observed F and its sigma by
+the scale and attenuation. It includes the corrected amplitudes directly as
+well as their squares with first-order propagated intensity uncertainties.
+
+This F route requires a full-rank interior solution. Zero refined extinction
+or a vanishing overtone fundamental is not an ordinary interior estimate.
+There is no automatic switch to another target or to a fit with extinction
+disabled. Becker–Coppens extinction, SHELXL weights on F, fixed evaluation
+on F and extinction on F² are not supported by this solver.
 
 (positive-periodic-har)=
 ### Joint targets in CRYSTAL23 periodic HAR
@@ -328,10 +376,10 @@ uses the current CRYSTAL density. For a spherical control instead, enable
 **Only perform Tonto IAM**. Do not combine a preliminary IAM with this HAR.
 
 The periodic route requires Tonto capability `positive_adp_har_geometry_v1`,
-one Tonto process, F², sigma or SHELXL weights and explicit confirmation
-of the starting local U. Use a separate job folder for comparisons. An
-existing F refinement with extinction is **not** equivalent to this test:
-the runner rejects it rather than changing its target or removing extinction.
+one Tonto process and explicit confirmation of the starting local U.
+Use {ref}`F with sigma weights and optional extinction <positive-amplitudes>`
+or F² with sigma or SHELXL weights and no extinction. Use a separate job
+folder and match the target, weights and reflection set for comparisons.
 Residual cubes and simultaneous wavefunction export are not supported here.
 
 Start from a **harmonic CIF**, not a previous Gram–Charlier archive. Check the

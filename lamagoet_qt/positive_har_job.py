@@ -151,6 +151,9 @@ def fit(opts, exe, root, step, cycle, density, remaining):
     if inputs['density'] != _digest(Path(job+'.GRED')):
         raise ValueError('Current GRED changed during the fit')
     state = read_accepted_cycle(folder, folder/'input.cif', crystal23=True)
+    if (state.provenance.get('least_squares_target', 'f2') != opts['TONTO_REFINEMENT_TARGET']
+            or state.provenance.get('refine_extinction', False) != enabled(opts.get('EXTI'))):
+        raise ValueError('Tonto did not apply the selected target or extinction option')
     if [row[0] for row in state.targets] != target_labels(opts):
         raise ValueError('Selected positive target order differs from Tonto')
     shift = delta = None
@@ -218,6 +221,8 @@ def main():
                                     timeout=30, check=True)
         if 'positive_adp_har_geometry_v1' not in result.stdout:
             raise ValueError('Tonto does not support joint positive HAR handoff')
+        if opts['TONTO_REFINEMENT_TARGET'] == 'f' and 'positive_adp_f_zachariasen_v1' not in result.stdout:
+            raise ValueError('Update Tonto to support joint positive HAR against F with optional Zachariasen extinction')
         if site_start_enabled(opts) and 'positive_adp_site_start_v1' not in result.stdout:
             raise ValueError('Update Tonto to support symmetry-aware positive HAR starting values')
         root.mkdir()

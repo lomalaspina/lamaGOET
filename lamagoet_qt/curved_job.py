@@ -238,12 +238,18 @@ def validate_options(o):
     output = o["CURVED_OUTPUT"]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", output) or output in {".", ".."}:
         raise ValueError("Multi-harmonic angular output must be a new simple subdirectory name")
-    if o.get("TONTO_REFINEMENT_TARGET") != "f2":
-        raise ValueError("Multi-harmonic angular refinement requires the F² target; select F² explicitly")
-    if o.get("TONTO_WEIGHTING_SCHEME") not in {"sigma", "shelxl"}:
-        raise ValueError("Multi-harmonic angular refinement supports sigma or SHELXL weights")
-    if enabled(o.get("EXTI")):
-        raise ValueError("Multi-harmonic angular refinement currently requires zero fixed extinction")
+    if is_positive and o.get("TONTO_REFINEMENT_TARGET") == "f":
+        if o.get("TONTO_WEIGHTING_SCHEME") != "sigma":
+            raise ValueError("Positive ADP refinement against F requires sigma(F) weights")
+        if enabled(o.get("EXTI")) and o.get("EXTINCTION_MODEL", "zachariasen") != "zachariasen":
+            raise ValueError("Positive ADP refinement supports only scalar Zachariasen extinction with F")
+    else:
+        if o.get("TONTO_REFINEMENT_TARGET") != "f2":
+            raise ValueError("Multi-harmonic angular or shared-phase Lissajous refinement requires the F² target")
+        if o.get("TONTO_WEIGHTING_SCHEME") not in {"sigma", "shelxl"}:
+            raise ValueError("F² refinement supports sigma or SHELXL weights")
+        if enabled(o.get("EXTI")):
+            raise ValueError("F² non-Gaussian refinement requires zero fixed extinction. For a mixture or independent overtone use F, sigma and Zachariasen.")
     if enabled(o.get("LAMBDA_HALF")):
         raise ValueError("These separate non-Gaussian ADP routes do not yet support lambda/2 contamination; it must not be silently ignored")
     if o.get("H_POSITION_MODEL", "refine") not in {"refine", "free", "fixed"}:
@@ -395,13 +401,17 @@ def make_stdin(o):
     if o.get('CURVED_ELECTRONIC_SOURCE') == 'current_har':
         raise ValueError('Current-density positive HAR must run in the ordinary QC loop, never the standalone IAM driver')
     har = o["CURVED_ELECTRONIC_SOURCE"] == "molecular_hirshfeld"
+    target = o["TONTO_REFINEMENT_TARGET"]
+    exti = enabled(o.get("EXTI"))
+    cutoff = number(o["FCUT"]) if o["TONTO_WEIGHTING_SCHEME"] != 'shelxl' else 0
     lines = ["{", " name= curved_gui", " CIF= { file_name= geometry.cif }", " process_CIF",
              " crystal= { r_free_percentage=0 xray_data= {", f" wavelength={number(o['WAVE']):.17g} Angstrom",
              " read_fcf_file reflections.fcf" if enabled(o.get("ISFCF")) else " REDIRECT reflections.hkl",
-             f" merg_code={int(o['MERGCODE'])}", " f_sigma_cutoff=0",
-             f" i_sigma_cutoff={0 if o['TONTO_WEIGHTING_SCHEME']=='shelxl' else number(o['FCUT']):.17g}",
-             " least_squares_target=f2", f" weighting_scheme={o['TONTO_WEIGHTING_SCHEME']}",
-             " optimise_scale_factor=true refine_extinction=false",
+             f" merg_code={int(o['MERGCODE'])}", f" f_sigma_cutoff={cutoff if target == 'f' else 0:.17g}",
+             f" i_sigma_cutoff={cutoff if target == 'f2' else 0:.17g}",
+             f" least_squares_target={target}", f" weighting_scheme={o['TONTO_WEIGHTING_SCHEME']}",
+             f" optimise_scale_factor=true refine_extinction={'true' if exti else 'false'}",
+             *([" extinction_model=zachariasen"] if exti else []),
              f" correct_dispersion={'true' if enabled(o['DISP']) else 'false'}",
              f" hydrogen_position_model={'fixed' if o['H_POSITION_MODEL']=='fixed' else 'free'}",
              f" refine_H_ADPs={'true' if enabled(o['REFHADP']) else 'false'}",
@@ -507,6 +517,8 @@ def prepare(option_path):
         if is_lissajous and len(targets)>1 and 'lissajous_joint_v1' not in capability.stdout+capability.stderr:
             raise ValueError('This Tonto executable does not provide joint Lissajous targets; update the executable. '
                              'No target will be dropped or refined separately.')
+        if is_positive and o['TONTO_REFINEMENT_TARGET']=='f' and 'positive_adp_f_zachariasen_v1' not in capability.stdout+capability.stderr:
+            raise ValueError('Update Tonto to support positive ADP refinement against F with optional Zachariasen extinction')
         if is_positive and len(targets)>1 and 'positive_adp_joint_targets_v1' not in capability.stdout+capability.stderr:
             raise ValueError('This Tonto executable does not provide validated joint positive-ADP targets; update the executable. '
                              'No target will be dropped or refined separately.')

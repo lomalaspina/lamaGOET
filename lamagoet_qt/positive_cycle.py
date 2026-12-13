@@ -181,11 +181,21 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
     manifest = folder/'positive.model.json'
     index = json.loads(manifest.read_text())
     unc = json.loads((folder/'positive.uncertainty.json').read_text())
+    target = summary.get('least_squares_target', 'f2')
+    exti = 'extinction_factor' in summary
+    order = 'all atoms x y z local_U11 U22 U33 U12 U13 U23; target shape blocks; common intensity_scale'
+    if target not in ('f', 'f2') or target != unc.get('least_squares_target', 'f2'):
+        raise ValueError('HAR observation target does not match covariance')
+    if exti:
+        order += '; zachariasen_extinction'
+        if target != 'f' or not float(summary['extinction_factor']) > 0 or not unc.get('extinction_factor_esd', 0) > 0:
+            raise ValueError('Missing interior HAR extinction estimate or uncertainty')
+        _same(float(summary['extinction_factor']), unc['extinction_factor'], 'HAR extinction differs from covariance')
     if (index.get('schema') != 'tonto.multi-positive-adp' or index.get('joint_refinement') is not True
             or index.get('fit_status') != 'converged' or unc.get('version') != 1
             or unc.get('schema') != 'tonto.multi-positive-adp-uncertainty'
             or unc.get('atom_labels') != labels or index.get('electronic_model') != summary['electronic_model']
-            or unc.get('parameter_order') != 'all atoms x y z local_U11 U22 U33 U12 U13 U23; target shape blocks; common intensity_scale'):
+            or unc.get('parameter_order') != order):
         raise ValueError('Unsupported model, covariance or atom ordering')
     children = model_paths(manifest)
     if ([label for label, _ in children] != unc['target_labels_in_parameter_order']
@@ -238,22 +248,36 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
     if not np.isfinite(scale) or scale <= 0:
         raise ValueError('Invalid HAR intensity scale')
     structural = [[*a.xyz, *(a.local[i,j] for i,j in PAIRS)] for a in reps]
-    p = np.r_[np.ravel(structural), shapes, scale]
+    if target == 'f':
+        _same(float(summary['amplitude_scale']), np.sqrt(scale), 'Amplitude and intensity scales differ')
+    nuisance = [scale]
+    nuisance_esds = [unc['intensity_scale_esd']]
+    if exti:
+        nuisance.append(float(summary['extinction_factor']))
+        nuisance_esds.append(unc['extinction_factor_esd'])
+    p = np.r_[np.ravel(structural), shapes, nuisance]
     covariance = _finite(unc['joint_covariance'], (p.size, p.size))
     _same(covariance, covariance.T, 'Non-symmetric HAR covariance', atol=1e-12)
     if np.any(covariance[np.diag(covariance) == 0] != 0):
         raise ValueError('Nonzero covariance with a fixed HAR parameter')
     if np.any(np.diag(covariance) < 0):
         raise ValueError('Negative HAR parameter variance')
-    _same(np.sqrt(np.diag(covariance)[9*len(reps):]), [*unc['shape_parameter_esds'], unc['intensity_scale_esd']],
+    _same(np.sqrt(np.diag(covariance)[9*len(reps):]), [*unc['shape_parameter_esds'], *nuisance_esds],
           'Invalid joint parameter uncertainties')
     source = gemmi.cif.read_file(str(source_cif)).sole_block()
     display = gemmi.cif.read_file(str(folder/'positive.cif')).sole_block()
     _same(float(display.find_value('_tonto_F2_scale_factor')), scale, 'Inconsistent HAR scale')
+    if target == 'f':
+        if display.find_value('_refine_ls_structure_factor_coef') != 'F':
+            raise ValueError('Inconsistent HAR CIF target')
+        if exti:
+            _same(float(display.find_value('_refine_ls_extinction_coef')), nuisance[-1], 'Inconsistent HAR CIF extinction')
     local = _local_cif(source, display, direct, asu, crystal23)
     provenance = dict(schema='tonto.positive-har-cycle-state', version=1, outer_convergence_claim=False,
                       source_directory=str(folder.resolve()), source_cif_sha256=_digest(Path(source_cif)),
                       sha256={name:_digest(folder/name) for name in files})
+    if target == 'f':
+        provenance.update(least_squares_target=target, refine_extinction=exti)
     state = PositiveCycle(labels, targets, p, covariance, direct, asu, fragment, local, provenance)
     diagnostic = joint_shift(state, state)
     if diagnostic['covariance_rank'] != int(summary['parameters_including_scale']):
@@ -262,6 +286,9 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
 
 
 def cycle_shift(previous, current):
+    for key in ('least_squares_target', 'refine_extinction'):
+        if previous.provenance.get(key) != current.provenance.get(key):
+            raise ValueError('Positive HAR target or extinction setting changed')
     if previous.labels != current.labels or previous.targets != current.targets:
         raise ValueError('Positive HAR atom or model identity changed')
     _same(previous.direct, current.direct, 'Cell changed between HAR cycles')

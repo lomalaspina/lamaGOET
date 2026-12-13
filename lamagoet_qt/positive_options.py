@@ -94,7 +94,7 @@ def make_namelist(options, *, har_cycle=False, resume=False):
     c=require_production_route(options)
     if resume and not har_cycle:
         raise ValueError('A previous HAR state requires the current HAR factors')
-    targets=([f" target_label='{c['target_labels'][0]}',"] if not har_cycle and len(c['target_labels'])==1 else
+    targets=([f" target_label='{c['target_labels'][0]}',"] if not har_cycle and options.get('TONTO_REFINEMENT_TARGET')!='f' and len(c['target_labels'])==1 else
              [f" target_labels({i})='{label}'," for i,label in enumerate(c['target_labels'],1)])
     source='current_har' if har_cycle else options['CURVED_ELECTRONIC_SOURCE']
     lines=['&positive_adp',f" model_kind='{'mixture' if c['model']=='shared_u_mixture' else 'independent_overtone'}',",

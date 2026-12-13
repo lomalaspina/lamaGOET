@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 from lamagoet_qt.positive_options import configuration,make_namelist,target_labels
-from lamagoet_qt.curved_job import validate_options,prepare,run
+from lamagoet_qt.curved_job import validate_options,prepare,run,make_stdin
 from lamagoet_qt.options_schema import complete_job_options
 from lamagoet_qt.job_options import save_job_options,load_job_options
 
@@ -43,10 +43,25 @@ class PositiveOptionsTest(unittest.TestCase):
           ('independent_overtone','OVERTONE_ORIENTATION','4 0 0'),
           ('independent_overtone','OVERTONE_ENABLED_3D','true no false')]:
             with self.subTest(key=key,value=value),self.assertRaises(ValueError):configuration(self.options(model,**{key:value}))
+    def test_f_target_and_scalar_extinction(self):
+        for kind in ('shared_u_mixture','independent_overtone'):
+            o=self.options(kind,TONTO_REFINEMENT_TARGET='f',TONTO_WEIGHTING_SCHEME='sigma',
+                           EXTI='yes',EXTINCTION_MODEL='zachariasen',FCUT='1.5',DISP='no')
+            validate_options(o)
+            self.assertIn("target_labels(1)='C1'",make_namelist(o))
+            text=make_stdin(o).replace('= ', '=')
+            for item in ('f_sigma_cutoff=1.5','i_sigma_cutoff=0','least_squares_target=f\n',
+                         'refine_extinction=true','extinction_model=zachariasen'):
+                self.assertIn(item,text)
+            self.assertIn('refine_extinction=false',make_stdin(o|dict(EXTI='no')).replace('= ', '='))
+            for invalid in (dict(EXTINCTION_MODEL='becker-coppens'),dict(TONTO_WEIGHTING_SCHEME='shelxl')):
+                with self.assertRaises(ValueError):
+                    validate_options(o|invalid)
+
     def test_scope(self):
         for model in ('shared_u_mixture','independent_overtone'):
             for key,value in [('POSITIVE_TARGET',''),('REFANHARM','true'),('CURVED_LOCAL_U_CONFIRMED','false'),
-                              ('TONTO_REFINEMENT_TARGET','f'),
+                              ('TONTO_REFINEMENT_TARGET','unknown'),
                               ('H_POSITION_MODEL','riding'),('XCW','true'),('EXTI','true'),('LAMBDA_HALF','true')]:
                 with self.subTest(model=model,key=key),self.assertRaises(ValueError):validate_options(self.options(model,**{key:value}))
     def test_one_authoritative_joint_target_table(self):
