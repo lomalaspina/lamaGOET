@@ -223,6 +223,9 @@ def main():
             raise ValueError('Tonto does not support joint positive HAR handoff')
         if opts['TONTO_REFINEMENT_TARGET'] == 'f' and 'positive_adp_f_zachariasen_v1' not in result.stdout:
             raise ValueError('Update Tonto to support joint positive HAR against F with optional Zachariasen extinction')
+        if (opts['TONTO_REFINEMENT_TARGET'] == 'f2' and enabled(opts.get('EXTI'))
+                and 'adp_observations_v1' not in result.stdout):
+            raise ValueError('Update Tonto to support joint positive HAR against F² with extinction')
         if site_start_enabled(opts) and 'positive_adp_site_start_v1' not in result.stdout:
             raise ValueError('Update Tonto to support symmetry-aware positive HAR starting values')
         root.mkdir()

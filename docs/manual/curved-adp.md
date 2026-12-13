@@ -802,8 +802,9 @@ parameters)**, **Two harmonic angular directions (9 displacement parameters)**,
 workflow. **Refine anharmonic ADPs** remains the separate Gram-Charlier option;
 it cannot be combined with the multi-harmonic angular model in this GUI route.
 
-1. Select the input CIF and reflection file and explicitly select the **F²**
-   target. The angular ADP job uses the wavelength, merging, dispersion, weights
+1. Select the input CIF and reflection file. Choose **F** with sigma weights
+   or **F²** with sigma or SHELXL weights. Either target allows one refined
+   Zachariasen extinction coefficient. The job uses the wavelength, merging, dispersion, weights
    and hydrogen settings from the main window. Numeric Tonto reflection files,
    five-column/fixed-format SHELX HKL files and FCF input are supported. Signed
    intensities, ordering and duplicate observations are preserved before the
@@ -858,8 +859,13 @@ it cannot be combined with the multi-harmonic angular model in this GUI route.
    Previous output directories are refused. A zero process exit code is not
    enough: the wrapper requires `status converged` in `curved.summary`.
 
-This GUI activation supports **1–64 independent targets, F², one intensity scale,
-zero fixed extinction and free/fixed hydrogen positions**. Unsupported
+This GUI activation supports **1–64 independent targets, one scale and free/fixed
+hydrogen positions**. See {ref}`targets and extinction <positive-amplitudes>`.
+For F or refined extinction, check `scaled_profile_singular_ratio` in the
+summary. This is the smallest divided by the largest singular value of the
+column-normalized, weighted design after profiling the scale. A small ratio
+can signal a weak combination of radius and angular amplitudes. A small
+change in the residual alone does not certify convergence. Unsupported
 combinations are rejected rather than silently ignored: riding H,
 simultaneous Gram-Charlier, atom-freezing/growth options, XCW, periodic HAR,
 external basis definitions and the ordinary map/cube export checkboxes are
@@ -927,12 +933,12 @@ audited exact restarts and held-out fixed-parameter evaluations.
 2. Work in a **new output directory**. Keep the source CIF, observations and
    successful harmonic baseline unchanged.
 3. Prepare ordinary Tonto `stdin` to read the crystal and the full intended
-   $F^2$ observations, with the correct wavelength, dispersion, weights,
+   $F$ or $F^2$ observations, with the correct wavelength, dispersion, weights,
    atom identities, space group and hydrogen treatment. Do not also execute
    an ordinary harmonic fit or an outer HAR loop in that input.
-4. Select each anisotropic target and its distinct pivot by their exact unique
-   fragment labels. Check their Cartesian bond/image and choose a reference
-   vector with a substantial component perpendicular to it.
+4. Select each anisotropic target by its exact unique fragment label. Only
+   bond-referenced models need a distinct pivot, a checked Cartesian bond
+   image and a reference vector with a component perpendicular to the bond.
 5. Supply a physically sensible positive **local** starting covariance for
    every target. Non-target atoms keep their conventional ADPs. Use nonzero starts
    in both directions for a surface refinement and investigate more than one
@@ -1002,8 +1008,8 @@ refinement convergence.
 
 | Artifact | Interpretation |
 |---|---|
-| `curved.summary`, `curved.iterations`, `curved.trials` | Status, objective, convergence and trial history; inspect before using a model |
-| `curved.accepted.parameters` | Exact structural/local-U checkpoint; not the total-U representation |
+| `curved.summary` | Authoritative status and residuals. For F or refined extinction see the process log for iteration history |
+| `curved.iterations`, `curved.trials`, `curved.accepted.parameters` | Additional history and local-U checkpoint on the F² solver without extinction |
 | `curved.model.json` | Reproducible distribution: model/status, nodes, weights, cell, identities, site operations, local and total moments |
 | `curved.cif` | Conventional structural interchange; the target anisotropic tensor is the **total** second moment |
 | `curved.factors`, `curved.fcf` | Factors calculated from the full angular displacement distribution, not merely its equivalent ellipsoid |
@@ -1012,8 +1018,10 @@ refinement convergence.
 Retain all artifacts together. A conventional CIF containing only the total
 tensor cannot reconstruct the angular displacement distribution. In the LIST6-style FCF,
 calculated $F_c$ is an amplitude with the full model phase; measured $F^2$ and
-its uncertainty are placed on the model scale by dividing by the fitted
-intensity scale. Do not confuse that scale with its square root.
+its uncertainty are placed on the model scale by removing the fitted
+intensity scale and any extinction attenuation. For F refinement, the
+corrected amplitude is also recorded and its square supplies the LIST6
+intensity. Do not apply a second correction or restore omitted reflections.
 
 In lamaGOET, choose **Open displacement cloud…** and select
 `curved.model.json`. This opens a separate view and does not change the loaded
@@ -1080,14 +1088,13 @@ rejected as a residual-density input.
 
 ## Limitations and validation checklist
 
-Current supported scope is one selected target, planar or two-direction
-geometry, $F^2$, one scale and zero fixed extinction. The target requires
+The GUI supports independent targets with bond-referenced or target-only
+geometry. Each selected atom requires
 anisotropic local U. Riding H, selected-target total-Uiso coupling,
 Gram–Charlier/angular-model combinations and amplitude-subtraction dispersion are
 not supported. Ordinary isotropic-H constraints on other atoms remain intact.
-Periodic GRED/XML density capture, unrestricted/spin-polarized HAR capture,
-multiple angular-model targets and a general collective-motion refinement are not
-provided by this command. Unsupported combinations must fail explicitly.
+The standalone GUI does not run a periodic angular HAR loop. Joint targets
+share the scale and structural fit, not a collective-motion constraint.
 
 Positive local covariance, geometry guards and rank checks are mandatory.
 There is no certified physical-boundary inference: do not clip a covariance,

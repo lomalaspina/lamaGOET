@@ -43,8 +43,8 @@ def main():
     assert "least_squares_target=f2" in native and "refine_H_U_iso=true" in native
     assert " scf\n" not in native and "refine_hirshfeld" not in native.lower()
     for key, value in (("CURVED_LOCAL_U_CONFIRMED", "false"), ("REFANHARM", "true"),
-                       ("EXTI", "yes"), ("H_POSITION_MODEL", "riding"),
-                       ("TONTO_REFINEMENT_TARGET", "f"), ("CURVED_REFERENCE", "0 0 0"),
+                       ("H_POSITION_MODEL", "riding"),
+                       ("TONTO_REFINEMENT_TARGET", "other"), ("CURVED_REFERENCE", "0 0 0"),
                        ("CURVED_TRANSVERSE_1", "NaN 0 0"), ("CURVED_TARGET", "Cl1' /"),
                        ("CURVED_OUTPUT", "../old"), ("CURVED_TIME_LIMIT", "0"),
                        ("CURVED_PIVOT", "Cl1"), ("GAUSGEN", "true"), ("INITADP", "true")):

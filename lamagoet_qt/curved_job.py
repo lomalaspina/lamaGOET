@@ -238,18 +238,16 @@ def validate_options(o):
     output = o["CURVED_OUTPUT"]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", output) or output in {".", ".."}:
         raise ValueError("Multi-harmonic angular output must be a new simple subdirectory name")
-    if is_positive and o.get("TONTO_REFINEMENT_TARGET") == "f":
+    if o.get("TONTO_REFINEMENT_TARGET") == "f":
         if o.get("TONTO_WEIGHTING_SCHEME") != "sigma":
-            raise ValueError("Positive ADP refinement against F requires sigma(F) weights")
-        if enabled(o.get("EXTI")) and o.get("EXTINCTION_MODEL", "zachariasen") != "zachariasen":
-            raise ValueError("Positive ADP refinement supports only scalar Zachariasen extinction with F")
+            raise ValueError("Refinement against F requires sigma(F) weights")
     else:
         if o.get("TONTO_REFINEMENT_TARGET") != "f2":
-            raise ValueError("Multi-harmonic angular or shared-phase Lissajous refinement requires the F² target")
+            raise ValueError("Choose F or F² for the non-Gaussian ADP refinement")
         if o.get("TONTO_WEIGHTING_SCHEME") not in {"sigma", "shelxl"}:
             raise ValueError("F² refinement supports sigma or SHELXL weights")
-        if enabled(o.get("EXTI")):
-            raise ValueError("F² non-Gaussian refinement requires zero fixed extinction. For a mixture or independent overtone use F, sigma and Zachariasen.")
+    if enabled(o.get("EXTI")) and o.get("EXTINCTION_MODEL", "zachariasen") != "zachariasen":
+        raise ValueError("Non-Gaussian ADP refinement supports only scalar Zachariasen extinction")
     if enabled(o.get("LAMBDA_HALF")):
         raise ValueError("These separate non-Gaussian ADP routes do not yet support lambda/2 contamination; it must not be silently ignored")
     if o.get("H_POSITION_MODEL", "refine") not in {"refine", "free", "fixed"}:
@@ -507,13 +505,18 @@ def prepare(option_path):
         exe = str((root / executable).resolve()) if (root / executable).is_file() else shutil.which(str(executable))
     if not exe or not os.access(exe, os.X_OK):
         raise ValueError("Tonto executable was not found or is not executable")
-    if is_lissajous or is_positive:
-        required_option = '--positive-adp' if is_positive else '--lissajous-adp'
+    needs_observations = ((o['TONTO_REFINEMENT_TARGET'] == 'f' and not is_positive)
+                          or enabled(o.get('EXTI')) and
+                          (not is_positive or o['TONTO_REFINEMENT_TARGET'] == 'f2'))
+    if is_lissajous or is_positive or needs_observations:
+        required_option = '--positive-adp' if is_positive else '--lissajous-adp' if is_lissajous else '--curved-adp'
         capability = subprocess.run([exe, '--help'], capture_output=True, text=True, timeout=15,
                                     env=dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1'))
         if capability.returncode != 0 or required_option not in capability.stdout + capability.stderr:
             raise ValueError(f'This Tonto executable does not provide {required_option}; update the executable. '
                              'No ordinary ADP calculation will be substituted.')
+        if needs_observations and 'adp_observations_v1' not in capability.stdout + capability.stderr:
+            raise ValueError('Update Tonto to apply the selected target and extinction to this ADP model')
         if is_lissajous and len(targets)>1 and 'lissajous_joint_v1' not in capability.stdout+capability.stderr:
             raise ValueError('This Tonto executable does not provide joint Lissajous targets; update the executable. '
                              'No target will be dropped or refined separately.')
@@ -543,7 +546,8 @@ def prepare(option_path):
     shutil.copy2(option_path, out / "job_options.snapshot.txt")
     command = [exe, '--' + prefix + '-adp', prefix + '.nml']
     record = {"status": "prepared", "created_utc": datetime.now(timezone.utc).isoformat(), "command": command,
-              "angular_targets": targets,
+              "angular_targets": targets, "least_squares_target": o["TONTO_REFINEMENT_TARGET"],
+              "refine_extinction": enabled(o.get("EXTI")),
               "result_prefix": prefix,
               "source_cif": str(cif), "source_hkl": str(hkl), "electronic_source": o["CURVED_ELECTRONIC_SOURCE"],
               "job_timeout_seconds": int(o["CURVED_JOB_TIMEOUT"]), "address_limit_GiB": 10, "threads": 1,
@@ -579,6 +583,11 @@ def run(out, record):
         if record.get("result_prefix") == "positive":
             allowed.add("constrained_converged")
         success = done.returncode == 0 and native_status in allowed
+        if success and "least_squares_target" in record:
+            if (fields.get("least_squares_target", "f2").strip() != record["least_squares_target"]
+                    or ("extinction_factor" in fields) != record["refine_extinction"]):
+                success = False
+                record["error"] = "Tonto result does not match the selected target and extinction"
         labels = record.get("lissajous_configuration", {}).get("target_labels", [])
         if success and len(labels) > 1:
             returned = [fields.get(f"target_{i}") for i in range(1, len(labels) + 1)]

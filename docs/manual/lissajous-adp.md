@@ -486,12 +486,13 @@ The option affects only the initial orientation, never the site average.
 The common electronic/data controls and restrictions are the same as
 {doc}`shared-u-mixture-adp`: choose {ref}`F with sigma weights and optional
 Zachariasen extinction <positive-amplitudes>` or F² with sigma or SHELXL
-weights and no extinction. Targets require local anisotropic
+weights. Either target allows scalar Zachariasen extinction. Targets require local anisotropic
 U. Use IAM, one native restricted molecular density or
 {ref}`CRYSTAL23 periodic HAR <positive-periodic-har>`. With CRYSTAL23 the
 independent-phase overtone uses the current GRED each cycle, without a
-second scattering-model selector. The F route requires an interior fit; the
-constrained boundary solver described above applies to F² only.
+second scattering-model selector. F and fits with extinction require an
+interior solution. The constrained boundary solver described above applies
+only to F² without extinction.
 No XCW, riding H or simultaneous
 Gram–Charlier; strict convergence and actual weighted-rank checks apply. The
 runner requires `--positive-adp`, writes `positive.*` artifacts, and retains
@@ -529,7 +530,8 @@ site/data identifiability is checked.
    HAR option. The latter performs one converged restricted Tonto molecular
    SCF and one fit against its retained Hirshfeld factors. It is not the
    periodic/outer iterative HAR workflow.
-5. Choose F² and sigma or SHELXL weights in the ordinary data controls. Set
+5. Choose F with sigma or F² with sigma or SHELXL weights. Either target
+   allows one refined Zachariasen extinction coefficient. Set
    time/cycle bounds and a new result subdirectory. The native experimental
    solver controls convergence; the ordinary Gauss–Newton/LM widgets do not
    switch this solver.
@@ -543,7 +545,7 @@ never overwritten.
 
 Molecular HAR is currently restricted to complete, nonrelativistic, unembedded
 singlet fragments with native RHF/PBE/BLYP/B3LYP and conventional molecular
-Hirshfeld partitioning. Periodic HAR, extinction, riding H, simultaneous
+Hirshfeld partitioning. Periodic HAR, riding H, simultaneous
 Gram–Charlier/angular models and XCW are not supported by this command.
 
 (joint-lissajous-targets)=

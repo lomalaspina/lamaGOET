@@ -62,7 +62,7 @@ class TestPositiveHar(unittest.TestCase):
 
     def test_unsupported_choices_do_not_fall_back(self):
         for key, value in [('SCFCALCPROG','Gaussian'), ('LAMAGOET_CRYSTAL_DENSITY_INTERFACE','xml'),
-                           ('STOCKHOLDER_MODEL','cluster'), ('EXTI','yes'), ('REFANHARM','true'),
+                           ('STOCKHOLDER_MODEL','cluster'), ('REFANHARM','true'),
                            ('RESDENS','true'), ('IAMTONTO','true'), ('TONTO_REFINEMENT_TARGET','other'),
                            ('H_POSITION_MODEL','riding'), ('MAXCYCLE','1'), ('CONVTOL','0')]:
             with self.subTest(key=key), self.assertRaises(ValueError):

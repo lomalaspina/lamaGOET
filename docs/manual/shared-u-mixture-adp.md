@@ -302,8 +302,8 @@ discard measured reflections.
    covariance retains cross-target, structural and scale correlations. A common
    fit does not by itself establish correlated physical motion between atoms.
 3. Confirm that the starting anisotropic tensor is **local Gaussian U**.
-   Select F with sigma weights and optional Zachariasen extinction, or F²
-   with sigma or SHELXL weights and no extinction. Set finite time and
+   Select F with sigma weights or F² with sigma or SHELXL weights. Either
+   target allows Zachariasen extinction. Set finite time and
    iteration limits and a new output directory. Failed fits have no ESDs.
 4. With CRYSTAL23, follow the periodic instructions below. For a standalone
    fit, choose IAM (no SCF) or the single-density molecular route. The latter
@@ -319,14 +319,15 @@ Choose a new result directory. The native solver is independent of the
 ordinary solver widget.
 
 (positive-amplitudes)=
-### Refinement against F with extinction
+### Refinement against F or F² with extinction
 
-For the **shared-U mixture** and **independent-phase overtone**, choose
-**F** and **sigma** in the normal refinement settings. For an extinction
+For all four model families, choose **F** and **sigma**, or **F²** and
+**sigma** or **SHELXL**, in the normal refinement settings. For an extinction
 correction, enable **Extinction** and choose **Zachariasen**. This adds
-**one** coefficient for the whole dataset, not one per atom. The executable
-must advertise `positive_adp_f_zachariasen_v1`. For direct native input use
-`target_labels` even for a single atom. Do not use the legacy `target_label`.
+**one** coefficient for the whole dataset, not one per atom. Check `tonto --help`
+for `adp_observations_v1` before using F with angular or shared-phase
+Lissajous targets, or F² with extinction. For a mixture or overtone use
+`target_labels` even for a single atom.
 
 Let $r_h=|F_{c,h}|$ include the selected electronic scattering, dispersion
 and all atomic displacement factors. With wavelength in Å, extinction
@@ -359,11 +360,26 @@ calculated amplitude and phase, and divides the observed F and its sigma by
 the scale and attenuation. It includes the corrected amplitudes directly as
 well as their squares with first-order propagated intensity uncertainties.
 
-This F route requires a full-rank interior solution. Zero refined extinction
-or a vanishing overtone fundamental is not an ordinary interior estimate.
+For **F²**, write $I_h=F_{o,h}^2$ for the signed measured intensity. Replace
+$B_h$ by $B_h^2$ in the linear scale fit:
+
+$
+k=\frac{\sum_h w_h B_h^2 I_h}{\sum_h w_h B_h^4},\qquad
+S=\sum_h w_h(kB_h^2-I_h)^2.
+$
+
+Weights are held fixed during a trial. With SHELXL weights, the next update
+uses the current intensity scale and prediction. The FCF divides both the
+measured intensity and its uncertainty by $k(1+e a_h r_h^2)^{-1/2}$.
+The complex calculated factor includes dispersion when selected; apply
+extinction only once, after summing all atomic contributions.
+
+Zero refined extinction or a vanishing overtone fundamental is not an
+ordinary interior estimate. A constrained mixture solution on a fourfold
+site may have no ordinary ESDs and cannot continue an outer HAR cycle.
 There is no automatic switch to another target or to a fit with extinction
 disabled. Becker–Coppens extinction, SHELXL weights on F, fixed evaluation
-on F and extinction on F² are not supported by this solver.
+on F and fixed evaluation with extinction are not supported by this solver.
 
 (positive-periodic-har)=
 ### Joint targets in CRYSTAL23 periodic HAR
@@ -378,7 +394,7 @@ uses the current CRYSTAL density. For a spherical control instead, enable
 The periodic route requires Tonto capability `positive_adp_har_geometry_v1`,
 one Tonto process and explicit confirmation of the starting local U.
 Use {ref}`F with sigma weights and optional extinction <positive-amplitudes>`
-or F² with sigma or SHELXL weights and no extinction. Use a separate job
+or F² with sigma or SHELXL weights and optional extinction. Use a separate job
 folder and match the target, weights and reflection set for comparisons.
 Residual cubes and simultaneous wavefunction export are not supported here.
 
