@@ -22,6 +22,11 @@ class PositiveControls(QWidget):
         self.form.addRow(self.advanced)
         self.auto=QCheckBox('Start along largest principal axis of local U')
         self.auto.setChecked(True);self.form.addRow(self.auto)
+        self.periodic = False
+        self.site_start = QCheckBox('Avoid symmetry-aligned automatic starts at special sites')
+        self.site_start.setChecked(True)
+        self.site_start.setToolTip('First fit only. Explicit mixture vectors and nonzero orientation vectors are always retained.')
+        self.form.addRow(self.site_start)
         self.dimensions=QComboBox()
         self.dimensions.addItem('Two independent axes + 3D Gaussian broadening','2')
         self.dimensions.addItem('Three independent axes + 3D Gaussian broadening','3')
@@ -39,7 +44,8 @@ class PositiveControls(QWidget):
         self.note=QLabel();self.note.setWordWrap(True);self.form.addRow(self.note)
         self.advanced.toggled.connect(self._changed);self.auto.toggled.connect(self._changed)
         self.dimensions.currentIndexChanged.connect(self._changed);self._changed()
-    def set_model(self,model):
+    def set_model(self,model, *, periodic=False):
+        self.periodic=periodic
         self.model=model;self._changed()
     def add_target(self,label=''):
         if self.targets.rowCount()>=64:return
@@ -50,6 +56,7 @@ class PositiveControls(QWidget):
     def _changed(self):
         mixture=self.model=='shared_u_mixture';advanced=self.advanced.isChecked()
         self.form.setRowVisible(self.auto,mixture and advanced)
+        self.form.setRowVisible(self.site_start,self.periodic and advanced and (not mixture or self.auto.isChecked()))
         self.form.setRowVisible(self.dimensions,not mixture)
         for key,field in self.fields.items():
             visible=False
@@ -70,11 +77,15 @@ class PositiveControls(QWidget):
         )
         self.note.setText(self.note.text()+' Each table row has its own shape parameters. Starting values below apply to every row; '
                           'the structural fit, intensity scale and covariance are joint. Saved angular-model targets are separate.')
+        if self.periodic:
+            self.note.setText(self.note.text()+' Special sites can use an oblique numerical start. Inversion symmetry removes all odd moments.')
     def load(self,options):
         o=DEFAULTS|options
         self.targets.setRowCount(0)
         for label in target_labels(options):self.add_target(label)
         self.auto.setChecked(str(o['MIXTURE_AUTO_DIRECTION']).lower()=='true')
+        # Preserve the exact initialization of already active saved jobs.
+        self.site_start.setChecked(str(o.get('POSITIVE_SITE_START',o.get('CURVED_MODEL','off')=='off')).lower()=='true')
         dim=str(o['OVERTONE_DIMENSIONS'])
         if dim not in {'2','3'}:raise ValueError('Invalid saved independent-phase dimension')
         self.dimensions.setCurrentIndex(self.dimensions.findData(dim))
@@ -84,6 +95,7 @@ class PositiveControls(QWidget):
         return {**{key:field.text().strip() for key,field in self.fields.items()},
                 'POSITIVE_TARGETS':json.dumps([self.targets.item(row,0).text().strip() for row in range(self.targets.rowCount())]),
                 'POSITIVE_TARGET':'',
+                'POSITIVE_SITE_START':str(self.site_start.isChecked()).lower(),
                 'MIXTURE_AUTO_DIRECTION':str(self.auto.isChecked()).lower(),
                 'OVERTONE_DIMENSIONS':self.dimensions.currentData()}
     def configuration(self):

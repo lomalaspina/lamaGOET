@@ -24,7 +24,9 @@ def target_labels(options):
         try: labels=json.loads(options['POSITIVE_TARGETS'])
         except (ValueError,TypeError) as exc:raise ValueError('Positive ADP targets must be a JSON list of atom labels') from exc
     else:
-        old=str(options.get('POSITIVE_TARGET','')).strip();labels=[old] if old else []
+        # Some pre-table jobs put a whitespace-separated list in the one
+        # text box. Each token was intended as an independent target.
+        labels=str(options.get('POSITIVE_TARGET','')).split()
     if not isinstance(labels,list) or len(labels)>64:
         raise ValueError('Choose at most 64 independent positive-ADP target atoms')
     if any(not isinstance(x,str) or not re.fullmatch(r'[A-Za-z0-9_+.*-]+',x) for x in labels):
@@ -76,6 +78,18 @@ def require_production_route(options):
     if not c['target_labels']:raise ValueError('Select at least one positive-model target atom label')
     return c
 
+def site_start_enabled(options):
+    """Only for new periodic fits, never override an explicit vector."""
+    flag = str(options.get('POSITIVE_SITE_START', 'false')).lower()
+    if flag not in ('true', 'false'):
+        raise ValueError('Use true or false for symmetry-aware starting values')
+    if flag == 'false':
+        return False
+    c = configuration(options)
+    if c['model'] == 'shared_u_mixture':
+        return c['automatic_start_direction']
+    return not any(c['orientation_rad'])
+
 def make_namelist(options, *, har_cycle=False, resume=False):
     c=require_production_route(options)
     if resume and not har_cycle:
@@ -88,6 +102,8 @@ def make_namelist(options, *, har_cycle=False, resume=False):
            " restart_file='previous/positive.restart'," if resume else ' initial_covariance_is_local=.true.,']
     if har_cycle:
         lines.append(' har_cycle=.true.,')
+        if not resume and site_start_enabled(options):
+            lines.append(' site_aware_start=.true.,')
     if c['model']=='shared_u_mixture':
         lines += [f" mixture_population={c['population']:.17g},",
                   f" automatic_start_direction={'.true.' if c['automatic_start_direction'] else '.false.'},",

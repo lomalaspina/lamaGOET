@@ -60,6 +60,9 @@ class PositiveOptionsTest(unittest.TestCase):
                 p=Path(d)/'options';save_job_options(p,o)
                 self.assertEqual(make_namelist(load_job_options(p)),nml)
         self.assertEqual(target_labels({'POSITIVE_TARGET':'C1'}),['C1'])
+        self.assertEqual(target_labels({'POSITIVE_TARGET':'  V1  Ni1 '}),['V1','Ni1'])
+        with self.assertRaises(ValueError):
+            target_labels({'POSITIVE_TARGET':'V1 V1'})
         self.assertEqual(target_labels({'POSITIVE_TARGET':'C1','POSITIVE_TARGETS':'[]'}),[])
         for bad in ('["C1","C1"]','[""]','["C1 C2"]','[1]','{}','not json',json.dumps(['C'+str(i) for i in range(65)])):
             with self.subTest(bad=bad),self.assertRaises(ValueError):target_labels({'POSITIVE_TARGETS':bad})
@@ -128,6 +131,8 @@ class PositiveOptionsTest(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         from lamagoet_qt.curved_controls import CurvedControls
         app=QApplication.instance() or QApplication([]);w=CurvedControls()
+        w.load(self.options(POSITIVE_TARGET='V1 Ni1',CURVED_MODEL='off'))
+        self.assertEqual(json.loads(w.values()['POSITIVE_TARGETS']),['V1','Ni1'])
         w.load(self.options(POSITIVE_TARGET='C1'))
         self.assertNotIn('POSITIVE_TARGET',w.positive.fields)
         self.assertEqual(w.positive.targets.item(0,0).text(),'C1')

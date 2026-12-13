@@ -275,7 +275,7 @@ class CurvedControls(QGroupBox):
         self.lissajous.setVisible(is_lissajous)
         self.positive.setVisible(is_positive)
         if is_positive:
-            self.positive.set_model(self.model.currentData())
+            self.positive.set_model(self.model.currentData(), periodic=self._positive_source() == 'current_har')
         self.details.setVisible(self.model.currentData() != 'off')
         automatic_source = self._positive_source()
         self.inner_form.setRowVisible(self.source, automatic_source is None)

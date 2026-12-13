@@ -334,6 +334,11 @@ existing F refinement with extinction is **not** equivalent to this test:
 the runner rejects it rather than changing its target or removing extinction.
 Residual cubes and simultaneous wavefunction export are not supported here.
 
+Start from a **harmonic CIF**, not a previous Gram–Charlier archive. Check the
+labels in that particular file. When an older job has a space-separated list
+in the former single-target field, lamaGOET opens it as separate rows. A
+saved target table takes precedence, even when empty.
+
 The SCF supplies static atomic scattering factors. Tonto fits displacement
 parameters in least squares, not in the SCF. It retains atom identities,
 the original site constraints and a common scale. The next SCF uses the
@@ -356,6 +361,29 @@ A failed, rank-deficient or active-boundary fit cannot supply this interior
 covariance handoff. Small unrestricted H/He tests with synthetic intensities
 exercise the interface; they do not establish identifiability in a measured
 metal complex.
+
+(positive-site-start)=
+#### Starting on a special position
+
+Under **Edit starting values**, **Avoid symmetry-aligned automatic starts at
+special sites** is on for new periodic jobs. Earlier saved active jobs keep
+their previous setting. At a fourfold site, for example, a separation
+exactly along the axis can give zero first derivatives for both transverse
+components. When a non-identity operation leaves the principal-axis start
+unchanged, Tonto tries an oblique direction of the same length. An explicit
+mixture vector always takes precedence. For the independent overtone model,
+the option replaces a zero starting rotation on sites with operations other
+than identity and inversion by the rotation vector (0.37, −0.51, 0.23) rad.
+To request an exactly aligned start, turn the option off.
+
+These are numerical starts, not restraints. Each target still uses the full
+site symmetry. An inversion centre forces all odd displacement moments to
+zero even with an oblique seed. A nonzero starting derivative does not
+guarantee that the data determine a parameter. Inspect the fit status and
+covariance, and compare independent starts before interpreting a shape.
+The native option `site_aware_start=.true.` requires
+`positive_adp_site_start_v1` and the `target_labels` list. It is for a new
+fit only, never for exact restart or fixed evaluation.
 
 ### Native positive-ADP command
 

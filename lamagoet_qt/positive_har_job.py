@@ -23,7 +23,7 @@ import numpy as np
 from .curved_job import enabled, validate_options
 from .job_options import load_job_options
 from .positive_cycle import _digest, cycle_shift, read_accepted_cycle, stage_restart
-from .positive_options import make_namelist, target_labels
+from .positive_options import make_namelist, site_start_enabled, target_labels
 
 
 def _save(path, data):
@@ -46,9 +46,17 @@ def _energy(path):
 def _check_start(opts):
     """Reject bad targets and previously broadened tensors before any SCF."""
     path = Path(opts['CIF']).expanduser()
-    block = gemmi.cif.read_file(str(path)).sole_block()
+    try:
+        block = gemmi.cif.read_file(str(path)).sole_block()
+    except RuntimeError as exc:
+        if 'duplicate tag _atom_site_anharm_gc_' in str(exc).lower():
+            raise ValueError('Repeated Gram–Charlier tags in a previous result. Start a separate job with a harmonic CIF, not a GC archive.') from exc
+        raise
+    if any(block.find_values('_atom_site_anharm_GC_'+kind+'_label') for kind in ('C','D')):
+        raise ValueError('Start from a harmonic CIF without Gram–Charlier loops; joint positive HAR does not combine displacement models')
     if any(block.find_value(k) for k in ('_tonto_positive_fit_status', '_tonto_positive_model_file',
-                                        '_tonto_curved_fit_status', '_tonto_lissajous_fit_status')):
+                                        '_tonto_curved_fit_status', '_tonto_lissajous_fit_status',
+                                        '_tonto_positive_model', '_tonto_curved_model', '_tonto_lissajous_model')):
         raise ValueError('Cannot start from a non-Gaussian display CIF with total U')
     labels = [gemmi.cif.as_string(x) for x in block.find_values('_atom_site_label')]
     if not labels or len({x.casefold() for x in labels}) != len(labels):
@@ -210,6 +218,8 @@ def main():
                                     timeout=30, check=True)
         if 'positive_adp_har_geometry_v1' not in result.stdout:
             raise ValueError('Tonto does not support joint positive HAR handoff')
+        if site_start_enabled(opts) and 'positive_adp_site_start_v1' not in result.stdout:
+            raise ValueError('Update Tonto to support symmetry-aware positive HAR starting values')
         root.mkdir()
         _save(root/'run.json', dict(binding=binding, started=time.time()))
         print(f'Joint positive HAR: current CRYSTAL density for every fit. Output: {root}')

@@ -480,6 +480,8 @@ D=(0.01,0,0) Å with only the first overtone enabled. Expand **Edit starting
 values** to change amplitudes, signed overtones, per-axis enable flags or
 the orientation vector. Starts are free parameters, not restraints. Disabled
 overtones must be explicitly zero; the interface never discards coefficients.
+For periodic joint refinement see {ref}`special-position starts <positive-site-start>`.
+The option affects only the initial orientation, never the site average.
 
 The common electronic/data controls and restrictions are the same as
 {doc}`shared-u-mixture-adp`: F² sigma/SHELXL, targets with local anisotropic

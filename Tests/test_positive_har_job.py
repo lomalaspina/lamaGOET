@@ -25,6 +25,25 @@ def options(**extra):
 
 
 class TestPositiveHar(unittest.TestCase):
+    def test_site_start_is_only_for_automatic_new_fits(self):
+        for kind in ('shared_u_mixture','independent_overtone'):
+            o=options(CURVED_MODEL=kind, POSITIVE_SITE_START='true')
+            self.assertIn('site_aware_start=.true.',make_namelist(o,har_cycle=True))
+            self.assertNotIn('site_aware_start',make_namelist(o,har_cycle=True,resume=True))
+            self.assertNotIn('site_aware_start',make_namelist(o|dict(POSITIVE_SITE_START='false'),har_cycle=True))
+            manual=o|dict(MIXTURE_AUTO_DIRECTION='false',OVERTONE_ORIENTATION='.1 .2 .3')
+            self.assertNotIn('site_aware_start',make_namelist(manual,har_cycle=True))
+            self.assertNotIn('site_aware_start',make_namelist(o|dict(CURVED_ELECTRONIC_SOURCE='iam')))
+
+    def test_gc_input_requires_separate_harmonic_cif(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'input.cif'
+            for gc in ('_atom_site_anharm_GC_D_label Co1\n',
+                       '_atom_site_anharm_GC_C_scale_factor 1000\n'*2):
+                path.write_text('data_input\nloop_\n_atom_site_label\nCo1\nV1\n'+gc)
+                with self.assertRaisesRegex(ValueError,'harmonic CIF'):
+                    _check_start(options(CIF=str(path)))
+
     def test_uses_current_density_for_one_or_multiple_targets(self):
         for kind in ('shared_u_mixture', 'independent_overtone'):
             for labels in (['Ni1'], ['Ni1','V1']):
@@ -96,8 +115,17 @@ class TestPositiveHar(unittest.TestCase):
         from lamagoet_qt.curved_controls import CurvedControls
         app = QApplication.instance() or QApplication([])
         w = CurvedControls()
+        w.load(options(CURVED_MODEL='off'))
+        w.model.setCurrentIndex(w.model.findData('shared_u_mixture'))
+        w.positive.advanced.setChecked(True)
+        self.assertFalse(w.positive.site_start.isHidden())
+        self.assertEqual(w.values()['POSITIVE_SITE_START'],'true')
         for kind in ('shared_u_mixture', 'independent_overtone'):
             w.load(options(CURVED_MODEL=kind))
+            self.assertEqual(w.values()['POSITIVE_SITE_START'],'false')
+            w.positive.site_start.setChecked(True)
+            w.load(options(**w.values()))
+            self.assertEqual(w.values()['POSITIVE_SITE_START'],'true')
             self.assertTrue(w.source.isHidden())
             self.assertTrue(w.molecule.isHidden())
             self.assertEqual(w.values()['CURVED_ELECTRONIC_SOURCE'],'current_har')
