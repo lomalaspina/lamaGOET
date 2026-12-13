@@ -1431,6 +1431,10 @@ class RunnerRegressionTest(unittest.TestCase):
                     body = function_body(text, function)
                     self.assertIn("WRITE_TONTO_WEIGHTING_OPTIONS", body)
                     self.assertIn("WRITE_TONTO_CUTOFF_OPTION", body)
+                    self.assertEqual(
+                        body.count("WRITE_OMIT_REFLECTIONS_OPTION"),
+                        body.count("WRITE_TONTO_CUTOFF_OPTION"),
+                    )
             with self.subTest(runner=name, function="weighting options"):
                 options = function_body(text, "WRITE_TONTO_WEIGHTING_OPTIONS")
                 self.assertIn('${TONTO_REFINEMENT_TARGET:-f}', options)
@@ -1439,6 +1443,49 @@ class RunnerRegressionTest(unittest.TestCase):
                 self.assertIn("weighting_scheme= shelxl", options)
                 for letter in "abcdef":
                     self.assertIn(f"shelxl_weight_{letter}=", options)
+
+    @unittest.skipUnless(
+        os.name == "posix" and shutil.which("bash"),
+        "generated omit-reflections test requires bash",
+    )
+    def test_omit_reflections_keyword(self):
+        for runner, text in self.runner_text.items():
+            definition = (
+                "WRITE_OMIT_REFLECTIONS_OPTION(){\n"
+                + function_body(text, "WRITE_OMIT_REFLECTIONS_OPTION")
+            )
+            cases = (
+                ("", ""),
+                ("   ", ""),
+                ("5 5 1", "omit_reflections= { 5 5 1 }"),
+                ("5 5 1\n0 16 -4\n", "omit_reflections= { 5 5 1 0 16 -4 }"),
+                ("5,5,1; 0 16 -4", "omit_reflections= { 5 5 1 0 16 -4 }"),
+            )
+            for value, expected in cases:
+                with (
+                    self.subTest(runner=runner, value=value),
+                    tempfile.TemporaryDirectory() as directory,
+                ):
+                    result = subprocess.run(
+                        [
+                            "bash",
+                            "-c",
+                            definition
+                            + "\nOMIT_REFLECTIONS=$'"
+                            + value.replace("\n", "\\n")
+                            + "'\n"
+                            + "WRITE_OMIT_REFLECTIONS_OPTION\n"
+                            + "cat stdin 2>/dev/null || true\n",
+                        ],
+                        cwd=directory,
+                        text=True,
+                        capture_output=True,
+                        check=True,
+                    )
+                if expected:
+                    self.assertEqual(result.stdout.strip(), expected)
+                else:
+                    self.assertNotIn("omit_reflections", result.stdout)
 
     @unittest.skipUnless(
         os.name == "posix" and shutil.which("bash"),

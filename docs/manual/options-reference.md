@@ -26,6 +26,7 @@ for every system. Values saved by the GUI override them.
 | `WAVE` | `0.71073` | X-ray wavelength in Å; opening a CIF in the GUI adopts its `_diffrn_radiation_wavelength`, while reopening saved options preserves their explicit value |
 | `FCUT` | `3` | significance cutoff applied before merging: $F/u(F)$ for an $F$ target, or $I/u(I)$ for an $F^2$ target with inverse-sigma weighting; ignored for SHELXL WGHT fits, whose `gt` subset is reported at $I>2u(I)$ |
 | `MERGCODE` | `2` | reflection merge rule 0–4 |
+| `OMIT_REFLECTIONS` | *(empty)* | reflections left out of the fit, as a flat list of `h k l` triples; written to every X-ray data block as Tonto's `omit_reflections=`, which removes all symmetry equivalents of each (Friedel mates only when `MERGCODE` is 3 or 4) and stops if one is not in the data |
 | `WRITEHEADER` | `false` | write Tonto reflection-file header |
 | `ONF` | `false` | declare observations on F when header is written |
 | `ONF2` | `false` | declare observations on F² when header is written |

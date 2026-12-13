@@ -1605,6 +1605,17 @@ WRITE_TONTO_WEIGHTING_OPTIONS(){
 	esac
 }
 
+WRITE_OMIT_REFLECTIONS_OPTION(){
+	# Reflections left out of the fit, as h k l triples. Tonto removes all
+	# symmetry equivalents of each and stops if one is not in the data.
+	local list
+	list=$(printf '%s' "${OMIT_REFLECTIONS:-}" | tr ',;' '  ' | tr -s '[:space:]' ' ')
+	list="${list# }"
+	list="${list% }"
+	[[ -z "$list" ]] && return 0
+	echo "         omit_reflections= { $list }" >> stdin
+}
+
 WRITE_TONTO_CUTOFF_OPTION(){
 	local scheme target
 	scheme=$(_lower "${TONTO_WEIGHTING_SCHEME:-sigma}")
@@ -1717,6 +1728,7 @@ TONTO_IAM_BLOCK(){
 	fi
 	echo "         merg_code= ${MERGCODE:-2}" >> stdin
 	WRITE_TONTO_CUTOFF_OPTION
+	WRITE_OMIT_REFLECTIONS_OPTION
 	if [[ "$MINCORCOEF" != "" ]]; then
 		echo "         min_correlation= $MINCORCOEF"  >> stdin
 	fi
@@ -1899,6 +1911,7 @@ CRYSTAL_BLOCK(){
 			fi
 	                echo "         merg_code= ${MERGCODE:-2}" >> stdin
 	                WRITE_TONTO_CUTOFF_OPTION
+	                WRITE_OMIT_REFLECTIONS_OPTION
         		if [[ "$PLOT_TONTO" == "false" ]]; then
         			if [[ "$MINCORCOEF" != "" ]]; then
         				echo "         min_correlation= $MINCORCOEF"  >> stdin
@@ -3753,6 +3766,7 @@ PERIODIC_XCW_CRYSTAL_BLOCK(){
 	fi
 	echo "         merg_code= ${MERGCODE:-2}" >> stdin
 	WRITE_TONTO_CUTOFF_OPTION
+	WRITE_OMIT_REFLECTIONS_OPTION
 	echo "         max_iterations= ${MAXLSCYCLE:-30}" >> stdin
 	echo "         do_residual_cube= true" >> stdin
 	echo "      }"

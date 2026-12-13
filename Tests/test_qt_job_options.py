@@ -72,6 +72,7 @@ class JobOptionsTest(unittest.TestCase):
         self.assertEqual(values["LAMBDA_HALF"], "false")
         self.assertEqual(values["LAMBDA_HALF_START"], "0.0")
         self.assertEqual(values["LAMBDA_HALF_DISPERSION_COEFFICIENTS"], "")
+        self.assertEqual(values["OMIT_REFLECTIONS"], "")
         self.assertEqual(values["CALCULATE_FLACK_PARAMETER"], "false")
         self.assertEqual(values["H_POSITION_MODEL"], "refine")
         self.assertEqual(values["REFHPOS"], "true")

@@ -183,6 +183,7 @@ OPTION_DEFAULTS: dict[str, str] = {
     "NHBOND": "1.009",
     "NSA2ACC": "2",
     "NSSBOND": "0",
+    "OMIT_REFLECTIONS": "",
     "NTAIL": "0",
     "NUMPROC": "1",
     "NUMPROCTONTO": "1",

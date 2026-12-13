@@ -226,6 +226,35 @@ def _bool_text(value: bool) -> str:
     return "true" if value else "false"
 
 
+def _parse_omit_reflections(text: str) -> list[tuple[int, int, int]]:
+    """Return the (h, k, l) triples in *text*; any whitespace, commas or
+    semicolons separate the numbers. Raise ValueError on anything else."""
+    tokens = [t for t in re.split(r"[\s,;]+", text.strip()) if t]
+    try:
+        values = [int(t) for t in tokens]
+    except ValueError:
+        raise ValueError(
+            "Omit reflections: use whole numbers only, as h k l triples."
+        ) from None
+    if len(values) % 3:
+        raise ValueError(
+            "Omit reflections: the list must contain whole h k l triples."
+        )
+    triples = [tuple(values[i:i + 3]) for i in range(0, len(values), 3)]
+    if (0, 0, 0) in triples:
+        raise ValueError("Omit reflections: 0 0 0 is not a reflection.")
+    return triples
+
+
+def _format_omit_reflections(text: str) -> str:
+    """One h k l triple per line, for display; unparsable text is kept."""
+    try:
+        triples = _parse_omit_reflections(text)
+    except ValueError:
+        return text
+    return "\n".join(f"{h} {k} {l}" for h, k, l in triples)
+
+
 def _is_dkh_named_basis(name: str) -> bool:
     """Return whether *name* explicitly identifies a DKH basis family.
 
@@ -1468,6 +1497,21 @@ class MainWindow(QMainWindow):
         refinement_form.addRow(
             self.lambda_half_start_label, self.lambda_half_start
         )
+        self.omit_reflections = QPlainTextEdit()
+        self.omit_reflections.setPlaceholderText(
+            "h k l, one reflection per line, e.g.\n5 5 1\n0 16 -4"
+        )
+        self.omit_reflections.setMaximumHeight(90)
+        self.omit_reflections.setToolTip(
+            "Reflections left out of the refinement. Enter the indices as "
+            "Tonto prints them (or any symmetry-equivalent index): all "
+            "observations of that reflection are removed before merging. "
+            "For a non-centrosymmetric structure the Friedel mate is a "
+            "separate reflection and must be listed too, unless MERG is 3 "
+            "or 4. Tonto stops with an error if a listed reflection is not "
+            "in the data."
+        )
+        refinement_form.addRow("Omit reflections (h k l)", self.omit_reflections)
         layout.addWidget(refinement)
 
         self.cp2k_group = QGroupBox("CP2K periodic all-electron settings")
@@ -2851,6 +2895,9 @@ class MainWindow(QMainWindow):
             self._float_option("LAMBDA_HALF_START", 0.0)
         )
         self._lambda_half_controls_changed()
+        self.omit_reflections.setPlainText(
+            _format_omit_reflections(self._option("OMIT_REFLECTIONS"))
+        )
         self.energy_convergence.setText(self._option("CONVTOLE", "0.00001"))
         self.linear_dependence.setText(self._option("LINEDEP"))
         refinement_target = self._option(
@@ -4481,6 +4528,12 @@ class MainWindow(QMainWindow):
             raise ValueError(
                 "SHELXL WGHT requires the F-squared least-squares target."
             )
+        omit_reflections = " ".join(
+            f"{h} {k} {l}"
+            for h, k, l in _parse_omit_reflections(
+                self.omit_reflections.toPlainText()
+            )
+        )
         if self.lambda_half_correction.isChecked():
             if self.xcw_only.isChecked() or self.xray_restrained.isChecked():
                 raise ValueError(
@@ -4899,6 +4952,7 @@ class MainWindow(QMainWindow):
             "LAMBDA_HALF_DISPERSION_COEFFICIENTS": (
                 lambda_half_dispersion_coefficients
             ),
+            "OMIT_REFLECTIONS": omit_reflections,
             "CALCULATE_FLACK_PARAMETER": _bool_text(
                 self.calculate_flack_parameter.isChecked()
             ),
