@@ -239,6 +239,11 @@ def cycle_shift(previous, current):
     frame_keys = ("target", "pivot", "model", "reference", "pivot_shift")
     if [[r[k] for k in frame_keys] for r in previous.targets] != [[r[k] for k in frame_keys] for r in current.targets]:
         raise ValueError("HAR-cycle target, pivot or angular frame changed")
+    return joint_shift(previous, current)
+
+
+def joint_shift(previous, current):
+    """Compare two states after the caller has verified parameter identities."""
     delta = current.parameters - previous.parameters
     esd = np.sqrt(np.diag(current.covariance))
     fixed = esd == 0

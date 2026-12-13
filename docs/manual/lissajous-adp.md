@@ -483,8 +483,11 @@ overtones must be explicitly zero; the interface never discards coefficients.
 
 The common electronic/data controls and restrictions are the same as
 {doc}`shared-u-mixture-adp`: F² sigma/SHELXL, targets with local anisotropic
-U, IAM or one native restricted molecular density, no periodic HAR/XCW/riding
-H/extinction/GC, strict convergence and actual weighted-rank checks. The
+U, IAM, one native restricted molecular density or
+{ref}`CRYSTAL23 periodic HAR <positive-periodic-har>`. With CRYSTAL23 the
+independent-phase overtone uses the current GRED each cycle, without a
+second scattering-model selector. No XCW, riding H, extinction or simultaneous
+Gram–Charlier; strict convergence and actual weighted-rank checks apply. The
 runner requires `--positive-adp`, writes `positive.*` artifacts, and retains
 local-U restarts separately from total-U CIFs. All-zero or symmetry-redundant
 charts can fail rank checks; no parameters are silently removed to pass.

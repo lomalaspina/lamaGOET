@@ -1,0 +1,114 @@
+"""Positive HAR is a current-density route, never an implicit IAM fallback."""
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+import numpy as np
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+from lamagoet_qt.curved_job import make_stdin, validate_options
+from lamagoet_qt.options_schema import complete_job_options
+from lamagoet_qt.positive_har_job import _energy, _check_start
+from lamagoet_qt.positive_cycle import PositiveCycle, _geometry, _digest, cycle_shift, stage_restart
+from lamagoet_qt.positive_options import make_namelist
+
+
+def options(**extra):
+    return complete_job_options(dict(
+        SCFCALCPROG='Crystal14', STOCKHOLDER_MODEL='periodic',
+        CURVED_ELECTRONIC_SOURCE='current_har', CURVED_MODEL='shared_u_mixture',
+        POSITIVE_TARGETS='["Co1","V1"]', CURVED_LOCAL_U_CONFIRMED='true',
+        TONTO_REFINEMENT_TARGET='f2', CIF='input.cif', HKL='data.hkl') | extra)
+
+
+class TestPositiveHar(unittest.TestCase):
+    def test_uses_current_density_for_one_or_multiple_targets(self):
+        for kind in ('shared_u_mixture', 'independent_overtone'):
+            for labels in (['Ni1'], ['Ni1','V1']):
+                o = options(CURVED_MODEL=kind, POSITIVE_TARGETS=json.dumps(labels))
+                validate_options(o)
+                with self.assertRaisesRegex(ValueError, 'ordinary QC loop'):
+                    make_stdin(o)
+                text = make_namelist(o, har_cycle=True, resume=True)
+                self.assertIn('har_cycle=.true.', text)
+                self.assertIn("electronic_source='current_har'", text)
+                self.assertIn("restart_file='previous/positive.restart'", text)
+                self.assertNotIn('initial_covariance_is_local', text)
+                self.assertNotIn('target_label=', text)
+                for i, label in enumerate(labels, 1):
+                    self.assertIn(f"target_labels({i})='{label}'", text)
+
+    def test_unsupported_choices_do_not_fall_back(self):
+        for key, value in [('SCFCALCPROG','Gaussian'), ('LAMAGOET_CRYSTAL_DENSITY_INTERFACE','xml'),
+                           ('STOCKHOLDER_MODEL','cluster'), ('EXTI','yes'), ('REFANHARM','true'),
+                           ('RESDENS','true'), ('IAMTONTO','true'), ('TONTO_REFINEMENT_TARGET','f'),
+                           ('H_POSITION_MODEL','riding'), ('MAXCYCLE','1'), ('CONVTOL','0')]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_options(options(**{key:value}))
+
+    def test_early_target_and_status_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'input.cif'
+            path.write_text('data_input\nloop_\n_atom_site_label\nCo1\nV1\n')
+            _check_start(options(CIF=str(path)))
+            with self.assertRaisesRegex(ValueError, 'asymmetric unit'):
+                _check_start(options(CIF=str(path), POSITIVE_TARGETS='["V2"]'))
+            path.write_text(path.read_text()+'_tonto_positive_fit_status converged\n')
+            with self.assertRaisesRegex(ValueError, 'total U'):
+                _check_start(options(CIF=str(path)))
+            out = Path(tmp)/'scf.out'
+            out.write_text(' == SCF ENDED - CONVERGENCE ON ENERGY      E(AU) -3.141D+00 CYCLES 9\n')
+            self.assertEqual(_energy(out), -3.141)
+            out.write_text(out.read_text()+' == SCF ENDED - TOO MANY CYCLES   E(AU) -2.5E+00 CYCLES 50\n')
+            with self.assertRaises(ValueError):
+                _energy(out)
+
+    def test_distinct_asu_and_representative_order_and_shift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'geometry'
+            header = ('TONTO_POSITIVE_HAR_GEOMETRY_V1\n2 3 cartesian_bohr_local_U_total_U_bohr2\n'
+                      '10 0 0\n0 12 0\n0 0 15\n')
+            rows = ['Co1 Co 27 1 0 0 1 1 2 3','V1 V 23 2 0 0 1 2 3 4',
+                    'V1 V 23 2 1 0 1 2 3 4','Co1 Co 27 1 2 0 1 1 2 3','Co2 Co 27 1 0 0 1 11 2 3']
+            path.write_text(header + ''.join(row + ' .1 .2 .3 0 0 0 .2 .3 .4 0 0 0\n' for row in rows))
+            direct, asu, frag, reps = _geometry(path)
+            labels = [a.label for a in reps]
+            self.assertEqual(labels,['V1','Co1'])
+            state = PositiveCycle(labels, [], np.zeros(2), np.eye(2), direct, asu, frag, '', {})
+            self.assertEqual(state.xyz(crystal=True).splitlines()[0], '2')
+            self.assertEqual(state.xyz(crystal=False).splitlines()[0], '3')
+            self.assertAlmostEqual(float(state.xyz(crystal=True).splitlines()[2].split()[1]), .1)
+            self.assertEqual(cycle_shift(state, replace(state, parameters=np.array([1.,2.])))['max_shift_over_esd'], 2.)
+            with self.assertRaises(ValueError):
+                cycle_shift(state, replace(state, labels=labels[::-1]))
+            state.provenance = dict(source_directory=tmp, sha256={'geometry':_digest(path)})
+            path.write_text(path.read_text().replace('Co1 Co 27','Co1 Co 28'))
+            with self.assertRaises(ValueError):
+                stage_restart(state, tmp)
+            with self.assertRaises(ValueError):
+                _geometry(path)
+
+    def test_gui_tracks_job_not_separate_selector(self):
+        from PySide6.QtWidgets import QApplication
+        from lamagoet_qt.curved_controls import CurvedControls
+        app = QApplication.instance() or QApplication([])
+        w = CurvedControls()
+        for kind in ('shared_u_mixture', 'independent_overtone'):
+            w.load(options(CURVED_MODEL=kind))
+            self.assertTrue(w.source.isHidden())
+            self.assertTrue(w.molecule.isHidden())
+            self.assertEqual(w.values()['CURVED_ELECTRONIC_SOURCE'],'current_har')
+            self.assertEqual(json.loads(w.values()['POSITIVE_TARGETS']),['Co1','V1'])
+            w.set_job_context('Crystal14', True)
+            self.assertEqual(w.values()['CURVED_ELECTRONIC_SOURCE'],'iam')
+            w.set_job_context('Gaussian', False)
+            self.assertFalse(w.source.isHidden())
+        w.close()
+        app.processEvents()
+
+
+if __name__ == '__main__':
+    unittest.main()

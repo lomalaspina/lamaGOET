@@ -1223,6 +1223,7 @@ class MainWindow(QMainWindow):
         self.iam_tonto = QCheckBox("Start with Tonto IAM")
         self.iam_tonto.toggled.connect(self._refinement_controls_changed)
         self.only_iam_tonto = QCheckBox("Only perform Tonto IAM")
+        self.only_iam_tonto.toggled.connect(self._refinement_controls_changed)
         iam_layout.addWidget(self.iam_tonto)
         iam_layout.addWidget(self.only_iam_tonto)
         refinement_form.addRow(iam_row)
@@ -3289,6 +3290,8 @@ class MainWindow(QMainWindow):
         self.complete_explicit_molecules.setEnabled(explicit_enabled)
 
     def _refinement_controls_changed(self) -> None:
+        self.curved_controls.set_job_context(self.program.currentData(),
+            self.iam_tonto.isChecked() and self.only_iam_tonto.isChecked())
         dynamic_observed = self._dynamic_observed_density_selected()
         self.only_iam_tonto.setEnabled(self.iam_tonto.isChecked())
         self.atom_list.setEnabled(self.refine_nothing.isChecked())

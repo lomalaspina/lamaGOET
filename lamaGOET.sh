@@ -4702,13 +4702,17 @@ SCF_TO_TONTO(){
 	if [[ $J == 0 && "$IAMTONTO" == "true" ]]; then 
 		TONTO_IAM_BLOCK
 	fi
-	CRYSTAL_BLOCK
+	CRYSTAL_BLOCK || { if [[ "${_joint_positive_har:-false}" == true ]]; then return 1; fi; }
        	PUT_GEOM
 	if [[ "$POWDER_HAR" != "true" ]]; then
 		if [[ "$USEBECKE" == "true" ]] && ! TONTO_OBSERVED_DENSITY_INPUT; then
         		BECKE_GRID
         	fi
-        	if [[ "$SCFCALCPROG" != "Tonto" && "$SCFCALCPROG" != "CP2K" ]]; then
+		if [[ "${_joint_positive_har:-false}" == true ]]; then
+			# The native adapter captures these static factors before its own
+			# joint LS fit. Never run a harmonic ha_fit on this density too.
+			echo "   phar_defragment" >> stdin
+		elif [[ "$SCFCALCPROG" != "Tonto" && "$SCFCALCPROG" != "CP2K" ]]; then
         	    SCF_BLOCK_NOT_TONTO
         	elif [ "$SCFCALCPROG" = "CP2K" ]; then
         	    # BEGIN LAMAGOET CP2K INTEGRATION: periodic Hirshfeld fit
@@ -4737,6 +4741,10 @@ SCF_TO_TONTO(){
 	J=$[ $J + 1 ]
 	echo "Running Tonto, cycle number $J" 
 	unset LAMAGOET_FIRST_FIT_CIF LAMAGOET_FIRST_FIT_FCHK LAMAGOET_FIRST_FIT_MOLDEN LAMAGOET_INITIAL_CRYSTAL LAMAGOET_ELMO_INITIAL_FIT
+	if [[ "${_joint_positive_har:-false}" == true ]]; then
+		_lamagoet_joint_har fit --step "$_joint_step" --cycle "$J" --density "$I"
+		return $?
+	fi
         if [[ "$NUMPROCTONTO" != "1" ]]; then
 		mpirun -n $NUMPROCTONTO $TONTO	
 	else
@@ -7067,6 +7075,19 @@ run_script(){
 		fi
 #is this ok now?if [[ "$SCFCALCPROG" == "Gaussian" || "$SCFCALCPROG" == "optgaussian" ]]; then 
                 if [[ "$SCFCALCPROG" == "Crystal14" ]]; then
+			if [[ "${_joint_positive_har:-false}" == true ]]; then
+				for (( _joint_step=1; _joint_step<=MAXCYCLE; _joint_step++ )); do
+					TONTO_TO_CRYSTAL || exit 1
+					SCF_TO_TONTO || exit 1
+					if [[ -s "$CURVED_OUTPUT/converged.json" && -s "$CURVED_OUTPUT/fit-$_joint_step/accepted.json" ]] &&
+					   cmp -s "$CURVED_OUTPUT/converged.json" "$CURVED_OUTPUT/fit-$_joint_step/accepted.json"; then
+						echo "Joint positive HAR converged. Model-aware FCF, CIF and clouds: $CURVED_OUTPUT/fit-$_joint_step" | tee -a "$JOBNAME.lst"
+						exit 0
+					fi
+				done
+				echo "ERROR: Joint positive HAR did not converge within $MAXCYCLE cycles." | tee -a "$JOBNAME.lst" >&2
+				exit 1
+			fi
  	        	TONTO_TO_CRYSTAL
         		SCF_TO_TONTO
  	        	TONTO_TO_CRYSTAL
@@ -7764,7 +7785,17 @@ if [[ -n "${QC_REUSE_DIRECTORY:-}" ]]; then
     PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" python3 -m lamagoet_qt.qc_reuse check-options \
         --options "${LAMAGOET_BATCH_OPTIONS:-./job_options.txt}" --destination . || exit 2
 fi
-if [[ "${CURVED_MODEL:-off}" != "off" ]]; then
+_joint_positive_har=false
+_lamagoet_joint_har() {
+	local python=python3
+	if [[ -x "$_lamagoet_env_dir/.venv-qt/bin/python" ]]; then python="$_lamagoet_env_dir/.venv-qt/bin/python"; fi
+	PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" "$python" -m lamagoet_qt.positive_har_job \
+		--options "${LAMAGOET_BATCH_OPTIONS:-./job_options.txt}" --tonto "$TONTO" "$@"
+}
+if [[ "${CURVED_MODEL:-off}" != "off" && "${CURVED_ELECTRONIC_SOURCE:-}" == current_har ]]; then
+	_lamagoet_joint_har begin || exit 2
+	_joint_positive_har=true
+elif [[ "${CURVED_MODEL:-off}" != "off" ]]; then
     exec python3 "$_lamagoet_env_dir/curved_refinement.py" --job-options "${LAMAGOET_BATCH_OPTIONS:-./job_options.txt}"
 fi
 : "${XCW_MODE:=molecular}"

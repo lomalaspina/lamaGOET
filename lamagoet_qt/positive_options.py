@@ -76,13 +76,18 @@ def require_production_route(options):
     if not c['target_labels']:raise ValueError('Select at least one positive-model target atom label')
     return c
 
-def make_namelist(options):
+def make_namelist(options, *, har_cycle=False, resume=False):
     c=require_production_route(options)
-    targets=([f" target_label='{c['target_labels'][0]}',"] if len(c['target_labels'])==1 else
+    if resume and not har_cycle:
+        raise ValueError('A previous HAR state requires the current HAR factors')
+    targets=([f" target_label='{c['target_labels'][0]}',"] if not har_cycle and len(c['target_labels'])==1 else
              [f" target_labels({i})='{label}'," for i,label in enumerate(c['target_labels'],1)])
+    source='current_har' if har_cycle else options['CURVED_ELECTRONIC_SOURCE']
     lines=['&positive_adp',f" model_kind='{'mixture' if c['model']=='shared_u_mixture' else 'independent_overtone'}',",
-           *targets,f" electronic_source='{options['CURVED_ELECTRONIC_SOURCE']}',",
-           ' initial_covariance_is_local=.true.,']
+           *targets,f" electronic_source='{source}',",
+           " restart_file='previous/positive.restart'," if resume else ' initial_covariance_is_local=.true.,']
+    if har_cycle:
+        lines.append(' har_cycle=.true.,')
     if c['model']=='shared_u_mixture':
         lines += [f" mixture_population={c['population']:.17g},",
                   f" automatic_start_direction={'.true.' if c['automatic_start_direction'] else '.false.'},",

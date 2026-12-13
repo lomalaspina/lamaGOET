@@ -304,17 +304,60 @@ discard measured reflections.
 3. Confirm that the starting anisotropic tensor is **local Gaussian U**.
    Select F² and sigma or SHELXL weights, a finite iteration/time bound and
    a new output subdirectory. Failed or rank-deficient fits remain failed.
-4. Select IAM (no SCF), or the supported single-density molecular HAR route.
-   That route requires a complete nonrelativistic, unembedded singlet fragment
-   and one converged native restricted RHF/PBE/BLYP/B3LYP SCF. It is not the
-   periodic or repeated outer-HAR loop. Riding H, extinction, XCW and
-   simultaneous Gram–Charlier are rejected.
+4. With CRYSTAL23, follow the periodic instructions below. For a standalone
+   fit, choose IAM (no SCF) or the single-density molecular route. The latter
+   requires a complete nonrelativistic, unembedded singlet fragment and one
+   converged native restricted RHF/PBE/BLYP/B3LYP SCF. Riding H, extinction,
+   XCW and simultaneous Gram–Charlier are rejected.
 
 The runner verifies `--positive-adp` in the executable's help before creating
 the result directory. Missing capability is an error, never a fallback to
 ordinary ADPs. Jobs retain the chosen reflection, merging, dispersion and H
-settings, use one thread and a 10 GiB address-space limit, and never overwrite
-an old result. The native solver is independent of the ordinary solver widget.
+settings. Standalone fits use one thread and a 10 GiB address-space limit.
+Choose a new result directory. The native solver is independent of the
+ordinary solver widget.
+
+(positive-periodic-har)=
+### Joint targets in CRYSTAL23 periodic HAR
+
+Select **CRYSTAL23**, **GRED** and **periodic** stockholder weights.
+Choose the shared-U mixture or independent-phase overtone. List each
+independent target once, for example Co1 and V1 on separate rows. Use the
+exact CIF labels. There is no second electronic-model choice: every fit
+uses the current CRYSTAL density. For a spherical control instead, enable
+**Only perform Tonto IAM**. Do not combine a preliminary IAM with this HAR.
+
+The periodic route requires Tonto capability `positive_adp_har_geometry_v1`,
+one Tonto process, F², sigma or SHELXL weights and explicit confirmation
+of the starting local U. Use a separate job folder for comparisons. An
+existing F refinement with extinction is **not** equivalent to this test:
+the runner rejects it rather than changing its target or removing extinction.
+Residual cubes and simultaneous wavefunction export are not supported here.
+
+The SCF supplies static atomic scattering factors. Tonto fits displacement
+parameters in least squares, not in the SCF. It retains atom identities,
+the original site constraints and a common scale. The next SCF uses the
+refined mean positions. The next fit restores **local U** and shape from
+the exact restart. The display CIF contains **total U**; using it as the
+local tensor would count part of the motion twice.
+
+In the selected results directory, each `fit-N` contains the model-aware
+`positive.fcf`, `positive.cif`, cloud manifest, uncertainty and restart
+files. Use `positive.model.json` in the cloud viewer. N counts accepted
+fits from this launch, not earlier archived SCFs. Each `accepted.json`
+identifies the actual density and Tonto cycles. The archived fractional
+input is geometry for the next cycle, not the final reporting CIF.
+
+An inner fit alone does not establish HAR convergence. The runner requires
+at least two fitted densities, unchanged working observations and sigmas,
+and both the maximum parameter shift/ESD and the absolute SCF energy change
+within the job thresholds. Look for `converged.json` at the result root.
+A failed, rank-deficient or active-boundary fit cannot supply this interior
+covariance handoff. Small unrestricted H/He tests with synthetic intensities
+exercise the interface; they do not establish identifiability in a measured
+metal complex.
+
+### Native positive-ADP command
 
 For native use, supply normal CIF/reflection setup in `stdin` and run
 `tonto --positive-adp model.nml`. A minimal mixture namelist is:
@@ -330,9 +373,10 @@ For native use, supply normal CIF/reflection setup in `stdin` and run
 For a joint fit, replace `target_label='Cl1'` with, for example,
 `target_labels='Co1','V1'`. Do not specify both forms. The joint
 `positive.model.json` is a manifest: the cloud viewer lets you select each
-target, while retaining the same refined structural context. Ordinary periodic
-HAR-cycle integration is still a separate validation step; the table alone does
-not remove the electronic-source restrictions above.
+target, while retaining the same refined structural context. The periodic
+runner uses `electronic_source='current_har'`, `har_cycle=.true.` and
+`target_labels` even with one target. It imports a new GRED before each
+fit and does not run an additional harmonic fit.
 
 `positive.summary` is authoritative. A missing summary means the output is
 incomplete, even if other files exist. `positive.model.json` supplies the cloud;

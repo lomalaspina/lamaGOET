@@ -104,7 +104,9 @@ _lamagoet_archive_anharmonic_pdf_cubes() {
 # all legacy backends continue through this runner unchanged.
 if [[ -f job_options.txt ]]; then
 	source ./job_options.txt
-	if [[ "${CURVED_MODEL:-off}" != "off" ]]; then
+	if [[ "${CURVED_MODEL:-off}" != "off" && "${CURVED_ELECTRONIC_SOURCE:-}" == current_har ]]; then
+		exec bash "${LAMAGOET_MONOLITHIC:-$_lamagoet_env_dir/lamaGOET.sh}" --run-job-options "$PWD/job_options.txt"
+	elif [[ "${CURVED_MODEL:-off}" != "off" ]]; then
 		exec python3 "$_lamagoet_env_dir/curved_refinement.py" --job-options "$PWD/job_options.txt"
 	fi
 

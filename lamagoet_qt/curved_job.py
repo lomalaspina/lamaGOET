@@ -265,6 +265,21 @@ def validate_options(o):
         for suffix in "ABCDEF":
             number(o[f"SHELXL_WEIGHT_{suffix}"])
     source = o.get("CURVED_ELECTRONIC_SOURCE", "iam")
+    if source == 'current_har':
+        if not is_positive or o.get('SCFCALCPROG') != 'Crystal14' or o.get('LAMAGOET_CRYSTAL_DENSITY_INTERFACE', 'gred') != 'gred':
+            raise ValueError('Current-density joint positive HAR requires CRYSTAL23 GRED')
+        if str(o.get('NUMPROCTONTO', 1)) != '1':
+            raise ValueError('Joint HAR uses one Tonto process; the CRYSTAL process count is separate')
+        for key in ('IAMTONTO', 'ONLYIAMTONTO', 'XHALONG', 'SCCHARGES', 'DOUBLE_SCF', 'FREQ', 'HARMONIC_ONLY'):
+            if enabled(o.get(key)):
+                raise ValueError(f'Joint periodic HAR does not support {key}')
+        if o.get('STOCKHOLDER_MODEL') != 'periodic':
+            raise ValueError('Select periodic stockholder weights for CRYSTAL23 positive HAR')
+        if not o.get('JOBNAME') or not o.get('CIF') or not o.get('HKL'):
+            raise ValueError('Select the job name, CIF and reflection file for periodic positive HAR')
+        if not (2 <= int(o['MAXCYCLE']) <= 10000 and number(o['CONVTOL']) > 0 and number(o['CONVTOLE']) > 0):
+            raise ValueError('Specify at least two HAR cycles and positive energy and shift tolerances')
+        return
     if source not in {"iam", "molecular_hirshfeld"}:
         raise ValueError("Choose IAM or single-density native molecular HAR")
     if source == "molecular_hirshfeld":
@@ -377,6 +392,8 @@ def make_namelist(o, targets=None):
 
 
 def make_stdin(o):
+    if o.get('CURVED_ELECTRONIC_SOURCE') == 'current_har':
+        raise ValueError('Current-density positive HAR must run in the ordinary QC loop, never the standalone IAM driver')
     har = o["CURVED_ELECTRONIC_SOURCE"] == "molecular_hirshfeld"
     lines = ["{", " name= curved_gui", " CIF= { file_name= geometry.cif }", " process_CIF",
              " crystal= { r_free_percentage=0 xray_data= {", f" wavelength={number(o['WAVE']):.17g} Angstrom",

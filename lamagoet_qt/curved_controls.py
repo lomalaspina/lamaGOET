@@ -40,6 +40,8 @@ class CurvedControls(QGroupBox):
         inner = QFormLayout(self.details)
         inner.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.source = QComboBox()
+        self._job_program = None
+        self._job_iam_only = False
         self.source.addItem("IAM (spherical atoms; no SCF)", "iam")
         self.source.addItem("Single-density HAR (native restricted molecular SCF)", "molecular_hirshfeld")
         inner.addRow("Electronic scattering model", self.source)
@@ -252,6 +254,19 @@ class CurvedControls(QGroupBox):
             self.additional.item(row,1).setText(pivots.currentData())
         self.auto_geometry.setChecked(True)
 
+    def set_job_context(self, program, iam_only):
+        if (program, iam_only) != (self._job_program, self._job_iam_only):
+            self._job_program, self._job_iam_only = program, iam_only
+            self._changed()
+
+    def _positive_source(self):
+        if self.model.currentData() in {'shared_u_mixture', 'independent_overtone'}:
+            if self._job_iam_only:
+                return 'iam'
+            if self._job_program == 'Crystal14':
+                return 'current_har'
+        return None
+
     def _changed(self):
         is_lissajous = self.model.currentData() == 'lissajous'
         is_positive = self.model.currentData() in {'shared_u_mixture', 'independent_overtone'}
@@ -262,6 +277,9 @@ class CurvedControls(QGroupBox):
         if is_positive:
             self.positive.set_model(self.model.currentData())
         self.details.setVisible(self.model.currentData() != 'off')
+        automatic_source = self._positive_source()
+        self.inner_form.setRowVisible(self.source, automatic_source is None)
+        self.inner_form.setRowVisible(self.molecule, automatic_source is None)
         for widget in (self.default_starts, self.advanced, self.choose_button, self.add_target_button,
                        self.choose_extra_button, self.simple_note):
             widget.setVisible(not standalone)
@@ -295,6 +313,17 @@ class CurvedControls(QGroupBox):
                     'convergence are mandatory. Exported ESDs are local approximations, not calibrated global shape ranges. '
                     'This experimental selector does not guarantee convergence or physical interpretation. '
                     'One CPU thread, 10 GiB address limit; existing results are never overwritten.')
+            if automatic_source == 'current_har':
+                self.scope_note.setText(
+                    'CRYSTAL23 periodic HAR: the current GRED density supplies the scattering factors at every cycle. '
+                    'Enter each independent atom once. Positions, local U and shape parameters refine jointly '
+                    'with one intensity scale. Use periodic stockholder weights and F² (sigma or SHELXL). '
+                    'The native joint solver is used. No extinction, riding H, simultaneous Gram–Charlier or '
+                    'residual cube output. Only full-rank interior fits can continue. '
+                    'For IAM instead, select Only perform Tonto IAM.')
+            elif automatic_source == 'iam':
+                self.scope_note.setText('Tonto IAM only: all listed atoms refine jointly using spherical scattering factors. '
+                                        'No SCF is run. Full-rank F² fits only.')
             self.scope_note.setVisible(True)
             self.molecule.setEnabled(self.source.currentData() == 'molecular_hirshfeld')
             QTimer.singleShot(0,self._sync_height)
@@ -365,6 +394,8 @@ class CurvedControls(QGroupBox):
     def load(self, options):
         from .options_schema import complete_job_options
         o = complete_job_options(options)
+        self._job_program = o.get('SCFCALCPROG')
+        self._job_iam_only = str(o.get('ONLYIAMTONTO')).lower() == 'true' and str(o.get('IAMTONTO')).lower() == 'true'
         self.lissajous.load(o)
         self.positive.load(o)
         # Signals can update default displays. Set modes before loading saved
@@ -388,7 +419,7 @@ class CurvedControls(QGroupBox):
     def values(self):
         result = {key: widget.text().strip() for key, widget in self.fields.items()}
         result.update({key: str(widget.value()) for key, widget in self.bounds.items()})
-        result.update(CURVED_MODEL=self.model.currentData(), CURVED_ELECTRONIC_SOURCE=self.source.currentData(),
+        result.update(CURVED_MODEL=self.model.currentData(), CURVED_ELECTRONIC_SOURCE=self._positive_source() or self.source.currentData(),
                       CURVED_AUTO_GEOMETRY=str(self.auto_geometry.isChecked()).lower(),
                       CURVED_DEFAULT_STARTS=str(self.default_starts.isChecked()).lower(),
                       CURVED_LOCAL_U_CONFIRMED=str(self.local.isChecked()).lower(),
