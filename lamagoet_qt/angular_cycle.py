@@ -133,6 +133,11 @@ def read_accepted_cycle(directory):
     structural = np.column_stack((positions / BOHR,
                                  np.array([[u[i, j] / BOHR**2 for i, j in PAIRS] for u in local])))
     parameters = np.r_[structural.ravel(), angles, scale]
+    if "extinction_factor" in summary:
+        extinction = float(summary["extinction_factor"])
+        if not np.isfinite(extinction) or extinction <= 0:
+            raise ValueError("Expected an interior extinction estimate")
+        parameters = np.r_[parameters, extinction]
     covariance_path = directory / "curved.covariance"
     covariance_text = covariance_path.read_text()
     order = re.findall(r"^# atom \d+ (.+)$", covariance_text, re.M)

@@ -260,6 +260,8 @@ class CurvedControls(QGroupBox):
             self._changed()
 
     def _positive_source(self):
+        if self.model.currentData() == 'free_surface' and self._job_program == 'Crystal14':
+            return 'iam' if self._job_iam_only else 'current_har'
         if self.model.currentData() in {'shared_u_mixture', 'independent_overtone'}:
             if self._job_iam_only:
                 return 'iam'
@@ -387,7 +389,14 @@ class CurvedControls(QGroupBox):
                 item.setFlags((item.flags() | Qt.ItemFlag.ItemIsEditable) if editable
                               else (item.flags() & ~Qt.ItemFlag.ItemIsEditable))
         self.starts_note.setVisible(show_advanced)
-        self.scope_note.setVisible(show_advanced)
+        if automatic_source == 'current_har':
+            self.scope_note.setText(
+                'CRYSTAL23 periodic HAR: each cycle uses the current GRED density. Choose target-only '
+                'for every independent target. All shapes, local U and structural parameters refine jointly. '
+                'Use periodic stockholder weights, F with sigma or F² with sigma/SHELXL, optionally with '
+                'Zachariasen extinction. No riding H, Gram–Charlier or residual cubes. Only converged, '
+                'full-rank interior fits advance. Special-site shapes may not be identifiable.')
+        self.scope_note.setVisible(show_advanced or automatic_source == 'current_har')
         self.molecule.setEnabled(self.source.currentData() == "molecular_hirshfeld")
         QTimer.singleShot(0,self._sync_height)
 

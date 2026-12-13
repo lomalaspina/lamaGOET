@@ -11,9 +11,23 @@ import numpy as np
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from lamagoet_qt.curved_job import make_stdin, validate_options
 from lamagoet_qt.options_schema import complete_job_options
-from lamagoet_qt.positive_har_job import _energy, _check_start
+from lamagoet_qt.positive_har_job import _energy, _check_start, target_labels
 from lamagoet_qt.positive_cycle import PositiveCycle, _geometry, _digest, cycle_shift, stage_restart
 from lamagoet_qt.positive_options import make_namelist
+
+
+class AngularPeriodic(unittest.TestCase):
+    def test_targets(self):
+        o = options(CURVED_MODEL='free_surface', CURVED_TARGET='Co1',
+                    CURVED_ADDITIONAL_TARGETS='[{"target":"V1","model":"free_surface"}]')
+        validate_options(o)
+        self.assertEqual(target_labels(o), ['Co1','V1'])
+        with self.assertRaisesRegex(ValueError, 'ordinary QC loop'):
+            make_stdin(o)
+        with self.assertRaisesRegex(ValueError, 'GRED'):
+            validate_options(o | dict(LAMAGOET_CRYSTAL_DENSITY_INTERFACE='xml'))
+        with self.assertRaisesRegex(ValueError, 'target-only'):
+            validate_options(o | dict(CURVED_MODEL='surface', CURVED_PIVOT='O1'))
 
 
 def options(**extra):

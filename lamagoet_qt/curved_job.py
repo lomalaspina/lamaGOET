@@ -270,7 +270,10 @@ def validate_options(o):
             number(o[f"SHELXL_WEIGHT_{suffix}"])
     source = o.get("CURVED_ELECTRONIC_SOURCE", "iam")
     if source == 'current_har':
-        if not is_positive or o.get('SCFCALCPROG') != 'Crystal14' or o.get('LAMAGOET_CRYSTAL_DENSITY_INTERFACE', 'gred') != 'gred':
+        if not is_positive and (o['CURVED_MODEL'] != 'free_surface' or
+                                any(row['model'] != 'free_surface' for row in angular_targets(o))):
+            raise ValueError('Periodic angular HAR requires target-only models for every target')
+        if o.get('SCFCALCPROG') != 'Crystal14' or o.get('LAMAGOET_CRYSTAL_DENSITY_INTERFACE', 'gred') != 'gred':
             raise ValueError('Current-density joint positive HAR requires CRYSTAL23 GRED')
         if str(o.get('NUMPROCTONTO', 1)) != '1':
             raise ValueError('Joint HAR uses one Tonto process; the CRYSTAL process count is separate')

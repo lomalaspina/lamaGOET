@@ -23,6 +23,17 @@ class ControlsTests(unittest.TestCase):
         self.widget=CurvedControls()
         self.widget.load(dict(OPTION_DEFAULTS,CURVED_MODEL='surface'))
     def tearDown(self):self.widget.deleteLater()
+    def test_target_only_uses_current_density_in_periodic_har(self):
+        w = self.widget
+        w.set_job_context('Crystal14', False)
+        w.model.setCurrentIndex(w.model.findData('free_surface'))
+        self.assertEqual(w.values()['CURVED_ELECTRONIC_SOURCE'], 'current_har')
+        self.assertTrue(w.source.isHidden())
+        self.assertIn('GRED', w.scope_note.text())
+        w.set_job_context('Crystal14', True)
+        self.assertEqual(w.values()['CURVED_ELECTRONIC_SOURCE'], 'iam')
+        w.set_job_context('Tonto', False)
+        self.assertNotEqual(w.values()['CURVED_ELECTRONIC_SOURCE'], 'current_har')
     def water(self):
         return CrystalStructure(Cell.from_parameters(10,10,10,90,90,90),
             [AtomSite('O6','O',(.2,.2,.2)),AtomSite('H6A','H',(.1,.2,.2)),AtomSite('H6B','H',(.2,.3,.2))],

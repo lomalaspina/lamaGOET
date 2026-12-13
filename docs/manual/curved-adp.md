@@ -817,6 +817,26 @@ it cannot be combined with the multi-harmonic angular model in this GUI route.
    library. Supply a complete molecule and confirm that no fragment is missing.
    This route is nonrelativistic and unembedded; it does not import an arbitrary
    Gaussian checkpoint, perform periodic partitioning or run an outer HAR loop.
+
+   **Periodic alternative (target-only).** Select CRYSTAL23 with GRED and
+   periodic stockholder weights, turn off the IAM-only option, and choose
+   **Target only** for every independent target. The scattering source is
+   then automatic. Each fit uses the atomic factors from that cycle's
+   CRYSTAL23 density. Use one Tonto process; the CRYSTAL process count is
+   separate. Use F with sigma weights or F² with sigma or SHELXL weights.
+   Scalar Zachariasen extinction and dispersion are optional.
+
+   Start from a harmonic CIF, not an earlier model's display CIF. During
+   cycling, the runner writes the asymmetric-unit coordinates and **local**
+   Gaussian U to the next input. The accepted shape coefficients, rotation
+   and length are the next starting values. The archived display CIF contains
+   **total** U; adding the angular contribution to it again would broaden
+   the distribution twice. Keep the complete `fit-N` directory, including
+   the model, covariance, `curved.har_geometry` and `accepted.json`.
+   An accepted inner fit alone is not HAR convergence. At least two cycles
+   are required, with both the energy change and maximum shift/ESD within
+   the chosen HAR tolerances. A failed fit cannot advance to another SCF.
+
 3. For **Target only**, enter the exact target label or use **Choose target
    atom…**. No pivot, bond direction, reference vector or image translation is
    requested, including for non-terminal atoms such as water oxygen. The
@@ -867,7 +887,8 @@ column-normalized, weighted design after profiling the scale. A small ratio
 can signal a weak combination of radius and angular amplitudes. A small
 change in the residual alone does not certify convergence. Unsupported
 combinations are rejected rather than silently ignored: riding H,
-simultaneous Gram-Charlier, atom-freezing/growth options, XCW, periodic HAR,
+simultaneous Gram-Charlier, atom-freezing/growth options, XCW, periodic HAR
+outside the CRYSTAL23 GRED target-only route,
 external basis definitions and the ordinary map/cube export checkboxes are
 not connected to this route. Use its model-aware `curved.fcf` for subsequent
 residual mapping and `curved.model.json` for the cloud viewer. For multiple
@@ -1093,7 +1114,8 @@ geometry. Each selected atom requires
 anisotropic local U. Riding H, selected-target total-Uiso coupling,
 Gram–Charlier/angular-model combinations and amplitude-subtraction dispersion are
 not supported. Ordinary isotropic-H constraints on other atoms remain intact.
-The standalone GUI does not run a periodic angular HAR loop. Joint targets
+The standalone molecular command does not run a periodic angular HAR loop.
+The periodic target-only route runs inside the normal CRYSTAL23 loop. Joint targets
 share the scale and structural fit, not a collective-motion constraint.
 
 Positive local covariance, geometry guards and rank checks are mandatory.

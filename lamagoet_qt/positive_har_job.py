@@ -20,10 +20,17 @@ import time
 import gemmi
 import numpy as np
 
-from .curved_job import enabled, validate_options
+from .curved_job import enabled, validate_options, angular_targets, make_namelist as angular_namelist
+from .angular_periodic import read_periodic_angular
 from .job_options import load_job_options
 from .positive_cycle import _digest, cycle_shift, read_accepted_cycle, stage_restart
-from .positive_options import make_namelist, site_start_enabled, target_labels
+from .positive_options import make_namelist, site_start_enabled, target_labels as positive_labels
+
+
+def target_labels(opts):
+    if opts.get('CURVED_MODEL') == 'free_surface':
+        return [row['target'] for row in angular_targets(opts)]
+    return positive_labels(opts)
 
 
 def _save(path, data):
@@ -103,21 +110,21 @@ def _stage_input(folder, job):
             'density': _digest(gred), 'stdin': _digest(folder/'stdin')}
 
 
-def _previous(folder):
+def _previous(folder, reader=read_accepted_cycle):
     accepted = json.loads((folder/'accepted.json').read_text())
-    state = read_accepted_cycle(folder, folder/'input.cif', crystal23=True)
+    state = reader(folder, folder/'input.cif', crystal23=True)
     if state.provenance != accepted['result']:
         raise ValueError('The previous accepted positive HAR state changed')
     return accepted, state
 
 
-def _run_native(folder, exe, limit, gred):
+def _run_native(folder, exe, limit, gred, option='--positive-adp'):
     with (folder/'process.log').open('xb') as log:
         # The ordinary runner archives GRED as gzip. A persistent link to
         # scratch would silently point to the following cycle's density.
         (folder/'density.GRED').symlink_to(gred.resolve(strict=True))
         try:
-            subprocess.run([str(exe), '--positive-adp', 'cycle.nml'], cwd=folder,
+            subprocess.run([str(exe), option, 'cycle.nml'], cwd=folder,
                            env={**os.environ, 'OMP_NUM_THREADS':'1', 'OPENBLAS_NUM_THREADS':'1'},
                            stdout=log, stderr=subprocess.STDOUT, timeout=limit, check=True)
         finally:
@@ -128,12 +135,15 @@ def _run_native(folder, exe, limit, gred):
 
 def fit(opts, exe, root, step, cycle, density, remaining):
     job = opts['JOBNAME']
+    angular = opts['CURVED_MODEL'] == 'free_surface'
+    reader = read_periodic_angular if angular else read_accepted_cycle
+    model = 'curved' if angular else 'positive'
     archive = Path(f'{cycle}.tonto_cycle.{job}')
     if archive.exists() or archive.is_symlink():
         raise ValueError(f'Existing Tonto cycle preserved: {archive}')
     previous = None
     if step > 1:
-        info, previous = _previous(root/f'fit-{step-1}')
+        info, previous = _previous(root/f'fit-{step-1}', reader)
         if info['converged'] or cycle != info['cycle']+1 or density != info['density_cycle']+1:
             raise ValueError('Unexpected HAR cycle sequence')
     folder = root/f'fit-{step}'
@@ -143,14 +153,24 @@ def fit(opts, exe, root, step, cycle, density, remaining):
     if previous is not None:
         if info['local_cif_sha256'] != inputs['cif'] or info['inputs']['reflections'] != inputs['reflections']:
             raise ValueError('Changed HAR local-U input or reflection file')
-        stage_restart(previous, folder)
-    (folder/'cycle.nml').write_text(make_namelist(opts, har_cycle=True, resume=previous is not None))
+        if not angular:
+            stage_restart(previous, folder)
+    if angular:
+        # Geometry and local U come from the checked CIF. Only the first
+        # cycle uses GUI shape seeds; never restart from the display tensor.
+        rows = previous.provenance['angular_restart'] if previous else angular_targets(opts)
+        if [r['target'] for r in rows] != target_labels(opts):
+            raise ValueError('Angular restart target order changed')
+        namelist = angular_namelist(opts, rows)
+    else:
+        namelist = make_namelist(opts, har_cycle=True, resume=previous is not None)
+    (folder/'cycle.nml').write_text(namelist)
     inputs['namelist'] = _digest(folder/'cycle.nml')
     _save(folder/'inputs.json', dict(inputs=inputs, density_cycle=density, cycle=cycle, energy=energy))
-    _run_native(folder, exe, remaining, Path(job+'.GRED'))
+    _run_native(folder, exe, remaining, Path(job+'.GRED'), '--'+model+'-adp')
     if inputs['density'] != _digest(Path(job+'.GRED')):
         raise ValueError('Current GRED changed during the fit')
-    state = read_accepted_cycle(folder, folder/'input.cif', crystal23=True)
+    state = reader(folder, folder/'input.cif', crystal23=True)
     if (state.provenance.get('least_squares_target', 'f2') != opts['TONTO_REFINEMENT_TARGET']
             or state.provenance.get('refine_extinction', False) != enabled(opts.get('EXTI'))):
         raise ValueError('Tonto did not apply the selected target or extinction option')
@@ -159,7 +179,7 @@ def fit(opts, exe, root, step, cycle, density, remaining):
     shift = delta = None
     converged = False
     if previous is not None:
-        a, b = (np.loadtxt(f/'positive.factors', usecols=(0,1,2,3,4))
+        a, b = (np.loadtxt(f/(model+'.factors'), usecols=(0,1,2,3,4))
                 for f in (root/f'fit-{step-1}', folder))
         if not np.array_equal(a, b):
             raise ValueError('Working reflections, observations or sigmas changed between HAR cycles')
@@ -173,8 +193,8 @@ def fit(opts, exe, root, step, cycle, density, remaining):
     local.write_text(state.local_cif)
     xyz = state.xyz(crystal=True)
     Path(str(prefix)+'.xyz').write_text(xyz)
-    for original, name in [('positive.cif', f'{cycle}.{job}.archive.cif'),
-                           ('positive.fcf', f'{cycle}.{job}.archive.fcf'),
+    for original, name in [(model+'.cif', f'{cycle}.{job}.archive.cif'),
+                           (model+'.fcf', f'{cycle}.{job}.archive.fcf'),
                            ('stdout', f'{cycle}.stdout'), ('stdin', f'{cycle}.stdin')]:
         shutil.copy2(folder/original, archive/name)
     scratch = Path(job+'.xyz')
@@ -189,7 +209,8 @@ def fit(opts, exe, root, step, cycle, density, remaining):
         _save(root/'converged.json', result)
     detail = ('first density; another cycle required' if shift is None else
               f"max shift/esd={shift['max_shift_over_esd']:.8g}, |delta E|={delta:.8g} Eh")
-    line = f'Joint positive HAR {cycle} using CRYSTAL density {density}: {detail}. Results: {folder}'
+    family = 'multi-harmonic' if angular else 'positive'
+    line = f'Joint {family} HAR {cycle} using CRYSTAL density {density}: {detail}. Results: {folder}'
     print(line)
     with Path(job+'.lst').open('a') as stream:
         stream.write(line+'\n')
@@ -219,14 +240,17 @@ def main():
         with tempfile.TemporaryDirectory() as probe:
             result = subprocess.run([str(exe), '--help'], cwd=probe, capture_output=True, text=True,
                                     timeout=30, check=True)
-        if 'positive_adp_har_geometry_v1' not in result.stdout:
+        angular = opts['CURVED_MODEL'] == 'free_surface'
+        if angular and ('angular_har_geometry_v1' not in result.stdout or 'adp_observations_v1' not in result.stdout):
+            raise ValueError('Update Tonto for periodic multi-harmonic HAR')
+        if not angular and 'positive_adp_har_geometry_v1' not in result.stdout:
             raise ValueError('Tonto does not support joint positive HAR handoff')
-        if opts['TONTO_REFINEMENT_TARGET'] == 'f' and 'positive_adp_f_zachariasen_v1' not in result.stdout:
+        if not angular and opts['TONTO_REFINEMENT_TARGET'] == 'f' and 'positive_adp_f_zachariasen_v1' not in result.stdout:
             raise ValueError('Update Tonto to support joint positive HAR against F with optional Zachariasen extinction')
         if (opts['TONTO_REFINEMENT_TARGET'] == 'f2' and enabled(opts.get('EXTI'))
                 and 'adp_observations_v1' not in result.stdout):
             raise ValueError('Update Tonto to support joint positive HAR against F² with extinction')
-        if site_start_enabled(opts) and 'positive_adp_site_start_v1' not in result.stdout:
+        if not angular and site_start_enabled(opts) and 'positive_adp_site_start_v1' not in result.stdout:
             raise ValueError('Update Tonto to support symmetry-aware positive HAR starting values')
         root.mkdir()
         _save(root/'run.json', dict(binding=binding, started=time.time()))
