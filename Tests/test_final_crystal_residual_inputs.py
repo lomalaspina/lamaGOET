@@ -17,7 +17,8 @@ class FinalResidualInputs(unittest.TestCase):
         names = ("GET_RESIDUALS", "READ_CRYSTAL_WFN",
                  "CRYSTAL_GRED_IMPORT_SUPPORTED", "CRYSTAL_GRED_TONTO_PROATOM_BASIS",
                  "DISPERSION_COEF", "PREPARE_DISPERSION_COEFFICIENTS",
-                 "LAMBDA_HALF_DISPERSION_COEF")
+                 "LAMBDA_HALF_DISPERSION_COEF", "CRYSTAL_BLOCK",
+                 "WRITE_OMIT_REFLECTIONS_OPTION")
         definitions = "\n".join(name + "(){\n" + function_body(text, name)
                                 for name in names)
         # Stop at the executable boundary, after writing the actual input.
@@ -39,7 +40,13 @@ READ_ELMO_FCHK(){ echo read_g09_fchk_file >> stdin; }
 NOT_TONTO_BASIS_SET(){ echo 'basis_name= fixture' >> stdin; }
 TONTO_BASIS_SET(){ :; }
 CHARGE_MULT(){ :; }
-CRYSTAL_BLOCK(){ echo 'crystal= { xray_data= { } }' >> stdin; }
+WRITE_TONTO_WEIGHTING_OPTIONS(){ :; }
+WRITE_TONTO_SOLVER_OPTIONS(){ :; }
+WRITE_DENSITY_PARTITION_MODEL(){ :; }
+WRITE_TONTO_CUTOFF_OPTION(){ :; }
+WRITE_EXTINCTION_OPTIONS(){ :; }
+WRITE_LAMBDA_HALF_OPTIONS(){ :; }
+WRITE_FLACK_OPTIONS(){ :; }
 RESIDUAL_DENSITY_GRID(){ :; }
 APPEND_SHELXL_RESIDUAL_MAP(){ :; }
 WRITE_ANHARMONIC_PDF_OPTIONS(){ :; }
@@ -56,6 +63,10 @@ BASISSETDIR=/unused/basis
 DISPERSION_COEFFICIENTS='O 0.0106 0.0060 Si 0.0817 0.0704'
 SCCHARGES=false
 USEBECKE=true
+PLOT_TONTO=false
+HKL=original-full-data.hkl
+WAVE=0.71073
+OMIT_REFLECTIONS='1 2 -3; 4 5 6'
 GET_RESIDUALS
 status=$?
 [[ $status == 1 ]] || exit 72
@@ -70,7 +81,11 @@ status=$?
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("final Tonto residual-density calculation failed", result.stderr)
             self.assertNotIn("command not found", result.stderr)
-            return (Path(folder) / "stdin").read_text()
+            text = (Path(folder) / "stdin").read_text()
+            self.assertEqual(text.count("omit_reflections="), 1)
+            self.assertIn("omit_reflections= { 1 2 -3 4 5 6 }", text)
+            self.assertIn("REDIRECT original-full-data.hkl", text)
+            return text
 
     def test_dispersion_follows_loaded_crystal_atoms(self):
         for runner in RUNNERS:

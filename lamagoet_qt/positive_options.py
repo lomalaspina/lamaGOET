@@ -14,20 +14,37 @@ DEFAULTS = {
     'OVERTONE_ORIENTATION': '0 0 0',
 }
 
+def target_labels(options):
+    """One authoritative table, with migration of the old single-target option.
+
+    An explicitly empty table stays empty; stale legacy text must not reappear.
+    Saved angular targets belong to their own model and are never reinterpreted.
+    """
+    if 'POSITIVE_TARGETS' in options:
+        try: labels=json.loads(options['POSITIVE_TARGETS'])
+        except (ValueError,TypeError) as exc:raise ValueError('Positive ADP targets must be a JSON list of atom labels') from exc
+    else:
+        old=str(options.get('POSITIVE_TARGET','')).strip();labels=[old] if old else []
+    if not isinstance(labels,list) or len(labels)>64:
+        raise ValueError('Choose at most 64 independent positive-ADP target atoms')
+    if any(not isinstance(x,str) or not re.fullmatch(r'[A-Za-z0-9_+.*-]+',x) for x in labels):
+        raise ValueError('Enter one unquoted atom label per positive-ADP table row; no blank rows')
+    if len(set(labels))!=len(labels):raise ValueError('Repeated positive-ADP target; select independent atoms, not symmetry equivalents')
+    return labels
+
 def configuration(options):
     o=DEFAULTS | options
     model=o.get('CURVED_MODEL')
     if model not in MODELS:raise ValueError('Choose shared-U mixture or independent-phase overtone')
-    target=str(o['POSITIVE_TARGET']).strip()
-    if target and not re.fullmatch(r'[A-Za-z0-9_+.*-]+',target):
-        raise ValueError('Use a single positive-model target atom label')
+    labels=target_labels(options)
     def numbers(key,n):
         try:vals=[float(x) for x in str(o[key]).replace(',',' ').split()]
         except ValueError as e:raise ValueError(key+' requires finite numeric values') from e
         if len(vals)!=n or not all(math.isfinite(v) for v in vals):
             raise ValueError(f'{key} requires {n} finite values')
         return vals
-    c=dict(model=model,target_label=target,local_gaussian_U_required=True,absolute_frequencies_refined=False)
+    c=dict(model=model,target_label=labels[0] if len(labels)==1 else '',target_labels=labels,
+           local_gaussian_U_required=True,absolute_frequencies_refined=False)
     if model=='shared_u_mixture':
         w=numbers('MIXTURE_POPULATION',1)[0]
         if not 0<w<1:raise ValueError('Starting population must be strictly between zero and one')
@@ -56,15 +73,15 @@ def configuration(options):
 
 def require_production_route(options):
     c=configuration(options)
-    if not c['target_label']:raise ValueError('Select a positive-model target atom label')
-    if json.loads(options.get('CURVED_ADDITIONAL_TARGETS','[]'))!=[]:
-        raise ValueError('Positive models currently support one target; clear additional angular targets explicitly')
+    if not c['target_labels']:raise ValueError('Select at least one positive-model target atom label')
     return c
 
 def make_namelist(options):
     c=require_production_route(options)
+    targets=([f" target_label='{c['target_labels'][0]}',"] if len(c['target_labels'])==1 else
+             [f" target_labels({i})='{label}'," for i,label in enumerate(c['target_labels'],1)])
     lines=['&positive_adp',f" model_kind='{'mixture' if c['model']=='shared_u_mixture' else 'independent_overtone'}',",
-           f" target_label='{c['target_label']}',",f" electronic_source='{options['CURVED_ELECTRONIC_SOURCE']}',",
+           *targets,f" electronic_source='{options['CURVED_ELECTRONIC_SOURCE']}',",
            ' initial_covariance_is_local=.true.,']
     if c['model']=='shared_u_mixture':
         lines += [f" mixture_population={c['population']:.17g},",

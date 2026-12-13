@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
-from lamagoet_qt.positive_options import configuration,make_namelist
+from lamagoet_qt.positive_options import configuration,make_namelist,target_labels
 from lamagoet_qt.curved_job import validate_options,prepare,run
 from lamagoet_qt.options_schema import complete_job_options
 from lamagoet_qt.job_options import save_job_options,load_job_options
@@ -46,9 +46,37 @@ class PositiveOptionsTest(unittest.TestCase):
     def test_scope(self):
         for model in ('shared_u_mixture','independent_overtone'):
             for key,value in [('POSITIVE_TARGET',''),('REFANHARM','true'),('CURVED_LOCAL_U_CONFIRMED','false'),
-                              ('CURVED_ADDITIONAL_TARGETS','[{}]'),('TONTO_REFINEMENT_TARGET','f'),
+                              ('TONTO_REFINEMENT_TARGET','f'),
                               ('H_POSITION_MODEL','riding'),('XCW','true'),('EXTI','true'),('LAMBDA_HALF','true')]:
                 with self.subTest(model=model,key=key),self.assertRaises(ValueError):validate_options(self.options(model,**{key:value}))
+    def test_one_authoritative_joint_target_table(self):
+        for model in ('shared_u_mixture','independent_overtone'):
+            o=self.options(model,POSITIVE_TARGETS='["C1","C2"]',POSITIVE_TARGET='ignored_old_label',
+                           CURVED_ADDITIONAL_TARGETS='[{"target":"saved_angular_only"}]')
+            validate_options(o);self.assertEqual(configuration(o)['target_labels'],['C1','C2'])
+            nml=make_namelist(o);self.assertIn("target_labels(1)='C1'",nml);self.assertIn("target_labels(2)='C2'",nml)
+            self.assertNotIn('target_label=',nml);self.assertNotIn('saved_angular',nml);self.assertNotIn('ignored',nml)
+            with tempfile.TemporaryDirectory() as d:
+                p=Path(d)/'options';save_job_options(p,o)
+                self.assertEqual(make_namelist(load_job_options(p)),nml)
+        self.assertEqual(target_labels({'POSITIVE_TARGET':'C1'}),['C1'])
+        self.assertEqual(target_labels({'POSITIVE_TARGET':'C1','POSITIVE_TARGETS':'[]'}),[])
+        for bad in ('["C1","C1"]','[""]','["C1 C2"]','[1]','{}','not json',json.dumps(['C'+str(i) for i in range(65)])):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):target_labels({'POSITIVE_TARGETS':bad})
+    def test_joint_preparation_requires_native_capability_before_output(self):
+        for model in ('shared_u_mixture','independent_overtone'):
+            with tempfile.TemporaryDirectory() as d:
+                root=Path(d);p=root/'options';(root/'data.hkl').write_text('1 2 3 -4 2\n')
+                save_job_options(p,self.options(model,POSITIVE_TARGETS='["C1","C2"]'))
+                def help_result(text):return subprocess.CompletedProcess([],0,text,'')
+                with patch('lamagoet_qt.curved_job.subprocess.run',return_value=help_result('--positive-adp')):
+                    with self.assertRaisesRegex(ValueError,'validated joint'):prepare(p)
+                self.assertFalse((root/'curved-refinement').exists())
+                with patch('lamagoet_qt.curved_job.subprocess.run',return_value=help_result('--positive-adp positive_adp_joint_targets_v1')):
+                    out,rec=prepare(p)
+                self.assertEqual([t['target'] for t in rec['angular_targets']],['C1','C2'])
+                self.assertIn("target_labels(2)='C2'",(out/'positive.nml').read_text())
+                self.assertEqual((root/'data.hkl').read_text(),'1 2 3 -4 2\n')
     def test_prepare_and_input_preservation(self):
         for model in ('shared_u_mixture','independent_overtone'):
             with tempfile.TemporaryDirectory() as d:
@@ -95,6 +123,25 @@ class PositiveOptionsTest(unittest.TestCase):
         w.model.setCurrentIndex(w.model.findData('lissajous'))
         self.assertTrue(w.positive.isHidden());self.assertFalse(w.lissajous.isHidden())
         w.load({'CURVED_MODEL':'off'});self.assertTrue(w.details.isHidden());self.assertTrue(w.positive.isHidden())
+        w.close();app.processEvents()
+    def test_table_edits_and_saved_angular_rows_stay_separate(self):
+        from PySide6.QtWidgets import QApplication
+        from lamagoet_qt.curved_controls import CurvedControls
+        app=QApplication.instance() or QApplication([]);w=CurvedControls()
+        w.load(self.options(POSITIVE_TARGET='C1'))
+        self.assertNotIn('POSITIVE_TARGET',w.positive.fields)
+        self.assertEqual(w.positive.targets.item(0,0).text(),'C1')
+        w.positive.add_target('C2');o=w.values()
+        self.assertEqual(json.loads(o['POSITIVE_TARGETS']),['C1','C2'])
+        w.add_target();w.additional.item(0,0).setText('O1');w._changed()
+        self.assertTrue(w.additional.isHidden());self.assertTrue(w.target_buttons.isHidden())
+        o=w.values();validate_options(self.options()|o);w.load(o)
+        self.assertEqual(json.loads(w.values()['POSITIVE_TARGETS']),['C1','C2'])
+        self.assertEqual(w.additional.item(0,0).text(),'O1')
+        w.positive.targets.setCurrentCell(1,0);w.positive.remove_targets()
+        self.assertEqual(json.loads(w.values()['POSITIVE_TARGETS']),['C1'])
+        w.positive.targets.setCurrentCell(0,0);w.positive.remove_targets()
+        w.load(w.values());self.assertEqual(w.positive.targets.rowCount(),0)
         w.close();app.processEvents()
 
 if __name__=='__main__':unittest.main()

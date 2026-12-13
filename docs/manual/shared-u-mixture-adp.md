@@ -286,13 +286,21 @@ discard measured reflections.
 ## Using lamaGOET and the native command
 
 1. Choose **Shared-U two-Gaussian mixture (experimental)** in the opt-in
-   displacement-model box and enter one asymmetric target label. No bond,
-   pivot or reference direction is required. Additional angular targets must
-   be cleared explicitly; this route currently supports one target.
+   displacement-model box and enter the independent asymmetric atom labels
+   in the **Targets** table, one per row. No bond, pivot or reference direction
+   is required. Use **Add target** and **Remove selected targets**; there is no
+   second positive-model label field. Saved angular-model rows remain separate.
+   Multiple targets require a native build advertising
+   `positive_adp_joint_targets_v1`; an older executable is rejected before any
+   result directory is created, not allowed to silently drop another atom.
 2. Keep the defaults or expand **Edit starting values** to change population,
    separation length, or the explicit Cartesian separation vector. Automatic
    direction uses the largest principal axis of local U only as a start.
    Refinement does not constrain the separation to that initial direction.
+   Starts apply to every table row, but each atom has its own shape parameters.
+   All targets share the structural fit and intensity scale; the exported joint
+   covariance retains cross-target, structural and scale correlations. A common
+   fit does not by itself establish correlated physical motion between atoms.
 3. Confirm that the starting anisotropic tensor is **local Gaussian U**.
    Select F² and sigma or SHELXL weights, a finite iteration/time bound and
    a new output subdirectory. Failed or rank-deficient fits remain failed.
@@ -318,6 +326,13 @@ For native use, supply normal CIF/reflection setup in `stdin` and run
  max_cycles=100, time_limit_seconds=3600
 /
 ```
+
+For a joint fit, replace `target_label='Cl1'` with, for example,
+`target_labels='Co1','V1'`. Do not specify both forms. The joint
+`positive.model.json` is a manifest: the cloud viewer lets you select each
+target, while retaining the same refined structural context. Ordinary periodic
+HAR-cycle integration is still a separate validation step; the table alone does
+not remove the electronic-source restrictions above.
 
 `positive.summary` is authoritative. A missing summary means the output is
 incomplete, even if other files exist. `positive.model.json` supplies the cloud;

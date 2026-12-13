@@ -473,8 +473,8 @@ No extra draws or repeated measured-data fits are implied by this report.
 
 ### Using the independent-phase overtone selector
 
-Choose **Independent-phase overtone (experimental)**, one asymmetric target
-label, and two or three independent axes. No bond, pivot, frequency ratio or
+Choose **Independent-phase overtone (experimental)**, enter independent atom
+labels in the **Targets** table, and choose two or three independent axes. No bond, pivot, frequency ratio or
 inter-axis phase is entered. The default 3D seed is A=(0.03,0.02,0.015) Å and
 D=(0.01,0,0) Å with only the first overtone enabled. Expand **Edit starting
 values** to change amplitudes, signed overtones, per-axis enable flags or
@@ -482,12 +482,17 @@ the orientation vector. Starts are free parameters, not restraints. Disabled
 overtones must be explicitly zero; the interface never discards coefficients.
 
 The common electronic/data controls and restrictions are the same as
-{doc}`shared-u-mixture-adp`: F² sigma/SHELXL, one target with local anisotropic
+{doc}`shared-u-mixture-adp`: F² sigma/SHELXL, targets with local anisotropic
 U, IAM or one native restricted molecular density, no periodic HAR/XCW/riding
 H/extinction/GC, strict convergence and actual weighted-rank checks. The
 runner requires `--positive-adp`, writes `positive.*` artifacts, and retains
 local-U restarts separately from total-U CIFs. All-zero or symmetry-redundant
 charts can fail rank checks; no parameters are silently removed to pass.
+Each target has its own shape block. A joint fit uses one scale and retains
+cross-target covariance; multiple rows require the
+`positive_adp_joint_targets_v1` executable capability. This table is for the
+independent-phase overtone model, not the legacy shared-phase Lissajous route
+described below. The latter's target restrictions are unchanged.
 
 For native input, use `model_kind='independent_overtone'` in `/positive_adp/`,
 with `dimensions=2` or `3`, `amplitudes_angstrom`, `overtones_angstrom`,

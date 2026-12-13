@@ -226,33 +226,10 @@ def _bool_text(value: bool) -> str:
     return "true" if value else "false"
 
 
-def _parse_omit_reflections(text: str) -> list[tuple[int, int, int]]:
-    """Return the (h, k, l) triples in *text*; any whitespace, commas or
-    semicolons separate the numbers. Raise ValueError on anything else."""
-    tokens = [t for t in re.split(r"[\s,;]+", text.strip()) if t]
-    try:
-        values = [int(t) for t in tokens]
-    except ValueError:
-        raise ValueError(
-            "Omit reflections: use whole numbers only, as h k l triples."
-        ) from None
-    if len(values) % 3:
-        raise ValueError(
-            "Omit reflections: the list must contain whole h k l triples."
-        )
-    triples = [tuple(values[i:i + 3]) for i in range(0, len(values), 3)]
-    if (0, 0, 0) in triples:
-        raise ValueError("Omit reflections: 0 0 0 is not a reflection.")
-    return triples
-
-
-def _format_omit_reflections(text: str) -> str:
-    """One h k l triple per line, for display; unparsable text is kept."""
-    try:
-        triples = _parse_omit_reflections(text)
-    except ValueError:
-        return text
-    return "\n".join(f"{h} {k} {l}" for h, k, l in triples)
+from .reflection_options import (
+    parse_omit_reflections as _parse_omit_reflections,
+    format_omit_reflections as _format_omit_reflections,
+)
 
 
 def _is_dkh_named_basis(name: str) -> bool:
@@ -1505,7 +1482,8 @@ class MainWindow(QMainWindow):
         self.omit_reflections.setToolTip(
             "Reflections left out of the refinement. Enter the indices as "
             "Tonto prints them (or any symmetry-equivalent index): all "
-            "observations of that reflection are removed before merging. "
+            "surviving equivalents are removed from the merged working set "
+            "used by both refinement and residual maps. "
             "For a non-centrosymmetric structure the Friedel mate is a "
             "separate reflection and must be listed too, unless MERG is 3 "
             "or 4. Tonto stops with an error if a listed reflection is not "

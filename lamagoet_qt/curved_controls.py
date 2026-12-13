@@ -266,8 +266,8 @@ class CurvedControls(QGroupBox):
                        self.choose_extra_button, self.simple_note):
             widget.setVisible(not standalone)
         self.inner_form.setRowVisible(self.fields['CURVED_TARGET'], not standalone)
-        self.inner_form.setRowVisible(self.additional, not standalone or self.additional.rowCount() > 0)
-        self.target_buttons.setVisible(not standalone or self.additional.rowCount() > 0)
+        self.inner_form.setRowVisible(self.additional, not standalone or (is_lissajous and self.additional.rowCount() > 0))
+        self.target_buttons.setVisible(not standalone or (is_lissajous and self.additional.rowCount() > 0))
         self.scope_note.setText(self.angular_scope_text)
         if standalone:
             self.auto_geometry.setVisible(False)
@@ -287,7 +287,8 @@ class CurvedControls(QGroupBox):
                 'a 10 GiB address-space limit. Results are never overwritten.')
             if is_positive:
                 self.scope_note.setText(
-                    'Runs the separate Tonto --positive-adp command. One target; remove any saved additional angular targets. '
+                    'Runs the separate Tonto --positive-adp command. Select all independent atoms in the one target table. '
+                    'Multiple targets require a native build advertising positive_adp_joint_targets_v1; they share scale and full covariance. '
                     'Local Gaussian U, shape and allowed structural parameters refine jointly, with site-symmetry averaging. '
                     'Only sigma/SHELXL F², IAM or one restricted molecular-SCF density are supported here; not periodic HAR, '
                     'XCW, extinction, riding H or simultaneous Gram–Charlier. Full weighted rank and undamped/outer-IRLS '

@@ -12,6 +12,9 @@ for every system. Values saved by the GUI override them.
 
 ## Job, data, and dispatch
 
+```{table}
+:widths: 28 17 55
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `SCFCALCPROG` | `Gaussian` | workflow/program dispatch identifier |
@@ -26,7 +29,7 @@ for every system. Values saved by the GUI override them.
 | `WAVE` | `0.71073` | X-ray wavelength in Å; opening a CIF in the GUI adopts its `_diffrn_radiation_wavelength`, while reopening saved options preserves their explicit value |
 | `FCUT` | `3` | significance cutoff applied before merging: $F/u(F)$ for an $F$ target, or $I/u(I)$ for an $F^2$ target with inverse-sigma weighting; ignored for SHELXL WGHT fits, whose `gt` subset is reported at $I>2u(I)$ |
 | `MERGCODE` | `2` | reflection merge rule 0–4 |
-| `OMIT_REFLECTIONS` | *(empty)* | reflections left out of the fit, as a flat list of `h k l` triples; written to every X-ray data block as Tonto's `omit_reflections=`, which removes all symmetry equivalents of each (Friedel mates only when `MERGCODE` is 3 or 4) and stops if one is not in the data |
+| `OMIT_REFLECTIONS` | *(empty)* | `h k l` triples excluded from the fit **and residual maps**; see below |
 | `WRITEHEADER` | `false` | write Tonto reflection-file header |
 | `ONF` | `false` | declare observations on F when header is written |
 | `ONF2` | `false` | declare observations on F² when header is written |
@@ -34,6 +37,22 @@ for every system. Values saved by the GUI override them.
 | `COMPLETESTRUCT` | `false` | use Tonto defragment/molecule completion |
 | `INITADP` | `false` | load ELMO initial precise coordinates/ADPs |
 | `INITADPFILE` | *(empty)* | CIF supplying ELMO initial coordinates/ADPs |
+```
+
+### Excluded reflections and residual maps
+
+`OMIT_REFLECTIONS` is written to each X-ray data block, including the final
+HAR residual calculation and the separate non-Gaussian ADP routes. Tonto
+removes symmetry-equivalent reflections from the working set after merging.
+In a non-centrosymmetric group, Friedel mates are also excluded only when
+`MERGCODE` is 3 or 4; inversion symmetry already makes them equivalent in a
+centrosymmetric group. A listed reflection absent from the original data is
+an error. The source reflection file is not edited.
+
+The fit, exported working reflection set and Fourier residual maps therefore
+use the same exclusions. Missing reflections are not filled with calculated
+values for the residual map. Omitting data changes the map's Fourier sampling;
+a smaller residual after omission alone does not validate a physical model.
 
 ## Resources and convergence
 

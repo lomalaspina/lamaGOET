@@ -1,13 +1,23 @@
 """Target-only positive ADP starts; no bond, ratio or shared-phase input."""
-from PySide6.QtWidgets import QWidget, QFormLayout, QLineEdit, QComboBox, QCheckBox, QLabel
-from .positive_options import DEFAULTS, configuration
+import json
+from PySide6.QtWidgets import (QWidget, QFormLayout, QLineEdit, QComboBox, QCheckBox, QLabel,
+                              QTableWidget, QTableWidgetItem, QHeaderView, QPushButton, QHBoxLayout)
+from .positive_options import DEFAULTS, configuration, target_labels
 
 class PositiveControls(QWidget):
     def __init__(self,parent=None):
         super().__init__(parent)
         self.model='shared_u_mixture';self.form=QFormLayout(self);self.fields={}
-        self.target=QLineEdit();self.fields['POSITIVE_TARGET']=self.target
-        self.form.addRow('Target atom label (no bond or pivot)',self.target)
+        self.targets=QTableWidget(0,1)
+        self.targets.setHorizontalHeaderLabels(['Independent target atom label'])
+        self.targets.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.targets.setMinimumHeight(115);self.targets.setMaximumHeight(190)
+        self.form.addRow('Targets (one distribution per atom; no bond or pivot)',self.targets)
+        buttons=QWidget();layout=QHBoxLayout(buttons);layout.setContentsMargins(0,0,0,0)
+        self.add_button=QPushButton('Add target');self.remove_button=QPushButton('Remove selected targets')
+        layout.addWidget(self.add_button);layout.addWidget(self.remove_button);self.form.addRow(buttons)
+        self.add_button.clicked.connect(lambda:self.add_target())
+        self.remove_button.clicked.connect(self.remove_targets)
         self.advanced=QCheckBox('Edit starting values (free parameters, not restraints)')
         self.form.addRow(self.advanced)
         self.auto=QCheckBox('Start along largest principal axis of local U')
@@ -31,12 +41,18 @@ class PositiveControls(QWidget):
         self.dimensions.currentIndexChanged.connect(self._changed);self._changed()
     def set_model(self,model):
         self.model=model;self._changed()
+    def add_target(self,label=''):
+        if self.targets.rowCount()>=64:return
+        row=self.targets.rowCount();self.targets.insertRow(row)
+        self.targets.setItem(row,0,QTableWidgetItem(label));self.targets.setCurrentCell(row,0)
+    def remove_targets(self):
+        for row in sorted({i.row() for i in self.targets.selectedIndexes()},reverse=True):self.targets.removeRow(row)
     def _changed(self):
         mixture=self.model=='shared_u_mixture';advanced=self.advanced.isChecked()
         self.form.setRowVisible(self.auto,mixture and advanced)
         self.form.setRowVisible(self.dimensions,not mixture)
         for key,field in self.fields.items():
-            visible=key=='POSITIVE_TARGET'
+            visible=False
             if advanced and key.startswith('MIXTURE_') and mixture:
                 visible=key!='MIXTURE_SEPARATION' or not self.auto.isChecked()
                 if key=='MIXTURE_INITIAL_SEPARATION':visible=self.auto.isChecked()
@@ -50,10 +66,14 @@ class PositiveControls(QWidget):
             if mixture else
             'Independent phases on different axes; a fundamental and enabled second harmonic on each axis. '
             'The default one-overtone 3D choice has seven shape parameters plus six local U terms. '
-            'No frequency ratio or inter-axis phase is fitted. Unrestricted measured CuCl trials did not converge; this remains experimental.'
+            'No frequency ratio or inter-axis phase is fitted. Boundary solutions have nonregular uncertainties; this remains experimental.'
         )
+        self.note.setText(self.note.text()+' Each table row has its own shape parameters. Starting values below apply to every row; '
+                          'the structural fit, intensity scale and covariance are joint. Saved angular-model targets are separate.')
     def load(self,options):
         o=DEFAULTS|options
+        self.targets.setRowCount(0)
+        for label in target_labels(options):self.add_target(label)
         self.auto.setChecked(str(o['MIXTURE_AUTO_DIRECTION']).lower()=='true')
         dim=str(o['OVERTONE_DIMENSIONS'])
         if dim not in {'2','3'}:raise ValueError('Invalid saved independent-phase dimension')
@@ -62,6 +82,8 @@ class PositiveControls(QWidget):
         self._changed()
     def values(self):
         return {**{key:field.text().strip() for key,field in self.fields.items()},
+                'POSITIVE_TARGETS':json.dumps([self.targets.item(row,0).text().strip() for row in range(self.targets.rowCount())]),
+                'POSITIVE_TARGET':'',
                 'MIXTURE_AUTO_DIRECTION':str(self.auto.isChecked()).lower(),
                 'OVERTONE_DIMENSIONS':self.dimensions.currentData()}
     def configuration(self):

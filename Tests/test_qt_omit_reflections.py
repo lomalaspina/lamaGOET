@@ -56,7 +56,32 @@ def check_window() -> None:
     app.processEvents()
 
 
+def check_specialised_adp_writers() -> None:
+    from lamagoet_qt.curved_job import make_stdin, validate_options
+    from lamagoet_qt.options_schema import OPTION_DEFAULTS
+    from lamagoet_qt.reflection_options import omit_reflections_keyword
+    base = dict(OPTION_DEFAULTS, CURVED_TARGET="Cl1", CURVED_PIVOT="Cu1",
+                POSITIVE_TARGET="Cl1", LISSAJOUS_TARGET="Cl1",
+                CURVED_LOCAL_U_CONFIRMED="true", TONTO_REFINEMENT_TARGET="f2",
+                OMIT_REFLECTIONS="1, 2, -3; 4 5 6")
+    for model in ("surface", "free_surface", "lissajous", "shared_u_mixture", "independent_overtone"):
+        options = dict(base, CURVED_MODEL=model)
+        text = make_stdin(options)
+        assert text.count("omit_reflections=") == 1, model
+        assert "omit_reflections= { 1 2 -3 4 5 6 }" in " ".join(text.split()), (model, text)
+        assert "omit_reflections=" not in make_stdin(dict(options, OMIT_REFLECTIONS=""))
+        for bad in ("1 2", "0 0 0", "1 2 x", "1 2 3 } scf {"):
+            try:
+                make_stdin(dict(options, OMIT_REFLECTIONS=bad))
+            except ValueError:
+                pass
+            else:
+                raise AssertionError((model, "accepted invalid omitted indices", bad))
+    assert omit_reflections_keyword("  ") == ""
+
+
 if __name__ == "__main__":
     check_parser()
     check_window()
+    check_specialised_adp_writers()
     print("omit reflections: OK")

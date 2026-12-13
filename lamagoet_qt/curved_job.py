@@ -19,6 +19,7 @@ import subprocess
 from datetime import datetime, timezone
 
 from .job_options import load_job_options
+from .reflection_options import parse_omit_reflections, omit_reflections_keyword
 
 
 def enabled(value):
@@ -256,6 +257,7 @@ def validate_options(o):
             raise ValueError(f"Multi-harmonic angular job does not support {key}; disable it explicitly")
     if int(o.get("MERGCODE", 2)) not in {0, 1, 2, 3, 4}:
         raise ValueError("Unsupported reflection merging code")
+    parse_omit_reflections(o.get("OMIT_REFLECTIONS", ""))
     if number(o["WAVE"]) <= 0:
         raise ValueError("Wavelength must be positive")
     number(o.get("FCUT", 0))
@@ -387,6 +389,9 @@ def make_stdin(o):
              f" hydrogen_position_model={'fixed' if o['H_POSITION_MODEL']=='fixed' else 'free'}",
              f" refine_H_ADPs={'true' if enabled(o['REFHADP']) else 'false'}",
              f" refine_H_U_iso={'true' if enabled(o['HADP']) else 'false'}", " do_residual_cube=false"]
+    omission = omit_reflections_keyword(o.get("OMIT_REFLECTIONS", ""))
+    if omission:
+        lines.append(" " + omission)
     if o["TONTO_WEIGHTING_SCHEME"] == "shelxl":
         lines += [f" shelxl_weight_{key.lower()}={number(o['SHELXL_WEIGHT_'+key]):.17g}" for key in "ABCDEF"]
     if har:
@@ -447,7 +452,7 @@ def prepare(option_path):
     if is_positive:
         from .positive_options import configuration
         config = configuration(o)
-        targets = [dict(target=config['target_label'], model=config['model'])]
+        targets = [dict(target=label, model=config['model']) for label in config['target_labels']]
     elif is_lissajous:
         from .lissajous_options import configuration
         config = configuration(o)
@@ -482,6 +487,9 @@ def prepare(option_path):
         if capability.returncode != 0 or required_option not in capability.stdout + capability.stderr:
             raise ValueError(f'This Tonto executable does not provide {required_option}; update the executable. '
                              'No ordinary ADP calculation will be substituted.')
+        if is_positive and len(targets)>1 and 'positive_adp_joint_targets_v1' not in capability.stdout+capability.stderr:
+            raise ValueError('This Tonto executable does not provide validated joint positive-ADP targets; update the executable. '
+                             'No target will be dropped or refined separately.')
     basis = None
     if o["CURVED_ELECTRONIC_SOURCE"] == "molecular_hirshfeld":
         basis = Path(o.get("TONTO_BASIS_DIR") or o["BASISSETDIR"]).expanduser()
