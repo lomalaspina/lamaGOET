@@ -473,7 +473,7 @@ def prepare(option_path):
     elif is_lissajous:
         from .lissajous_options import configuration
         config = configuration(o)
-        targets = [dict(target=config['target_label'], model='lissajous')]
+        targets = [dict(target=label, model='lissajous') for label in config['target_labels']]
     else:
         targets = resolve_angular_geometry(o, structure)
     for row in targets:
@@ -504,6 +504,9 @@ def prepare(option_path):
         if capability.returncode != 0 or required_option not in capability.stdout + capability.stderr:
             raise ValueError(f'This Tonto executable does not provide {required_option}; update the executable. '
                              'No ordinary ADP calculation will be substituted.')
+        if is_lissajous and len(targets)>1 and 'lissajous_joint_v1' not in capability.stdout+capability.stderr:
+            raise ValueError('This Tonto executable does not provide joint Lissajous targets; update the executable. '
+                             'No target will be dropped or refined separately.')
         if is_positive and len(targets)>1 and 'positive_adp_joint_targets_v1' not in capability.stdout+capability.stderr:
             raise ValueError('This Tonto executable does not provide validated joint positive-ADP targets; update the executable. '
                              'No target will be dropped or refined separately.')
@@ -564,6 +567,12 @@ def run(out, record):
         if record.get("result_prefix") == "positive":
             allowed.add("constrained_converged")
         success = done.returncode == 0 and native_status in allowed
+        labels = record.get("lissajous_configuration", {}).get("target_labels", [])
+        if success and len(labels) > 1:
+            returned = [fields.get(f"target_{i}") for i in range(1, len(labels) + 1)]
+            success = fields.get("joint_targets") == str(len(labels)) and returned == labels
+            if not success:
+                record["error"] = "Native Lissajous summary does not match the requested ordered targets"
         record.update(status=native_status if success else "failed_or_not_converged", returncode=done.returncode)
         if record.get("result_prefix") == "positive":
             record["uncertainty_status"] = fields.get("uncertainty_status", "unknown")

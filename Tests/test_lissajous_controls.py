@@ -40,6 +40,33 @@ class LissajousOptionsTest(unittest.TestCase):
                               ('REFANHARM','true'),('CURVED_ADDITIONAL_TARGETS','[{}]')]:
                 with self.subTest(key=key),self.assertRaises(ValueError):validate_options(o|{key:value})
 
+    def test_joint_table_only(self):
+        from PySide6.QtWidgets import QApplication
+        from lamagoet_qt.curved_controls import CurvedControls
+        app = QApplication.instance() or QApplication([])
+        w = CurvedControls()
+        w.load({'CURVED_MODEL':'lissajous', 'LISSAJOUS_TARGET':'C1 C2'})
+        panel = w.lissajous
+        self.assertNotIn('LISSAJOUS_TARGET', panel.fields)
+        self.assertTrue(w.additional.isHidden())
+        self.assertTrue(w.fields['CURVED_TARGET'].isHidden())
+        self.assertEqual(panel.configuration()['target_labels'], ['C1', 'C2'])
+        self.assertEqual(panel.configuration()['shape_parameter_count'], 12)
+        panel.dimensions.setCurrentIndex(1)
+        self.assertEqual(panel.configuration()['shape_parameter_count'], 16)
+        panel.targets.selectRow(0)
+        panel.remove_button.click()
+        self.assertEqual(panel.configuration()['target_label'], 'C2')
+        panel.add_button.click()
+        with self.assertRaisesRegex(ValueError, 'no empty rows'):
+            panel.configuration()
+        panel.targets.item(1,0).setText('C1')
+        options = w.values()
+        w.load(options)
+        self.assertEqual(panel.configuration()['target_labels'], ['C2','C1'])
+        w.close()
+        app.processEvents()
+
     def test_ui_roundtrip_and_legacy(self):
         from PySide6.QtWidgets import QApplication
         from lamagoet_qt.curved_controls import CurvedControls

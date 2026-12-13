@@ -284,8 +284,8 @@ class CurvedControls(QGroupBox):
                        self.choose_extra_button, self.simple_note):
             widget.setVisible(not standalone)
         self.inner_form.setRowVisible(self.fields['CURVED_TARGET'], not standalone)
-        self.inner_form.setRowVisible(self.additional, not standalone or (is_lissajous and self.additional.rowCount() > 0))
-        self.target_buttons.setVisible(not standalone or (is_lissajous and self.additional.rowCount() > 0))
+        self.inner_form.setRowVisible(self.additional, not standalone)
+        self.target_buttons.setVisible(not standalone)
         self.scope_note.setText(self.angular_scope_text)
         if standalone:
             self.auto_geometry.setVisible(False)
@@ -294,8 +294,8 @@ class CurvedControls(QGroupBox):
             self.starts_note.setVisible(False)
             self.scope_note.setText(
                 'Runs the separate Tonto --lissajous-adp command with the selected F² weights, '
-                'merging, dispersion and H settings. One target only: remove any saved additional '
-                'angular targets before launching. Local Gaussian U, path amplitudes, phases, '
+                'merging, dispersion and H settings. Use the Lissajous table only; clear any extra '
+                'angular targets in the angular model first. Local Gaussian U, path amplitudes, phases, '
                 'orientation and allowed structural parameters refine jointly. No bond input. '
                 'IAM uses no SCF; molecular HAR uses one restricted native SCF followed by a '
                 'fixed-density fit, not the periodic HAR loop. No extinction, riding H, XCW or '

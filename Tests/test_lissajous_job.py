@@ -49,6 +49,34 @@ class LissajousJobTest(unittest.TestCase):
                 with self.assertRaises(FileExistsError):prepare(p)
             self.assertEqual((root/'data.hkl').read_text(),'1 2 3 -4 2\n')
 
+    def test_joint_requires_valid_table_and_native_capability(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            (root/'data.hkl').write_text('1 2 3 -4 2\n')
+            p=root/'options'
+            for bad in [[], ['C1','C1'], ['C1','unknown'], ['C1 C2'], ['']]:
+                save_job_options(p,self.options(LISSAJOUS_TARGETS=json.dumps(bad)))
+                with self.assertRaises(ValueError):
+                    prepare(p)
+            save_job_options(p,self.options(LISSAJOUS_TARGETS='["C2","C1"]'))
+            cap=subprocess.CompletedProcess([],0,'--lissajous-adp','')
+            with patch('lamagoet_qt.curved_job.subprocess.run',return_value=cap):
+                with self.assertRaisesRegex(ValueError,'joint Lissajous'):
+                    prepare(p)
+                self.assertFalse((root/'curved-refinement').exists())
+                cap.stdout += ' lissajous_joint_v1'
+                out,rec=prepare(p)
+                text=(out/'lissajous.nml').read_text()
+                self.assertIn("target_labels(1)='C2'",text)
+                self.assertIn("target_labels(2)='C1'",text)
+                self.assertNotIn("target_label=",text)
+                self.assertEqual([row['target'] for row in rec['angular_targets']], ['C2','C1'])
+                summary=out/'lissajous.summary'
+                summary.write_text('status converged\njoint_targets 2\ntarget_1 C1\ntarget_2 C2\n')
+                self.assertEqual(run(out,dict(rec)),2)
+                summary.write_text('status converged\njoint_targets 2\ntarget_1 C2\ntarget_2 C1\n')
+                self.assertEqual(run(out,dict(rec)),0)
+
     def test_total_U_and_target_guards(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);(root/'data.hkl').write_text('1 2 3 -4 2\n')

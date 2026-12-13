@@ -3,6 +3,7 @@
 This opt-in interface must never fall back to an ordinary harmonic run.
 Executable capability is checked separately before a result directory is made.
 """
+import json
 import math
 import re
 
@@ -17,6 +18,24 @@ DEFAULTS = {
     'LISSAJOUS_PHASES_3D': '0.31 -0.23',
     'LISSAJOUS_ORIENTATION': '0 0 0',
 }
+
+
+def target_labels(options):
+    """An empty saved table is authoritative; never revive old targets."""
+    if 'LISSAJOUS_TARGETS' in options:
+        try:
+            labels = json.loads(options['LISSAJOUS_TARGETS'])
+        except (TypeError, ValueError) as exc:
+            raise ValueError('Lissajous targets must be a JSON list of atom labels') from exc
+    else:
+        labels = str(options.get('LISSAJOUS_TARGET', '')).split()
+    if not isinstance(labels, list) or len(labels) > 64:
+        raise ValueError('Choose at most 64 independent Lissajous atoms')
+    if any(not isinstance(label, str) or not re.fullmatch(r'[A-Za-z0-9_.()-]+', label) for label in labels):
+        raise ValueError('Enter one Lissajous atom label per row, with no empty rows')
+    if len(set(labels)) != len(labels):
+        raise ValueError('Repeated Lissajous target; enter each independent atom only once')
+    return labels
 
 
 def configuration(options):
@@ -53,32 +72,33 @@ def configuration(options):
         raise ValueError('Starting phase differences must be within [-pi,pi]')
     if math.hypot(*orientation) >= math.pi:
         raise ValueError('The starting rotation vector must have magnitude below pi')
-    target=str(o['LISSAJOUS_TARGET']).strip()
-    if target and not re.fullmatch(r'[A-Za-z0-9_+.*-]+', target):
-        raise ValueError('Use a single atom label for the Lissajous target')
-    return dict(model='lissajous', target_label=target, dimensions=dim, winding_ratio=ratio,
+    labels = target_labels(o)
+    return dict(model='lissajous', target_label=labels[0] if len(labels)==1 else '', target_labels=labels,
+                dimensions=dim, winding_ratio=ratio, shape_parameters_per_atom=2*dim+2,
                 amplitudes_A=amps, phases_rad=phases, orientation_rad=orientation,
                 averaging='one_shared_uniform_phase', fixed_last_phase_rad=0,
-                local_gaussian_U_required=True, shape_parameter_count=2*dim+2,
+                local_gaussian_U_required=True, shape_parameter_count=(2*dim+2)*max(1, len(labels)),
                 absolute_frequencies_refined=False)
 
 
 def require_production_route(options):
-    import json
     config = configuration(options)
-    if not config['target_label']:
+    if not config['target_labels']:
         raise ValueError('Select a Lissajous target atom label')
     if json.loads(options.get('CURVED_ADDITIONAL_TARGETS', '[]')) != []:
-        raise ValueError('Lissajous currently supports one target; clear additional angular targets explicitly')
+        raise ValueError('Clear saved angular targets in the angular model first; use the Lissajous table for this model')
     return config
 
 
 def make_namelist(options):
     c = require_production_route(options)
     lines = ['&lissajous_adp', f" dimensions={c['dimensions']},",
-             f" target_label='{c['target_label']}',",
              f" electronic_source='{options['CURVED_ELECTRONIC_SOURCE']}',",
              ' initial_covariance_is_local=.true.,']
+    if len(c['target_labels']) == 1:
+        lines.append(f" target_label='{c['target_label']}',")
+    else:
+        lines.extend(f" target_labels({i})='{label}'," for i, label in enumerate(c['target_labels'], 1))
     for name, values in [('winding_ratio', c['winding_ratio']),
                          ('amplitudes_angstrom', c['amplitudes_A']),
                          ('phases_rad', c['phases_rad']), ('orientation_rad', c['orientation_rad'])]:

@@ -497,7 +497,7 @@ Each target has its own shape block. A joint fit uses one scale and retains
 cross-target covariance; multiple rows require the
 `positive_adp_joint_targets_v1` executable capability. This table is for the
 independent-phase overtone model, not the legacy shared-phase Lissajous route
-described below. The latter's target restrictions are unchanged.
+described below. The latter has a {ref}`separate target table <joint-lissajous-targets>`.
 
 For native input, use `model_kind='independent_overtone'` in `/positive_adp/`,
 with `dimensions=2` or `3`, `amplitudes_angstrom`, `overtones_angstrom`,
@@ -510,14 +510,17 @@ site/data identifiability is checked.
 ## Using lamaGOET: released shared-phase model
 
 1. Select **Lissajous — shared phase, 2D or 3D (experimental)** in the opt-in displacement
-   model box, then choose the dimension and a single asymmetric target label.
+   model box, then choose the dimension. Click **Add target** for each
+   independent atom and enter one asymmetric-unit label per row. For
+   example, to model Cl1 and C1 jointly, enter Cl1 in row 1 and C1 in row 2.
+   Do not add symmetry copies of an atom as further independent targets.
 2. Enter the discrete ratio. Starting amplitudes are in Å; phases and the
    orientation vector are in radians. Defaults are numerical seeds, not
    restraints or universally optimal starts. Check sensitivity to other starts.
-3. Confirm that the starting target tensor is **local Gaussian U**. The GUI
-   requires an anisotropic target tensor. It rejects output total-U model CIFs
-   as new local-U input. Additional angular targets must be cleared explicitly;
-   this route currently supports one Lissajous target.
+3. Confirm that **every** target starts with an anisotropic **local Gaussian U**.
+   The GUI rejects output total-U model CIFs as new local-U input. If an older
+   job has extra angular targets, switch back to the angular model to clear
+   them first. Those rows are not Lissajous targets.
 4. Choose IAM, which needs no SCF, or the supported single-density molecular
    HAR option. The latter performs one converged restricted Tonto molecular
    SCF and one fit against its retained Hirshfeld factors. It is not the
@@ -539,6 +542,24 @@ singlet fragments with native RHF/PBE/BLYP/B3LYP and conventional molecular
 Hirshfeld partitioning. Periodic HAR, extinction, riding H, simultaneous
 Gram–Charlier/angular models and XCW are not supported by this command.
 
+(joint-lissajous-targets)=
+### Multiple shared-phase targets
+
+The dimension, winding ratio and starting values apply to all rows. Each
+atom refines its **own** amplitudes, phases and orientation: six shape
+parameters in 2D or eight in 3D, plus local Gaussian U.
+
+The phase is shared between axes **within** one atom, not between atoms.
+Joint refinement uses one structure, one reflection
+set and one intensity scale. Statistical correlations between fitted
+parameters do not establish physically synchronized motion.
+
+For a native joint run, replace the single `target_label='Cl1'` with
+`target_labels='Cl1','C1'` in the same namelist. Use 2–64 independent
+labels in order. Multiple targets require a Tonto executable advertising
+`lissajous_joint_v1`. The runner stops before starting if support is missing.
+The original single-target namelist and restart remain valid for one atom.
+
 ## Results and limitations
 
 `lissajous.summary` is authoritative for convergence. A process exit alone,
@@ -548,6 +569,13 @@ reports total second moments. `.model.json` is the portable displacement-cloud
 artifact for the viewer. `.restart` is the exact local-U native restart, with
 identity, cell, symmetry and constraint checks. A restart is not itself proof
 of convergence.
+
+For a joint result, open `lissajous.model.json` and select the atom in
+the cloud viewer. Keep all sibling target files with this manifest. Each
+cloud includes the other targets' total second moments. The joint restart
+contains the local tensors and shape blocks in target order. Changing the
+order or winding ratio is not a compatible restart. The uncertainty file
+lists the same ordered labels for both the shape and total-U blocks.
 
 Only certified full-rank interior fits produce `.uncertainty.json`, containing
 the joint intensity-scale/structural/shape covariance and propagated total-U
