@@ -23,14 +23,34 @@ class SavedFactors(unittest.TestCase):
             header = _HEADER.pack(b'TONTO_ATOMIC_FF_V1_BOHR'.ljust(32), 1, 1, 1, 16, b'p 1'.ljust(128), b'oc-hirshfeld'.ljust(128),
                                   10, 0, 0, 0, 10, 0, 0, 0, 10)
             atom = _ATOM.pack(b'O1'.ljust(128), 8, 1, 1, 2.5, 5, 7.5, .1, 0, 0, 0, .2, 0, 0, 0, .3)
-            data = header + atom + bytes(168)
+            identity = struct.pack('<16d', *(i % 5 == 0 for i in range(16)))
+            data = header + atom + identity + bytes(40)
             data += struct.pack('<I', zlib.crc32(data))
             p.write_bytes(data)
             self.assertIn('O1 O 0.25 0.5 0.75', geometry(p))
+            self.assertIn("1 'x,y,z'", geometry(p))
             for bad in (data[:-1], data + b'x', data[:-8] + b'X' + data[-7:]):
                 p.write_bytes(bad)
                 with self.assertRaises(ValueError):
                     geometry(p)
+
+    def test_screw_axis_reference(self):
+        from lamagoet_qt.crystal import CrystalStructure
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)/'screw.tsf'
+            header = _HEADER.pack(b'TONTO_ATOMIC_FF_V1_BOHR'.ljust(32), 1, 1, 2, 32,
+                                  b'p 21'.ljust(128), b'oc-hirshfeld'.ljust(128),
+                                  10, 0, 0, 0, 10, 0, 0, 0, 10)
+            atom = _ATOM.pack(b'O1'.ljust(128), 8, 1, 1, 2.5, 5, 7.5, .1, 0, 0, 0, .2, 0, 0, 0, .3)
+            operations = struct.pack('<32d', *(i % 5 == 0 for i in range(16)),
+                                     -1,0,0,0, 0,1,0,0, 0,0,-1,0, 0,.5,0,1)
+            data = header + atom + operations + bytes(40)
+            p.write_bytes(data + struct.pack('<I', zlib.crc32(data)))
+            cif = p.with_suffix('.cif')
+            cif.write_text(geometry(p))
+            ops = CrystalStructure.from_cif(cif).symmetry_operations
+            self.assertEqual(len(ops), 2)
+            self.assertEqual(ops[1].apply((.25, 0., .75)), (.75, .5, .25))
 
     def test_run_modes(self):
         app = QApplication.instance() or QApplication([])

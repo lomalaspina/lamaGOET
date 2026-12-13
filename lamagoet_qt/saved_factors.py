@@ -1,5 +1,6 @@
 """Replay a static atomic partition. No job scripts or paths are read from the file."""
 import argparse
+from fractions import Fraction
 import math
 from pathlib import Path
 import re
@@ -13,6 +14,27 @@ from .job_options import load_job_options
 _HEADER = struct.Struct("<32s4i128s128s9d")
 _ATOM = struct.Struct("<128s2i13d")
 _BOHR = .5291772108  # Tonto's conversion, not the displayer's rounded value
+
+
+def _symmetry_xyz(matrix):
+    """Express a stored fractional Seitz operation, including its setting."""
+    rotation = matrix[:3, :3]
+    if (not np.isfinite(matrix).all() or not np.array_equal(matrix[3], [0, 0, 0, 1])
+            or np.any(np.abs(rotation) > 3) or np.any(rotation != np.rint(rotation))
+            or abs(round(np.linalg.det(rotation))) != 1):
+        raise ValueError('Invalid symmetry operation in saved factors')
+    xyz = []
+    for row, offset in zip(rotation.astype(int), matrix[:3, 3]):
+        terms = ''.join(('+' if k > 0 else '-') + ('' if abs(k) == 1 else f'{abs(k)}*') + axis
+                        for k, axis in zip(row, 'xyz') if k)
+        translation = Fraction(float(offset)).limit_denominator(144)
+        if abs(offset - float(translation)) > 1e-12:
+            # Keep a non-standard origin shift, not an approximate fraction.
+            translation = float(offset)
+        if translation:
+            terms += ('+' if translation > 0 else '') + str(translation)
+        xyz.append(terms.lstrip('+'))
+    return ','.join(xyz)
 
 
 def geometry(path):
@@ -73,7 +95,13 @@ def geometry(path):
                                   f'{tensor.trace()/3:.16g}', 'Uani', f'{occ:.16g}']))
             adps.append(label + ' ' + ' '.join(f'{u[i,j]:.16g}' for i,j in
                                               [(0,0),(1,1),(2,2),(0,1),(0,2),(1,2)]))
-        return '\n'.join(data + adps) + '\n'
+        # The GUI resolves targets/bonds from explicit operations, never by
+        # guessing a setting from the Hermann–Mauguin symbol. Fortran writes
+        # (4,4,n) in column-major order, with translation in column four.
+        matrices = np.frombuffer(stream.read(ns * 8), dtype='<f8').reshape(ops, 4, 4)
+        symmetry = ['loop_', '_space_group_symop_id', '_space_group_symop_operation_xyz']
+        symmetry.extend(f"{i} '{_symmetry_xyz(matrix.T)}'" for i, matrix in enumerate(matrices, 1))
+        return '\n'.join(data + adps + symmetry) + '\n'
 
 
 def validate(options):
