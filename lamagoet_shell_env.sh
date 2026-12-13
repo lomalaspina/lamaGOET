@@ -753,7 +753,17 @@ _lamagoet_crystal_cycle_zero() {
     # fragment CIF can use symmetry-related (not just lattice-translated) images.
     # Use this cycle's asymmetric-unit evidence after a fit; this does not change
     # any CIF, atom label, grown molecule or the molecular QC routes.
-    if [ "$cycle" -gt 1 ] && [ -s "$job_name.archive.cif" ]; then
+    if [ "$cycle" -gt 1 ] && [ "${_joint_positive_har:-false}" = true ]; then
+        # The joint runner does not overwrite the cycle-zero scratch CIF.
+        # Use the ASU that generated this d12. After density reuse the last
+        # Tonto counter J is not necessarily the previous SCF counter I-1.
+        case "${J:-}" in ''|0|*[!0-9]*) return 2 ;; esac
+        identity_cif="$J.tonto_cycle.$job_name/$J.$job_name.fractional.cif1"
+        if [ ! -s "$identity_cif" ]; then
+            printf 'Missing joint HAR asymmetric unit: %s\n' "$identity_cif" >&2
+            return 2
+        fi
+    elif [ "$cycle" -gt 1 ] && [ -s "$job_name.archive.cif" ]; then
         identity_cif="$job_name.archive.cif"
     fi
     if ! "$python_command" "$tool" crystal-geometry order \

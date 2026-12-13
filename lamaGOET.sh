@@ -5017,29 +5017,38 @@ TONTO_TO_CRYSTAL(){
 	        echo "0 $XTALSETTING 0"     >> $JOBNAME.d12
                 echo $SPACEGROUPITNUMBER  >> $JOBNAME.d12
         fi
-        if (( $( bc <<< "$CELLALPHA == 90") )); then
-                CELLALPHA2=""
-        else
+        # Triclinic cells have six independent entries even when their
+        # particular metric has right angles or equal lengths. Omitting an
+        # entry makes CRYSTAL read atom counts/coordinates as cell angles.
+        if [[ "$SPACEGROUPITNUMBER" == 1 || "$SPACEGROUPITNUMBER" == 2 ]]; then
                 CELLALPHA2=$CELLALPHA
-        fi
-        if (( $( bc <<< "$CELLBETA == 90") )); then
-                CELLBETA2=""
-        else
                 CELLBETA2=$CELLBETA
-        fi
-        if (( $( bc <<< "$CELLGAMMA == 90") )); then
-                CELLGAMMA2=""
-        else
                 CELLGAMMA2=$CELLGAMMA
-        fi
-        if (( $( bc <<< "$CELLA == $CELLB") )); then
-                if (( $( bc <<< "$CELLB == $CELLC") )); then
-                        CELLC=""
+        else
+                if (( $( bc <<< "$CELLALPHA == 90") )); then
+                        CELLALPHA2=""
+                else
+                        CELLALPHA2=$CELLALPHA
                 fi
-                if (( $( bc <<< "$CELLGAMMA == 120") )); then
+                if (( $( bc <<< "$CELLBETA == 90") )); then
+                        CELLBETA2=""
+                else
+                        CELLBETA2=$CELLBETA
+                fi
+                if (( $( bc <<< "$CELLGAMMA == 90") )); then
                         CELLGAMMA2=""
+                else
+                        CELLGAMMA2=$CELLGAMMA
                 fi
-                CELLB=""
+                if (( $( bc <<< "$CELLA == $CELLB") )); then
+                        if (( $( bc <<< "$CELLB == $CELLC") )); then
+                                CELLC=""
+                        fi
+                        if (( $( bc <<< "$CELLGAMMA == 120") )); then
+                                CELLGAMMA2=""
+                        fi
+                        CELLB=""
+                fi
         fi
         echo "$CELLA $CELLB $CELLC $CELLALPHA2 $CELLBETA2 $CELLGAMMA2"  >> $JOBNAME.d12
         sed '2d' $JOBNAME.xyz >> $JOBNAME.d12

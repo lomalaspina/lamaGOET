@@ -315,6 +315,37 @@ _lamagoet_crystal_cycle_zero job 2 /bin/true 1
         self.assertIn('fresh SCF guess',p.stderr);self.assertNotIn('UNEXPECTED_SCF',p.stderr)
         self.assertEqual(grown.read_bytes(),before)
 
+    @unittest.skipUnless(os.name == "posix", "bash workflow")
+    def test_positive_har_checks_last_tonto_asu_not_stale_cycle_zero_archive(self):
+        self.prepare_accept()
+        evidence = self.root / '.lamagoet_crystal_cycle0'
+        evidence.mkdir()
+        (evidence/'job.order.json').write_bytes(self.record.read_bytes())
+        stale = CIF.replace('.117100000000', '.119100000000')
+        for name in ('job.archive.cif', 'job.fractional.cif1'):
+            (self.root/name).write_text(stale)
+        source = Path(__file__).resolve().parents[1]/'lamagoet_shell_env.sh'
+        code = '''source "$1"
+_joint_positive_har=true
+J=$2
+_lamagoet_crystal_cycle_zero job 2 /bin/true 1
+'''
+        def order(j):
+            return subprocess.run(['bash','-c',code,'test',str(source),str(j)],
+                                  cwd=self.root, text=True, capture_output=True)
+        for j in (1, 2):  # new calculation; resumed with SCF 1 -> Tonto 2
+            current = self.root/f'{j}.tonto_cycle.job'/f'{j}.job.fractional.cif1'
+            current.parent.mkdir()
+            self.assertNotEqual(order(j).returncode, 0)
+            current.write_text(CIF)
+            result = order(j)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn('fresh SCF guess', result.stderr)
+            audit = json.loads(Path(str(self.input)+'.atom-order.json').read_text())
+            self.assertEqual(audit['source_cif_sha256'], cg.digest(current))
+            current.write_text(stale)
+            self.assertIn('fresh SCF guess', order(j).stderr)
+
     def test_missing_renamed_ambiguous_and_changed_element_fail_without_mutation(self):
         self.prepare_accept()
         for cif in (CIF.replace("N1", "N2"), CIF.replace("N1 .210560", "H1 .210560"),

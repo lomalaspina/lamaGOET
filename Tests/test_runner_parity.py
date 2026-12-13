@@ -10,7 +10,9 @@ fail when a known fix is present in one runner and missing from the other.
 """
 
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -28,6 +30,26 @@ def live_lines(text):
 
 
 class RunnerParityTest(unittest.TestCase):
+    def test_triclinic_metric_never_consumes_atom_rows(self):
+        for runner in RUNNERS:
+            body = read(runner).split("TONTO_TO_CRYSTAL(){", 1)[1]
+            cell = body[body.index("# Triclinic cells"):body.index("sed '2d'")]
+            for group, values in (
+                (1, "6 7 8 90 90 90"),
+                (2, "6 6 6 90 90 120"),
+                (2, "6 7 8 72 73 74"),
+            ):
+                with self.subTest(runner=runner.name, group=group, values=values):
+                    with tempfile.TemporaryDirectory() as folder:
+                        subprocess.run(
+                            ["bash", "-eu", "-c",
+                             "JOBNAME=probe\nSPACEGROUPITNUMBER=$1\n"
+                             "read CELLA CELLB CELLC CELLALPHA CELLBETA CELLGAMMA <<< \"$2\"\n"
+                             + cell, "test", str(group), values],
+                            cwd=folder, check=True,
+                        )
+                        self.assertEqual((Path(folder)/"probe.d12").read_text().split(), values.split())
+
     def test_both_define_the_same_functions(self):
         defined = {}
         for runner in RUNNERS:
