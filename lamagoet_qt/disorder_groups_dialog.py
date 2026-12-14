@@ -15,7 +15,7 @@ class DisorderGroupsDialog(QDialog):
         self.result = None
         self.state_assemblies = []
         layout = QVBoxLayout(self)
-        note = QLabel('Load a general full-site recipe. Geometry, atom identities, riding definitions and restraints stay unchanged. '
+        self.note = note = QLabel('Load a general full-site recipe. Geometry, atom identities, riding definitions and restraints stay unchanged. '
             'Blank assembly AND group means a common atom present in every configuration. Each state chooses one entire '
             'group per assembly. No combinations, symmetry weights, molecular completeness or statistical independence are inferred.')
         note.setWordWrap(True)
@@ -27,7 +27,8 @@ class DisorderGroupsDialog(QDialog):
         layout.addWidget(split)
         sites_panel = QWidget()
         sites_layout = QVBoxLayout(sites_panel)
-        sites_layout.addWidget(QLabel('Full-site identities and unwrapped fractional positions (read-only); edit assembly/group'))
+        self.site_note = QLabel('Full-site identities and unwrapped fractional positions (read-only); edit assembly/group')
+        sites_layout.addWidget(self.site_note)
         self.sites = QTableWidget(0, 5)
         self.sites.setHorizontalHeaderLabels(['Site label', 'Atomic number', 'Fractional x y z', 'Assembly', 'Group'])
         self.sites.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)

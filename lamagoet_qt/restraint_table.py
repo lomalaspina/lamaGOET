@@ -82,6 +82,9 @@ def row_status(row):
     if row.get('issues'):return '; '.join(row['issues'])
     if row['kind'] in ('DFIX','SADI'):
         return 'Explicit ASU distances (Å); select Use to apply. No automatic nearest-image or symmetry contact.'
+    if row['kind'] in ('SIMU','ISOR','rigid_bond_cartesian'):
+        selection='individual sites' if row['kind']=='ISOR' else 'consecutive pairs'
+        return 'ADP sigma in Å²; blank Value. Explicit ASU '+selection+' only.'
     return 'Explicit metric/support must be validated before activation; table-only'
 
 def apply_distance_rows(recipe,rows,labels):

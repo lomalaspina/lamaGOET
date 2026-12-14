@@ -12,8 +12,9 @@ fixed point. It does **not** alter the ordinary HAR panel, loaded CIF or normal
 Tonto executable.
 
 :::{warning}
-This is not yet an automatic disorder job builder. Input preparation needs an
-explicit configuration recipe. Starting HAR accepts a completed preparation,
+An explicit configuration recipe is required. You can create one from a
+CIF in the preparation window, but must specify the complete configurations
+and review the molecular images. Starting HAR accepts a completed preparation,
 a verified initial source/fit plan or an accepted fit, with original provenance
 files. A preparation alone does not certify a QM density.
 It does not infer complete
@@ -230,9 +231,58 @@ deployments retain input-only preparation: use their bounded
 new compatible deployment. Do not launch a second equivalent family. Reuse
 requires verified identity and geometry, not simply a similar filename. Existing
 result directories are refused, and partial outputs remain for inspection.
-The group editor below can change explicit membership and joint probabilities
-in an existing general recipe. Automatic chemical model construction and
-generation of the unwrapped full-site union are still not provided.
+The group editor can change explicit membership and joint probabilities in
+an existing general recipe. To start without a recipe, use the CIF workflow below.
+
+### Starting a disorder recipe from a CIF
+
+In **Experimental → Molecular disorder HAR → Prepare explicit configuration
+inputs… (no SCF)**, select **New disorder recipe from CIF…**. This creates
+a new general recipe, not a density or an accepted fit.
+
+1. Choose a structural CIF and a separate list of unique, whitespace-separated
+   `h k l I sigma(I)` records. Keep signed intensities and positive standard
+   uncertainties; omit the `0 0 0` terminator. Use one structural block with
+   explicit symmetry operations, element symbols, fractional coordinates and
+   physical site occupancies. This is a molecular RHF route, not a model of a
+   periodic disordered solid.
+2. Enter a basis name available in Tonto. Supply the wavelength in Å or
+   leave it blank to use the single CIF wavelength. Review dispersion and
+   the inner iteration limit. The new recipe starts with a fitted scale,
+   sigma-weighted intensities, site-constrained positions and anisotropic
+   ADPs. It starts **without** riding H or restraints.
+3. Select **Review sites and states…**. The table keeps original labels and
+   gives a unique suffix only to new symmetry images. Operations that leave
+   a site in place modulo a lattice translation do not add a second atom.
+   **ASU** and **Operation** identify the source of each row. **CIF q**
+   is the occupancy per physical site, not divided by the site multiplicity.
+4. **Shift a b c** adds three integers to the displayed fractional coordinates
+   to choose an unwrapped molecular image. For example, `0 -1 0` subtracts
+   one cell along b. Do not change images merely to place every atom in
+   the unit cell. The program does not guess which neighbours form a molecule.
+5. Fill in **Assembly** and **Group** and update the state-table columns.
+   Leave both blank only for common atoms. In P1, explicit ordinary CIF
+   assembly/group pairs can prefill rows. A single unambiguous assembly can
+   also suggest probabilities from consistent occupancies. For several
+   assemblies specify the joint states yourself. With nontrivial symmetry,
+   review the CIF tags and assign the full-site rows explicitly.
+
+For example, if a half-occupied H and its mirror mate are mutually exclusive,
+give both the same assembly and use groups `p` and `m`. Add states choosing
+`p` and `m` at 0.5 each. Keep all shared atoms common. If the **entire** states
+are mirror-related, native preparation reports two configurations, one QM
+representative and no free population. An unrelated pair in P1 instead
+has one free population and its complement. Equal occupancies by themselves
+do not establish the mirror relationship.
+
+Confirm the complete neutral molecules, images and correlations, then save
+a new recipe. Saving checks group marginals against the CIF, equal composition
+and even electron counts. These checks cannot establish a singlet ground
+state or chemical completeness. If required, use **Riding / restraints**
+on this recipe and select the edited copy before **Prepare input files only**.
+The native tools check the symmetry of the complete states and the unwrapped
+images. Inspect that summary before proceeding to HAR. Neither initial
+populations nor conditional electron counts are a refinement result.
 
 ### Editing groups and joint populations
 
@@ -343,7 +393,8 @@ panel. A reporting CIF alone cannot reconstruct the configuration model.
 For complete HAR use `geometry_response`: each H position follows its parent
 and the explicitly selected coexisting neighbours as they refine. Bond lengths
 and H/parent Uiso multipliers are explicit inputs. Supported geometry kinds are
-tertiary H (1), methylene (2), external-bisector H (4), linear acetylenic C-H
+tertiary H (1), methylene (2), external-bisector H (4), terminal planar
+two-H (9, mode 3), linear acetylenic C-H
 (16, mode 3), and rotating methyl (13, mode 7). Native special-position constraints
 may remove a rotation. A group may
 not use a neighbour belonging only to an incompatible alternative configuration.
@@ -449,7 +500,7 @@ and artifact checks at general, inversion and mirror positions; it is not a
 new experimental refinement or a separate complete-HAR benchmark for 163.
 
 The second table has a restraint dropdown, value/sigma boxes and multiple atom
-labels. Explicit DFIX and SADI are actionable. Other imported SHELXL cards are
+labels. Explicit DFIX and SADI can be applied from imported rows. Other imported SHELXL cards are
 retained with their original text for inspection; they are not silently converted.
 DFIX's value is a positive fixed distance in Angstrom and its sigma is in
 Angstrom. SADI has no target value: leave that box empty and enter its distance
@@ -463,7 +514,7 @@ expansion, SAME and overlapping SADI groups are not implemented here.
 2. Load an **explicit molecular-disorder preparation recipe**. Its complete
    configurations, chemical populations and source-image definitions remain
    authoritative. A CIF/AFIX table alone cannot establish complete molecules.
-3. Check **Use** for the AFIX groups or DFIX/SADI rows to change. New distance
+3. Check **Use** for the AFIX groups or supported restraint rows to change. New distance
    pairs use the **ASU coordinates as written**, with zero lattice translations;
    there is no nearest-bond search. Previously explicit recipe images are retained.
 4. **Apply to new recipe** writes a new file without overwriting the old recipe
@@ -539,6 +590,30 @@ CIF and transported to the next cycle. A non-lattice reference mismatch is an
 error, not permission to snap coordinates. Versioned native snapshots, CIF
 metadata, JSON and exact restarts retain the images, sigmas and normalization.
 
+### Explicit ADP restraints in the table
+
+In the AFIX and restraints tab, choose **Add restraint**, then a type. Leave
+**Value** blank. Enter a positive **Sigma** in Å², not Å, and use the original
+asymmetric-unit labels. Changing type clears both numbers and unchecks **Use**.
+
+- **SIMU:** enter consecutive pairs, for example `C1 C2 C3 C4` for two pairs.
+  Each pair contributes six equally weighted differences in crystallographic
+  ADP components. Explicit alternatives can be compared.
+- **ISOR:** enter individual labels, for example `O1 O2`. Each site contributes
+  six components relative to its own isotropic tensor. Its mean U is not fixed.
+- **rigid_bond_cartesian:** enter consecutive pairs of coexisting atoms.
+  Check that the ASU endpoints as written define the intended bonds. See below
+  for the projection used and the difference from DELU.
+
+Check **Use**, then **Apply to new recipe**. The GUI divides the sigma by
+$0.5291772108^2$ to convert Å² to bohr². Existing ADP restraints are retained;
+to change the strength, edit the sigma in the loaded row and check **Use**.
+Removing a row from the table does not delete an existing ADP restraint from
+the recipe. No distance cutoff or terminal-atom weighting is inferred. Embedded
+ADP instructions remain for inspection only: add explicit rows after reviewing
+the intended metric, sites and units. This applies to molecular disorder HAR,
+not the ordinary HAR runner.
+
 ### Coordinate-invariant rigid-bond restraint is not a DELU alias
 
 The explicit native kind `rigid_bond_cartesian` uses one residual
@@ -561,7 +636,7 @@ formula and calculated structure factors did not. Orthogonal controls agreed.
 That observation is specific to the tested implementation and setup; it is
 not a universal claim about all SHELXL versions. An imported DELU row is therefore
 inspection-only, not silently mapped to this formula. To use the invariant
-kind, specify it explicitly in the native recipe's ADP-prior list, including
+kind, add the explicit table row above or specify it in the native recipe's ADP-prior list, including
 `first`, `second` and `sigma_cartesian_bohr2`.
 
 The new distance/riding integration passed numerical derivative, special-site,
@@ -640,8 +715,8 @@ alternatives, not claimed as an experimental disorder result:
   explicit handoff, read-only audits, verified reuse, duplicate/partial-family
   refusal and the authoritative status without repeating this numerical run.
 
-Still required are graphical initial-model/group assignment, matched experimental
-restrained comparisons, broader electronic-source support and appropriate
+Still required are matched experimental restrained comparisons, broader
+AFIX and electronic-source support and appropriate
 population-boundary uncertainty treatment. The application does not convert a
 numerical fixed point or reduced residual into proof of a microscopic disorder
 mechanism. No confidential experimental structures accompany these examples.

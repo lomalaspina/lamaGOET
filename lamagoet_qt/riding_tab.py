@@ -5,7 +5,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,
   QTableWidgetItem,QFileDialog,QMessageBox,QHeaderView,QComboBox,QCheckBox)
 from .riding_table import read_cif_inventory,afix_description,update_explicit_recipe
-from .restraint_table import KINDS,read_restraints,row_status,apply_distance_rows
+from .restraint_table import KINDS,read_restraints,row_status
+from .disorder_priors import METRICS, apply_rows, prior_rows
 
 
 class RidingTab(QWidget):
@@ -43,18 +44,21 @@ class RidingTab(QWidget):
           'SADI uses one sigma for all listed pairs. Other SHELXL cards retain their source text for review. '
           'Checked DFIX/SADI rows replace the distance list in a NEW explicit molecular-disorder recipe. '
           'New/imported pairs refer to the ASU coordinates, with zero image translations, NOT a nearest bond. '
-          'Existing explicit recipe images are preserved. Other restraint cards are inspection-only.')
+          'Existing recipe images are preserved. Add explicit SIMU / Cartesian rigid-bond pairs or ISOR sites '
+          'with blank Value and sigma in Å². Embedded ADP cards are inspection-only; DELU is not converted.')
         note.setWordWrap(True);layout.addWidget(note)
         self.restraints=QTableWidget(0,7)
-        self.restraints.setHorizontalHeaderLabels(['Use','Restraint','Value (DFIX: Å)','Sigma (distance: Å)','Atom labels / consecutive pairs','Source instruction','Status'])
+        self.restraints.setHorizontalHeaderLabels(['Use','Restraint','Value (DFIX: Å)','Sigma (Å or Å²)','Atom labels / consecutive pairs','Source instruction','Status'])
         self.restraints.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for col,width in enumerate((45,140,135,155,260,260,400)):self.restraints.setColumnWidth(col,width)
+        self.restraints.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        for col,width in enumerate((45,205,135,155,260,260,400)):self.restraints.setColumnWidth(col,width)
         self.restraints.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
         self.restraints.setMinimumHeight(160);layout.addWidget(self.restraints)
         rb=QHBoxLayout();layout.addLayout(rb)
         add=QPushButton('Add restraint');add.clicked.connect(lambda:self.display_restraints(self.restraint_rows()+[
             dict(kind='DFIX',value=None,sigma=.02,labels=[],source_text='',issues=[],origin='manual')]))
         remove=QPushButton('Remove selected restraints');remove.clicked.connect(self.remove_restraints)
+        remove.setToolTip('Remove from the table only. Existing ADP priors in the recipe are preserved.')
         rb.addWidget(add);rb.addWidget(remove)
         self.status=QLabel('No CIF or explicit recipe loaded. No running job is modified.');self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -126,6 +130,24 @@ class RidingTab(QWidget):
                 if j>=5:item.setFlags(Qt.ItemFlag.ItemIsEnabled|Qt.ItemFlag.ItemIsSelectable)
                 self.restraints.setItem(i,j,item)
             self.restraints.item(i,5).setData(Qt.ItemDataRole.UserRole,dict(row))
+            if row.get('native_prior') or row.get('native_group') or row.get('issues'):
+                kind.setEnabled(False)
+            if row.get('native_prior'):
+                self.restraints.item(i,4).setFlags(Qt.ItemFlag.ItemIsEnabled|Qt.ItemFlag.ItemIsSelectable)
+            kind.currentTextChanged.connect(self.change_metric)
+
+    def change_metric(self, text):
+        widget=self.sender()
+        for i in range(self.restraints.rowCount()):
+            if self.restraints.cellWidget(i,1) is not widget:continue
+            table=self.restraints
+            table.item(i,0).setCheckState(Qt.CheckState.Unchecked)
+            # Never reuse a distance or its default sigma as a variance sigma.
+            for j in (2,3):table.item(i,j).setText('')
+            meta=table.item(i,5).data(Qt.ItemDataRole.UserRole)
+            table.item(i,6).setText(row_status(dict(meta,kind=text)))
+            self.status.setText('Check labels and enter sigma in '+('Å² for ADPs.' if text in METRICS else 'Å for distances.'))
+            return
 
     def restraint_rows(self,selected=False):
         rows=[]
@@ -174,15 +196,16 @@ class RidingTab(QWidget):
                         if found[0]['afix']==0:found[0]['afix']=row['afix']
                     elif not found:existing.append(row)
                 rows=existing
+            adps=list(prior_rows(recipe))
             self.recipe=recipe;self.recipe_path=Path(path).resolve();self.display(rows);self.allow_new.setChecked(False)
             distance=recipe['fit_options'].get('distance_restraints',[])
+            existing=[r for r in self.restraint_rows() if not r.get('native_prior') and not r.get('native_group')]
             if distance:
-                existing=self.restraint_rows()
                 for group in distance:
                     existing.append(dict(kind=group['kind'],value=group.get('target_A'),sigma=group['sigma_A'],
                         labels=[s for p in group['pairs'] for s in p['labels']],native_group=group,
                         source_text='Explicit recipe (images retained)',issues=[],origin='explicit recipe'))
-                self.display_restraints(existing)
+            self.display_restraints(existing+adps)
             self.status.setText('Recipe loaded. Select rows to update. Existing state memberships and images are preserved.')
         except (OSError,ValueError,KeyError,TypeError) as exc:self.error(exc)
 
@@ -200,15 +223,15 @@ class RidingTab(QWidget):
         try:
             if self.recipe is None:raise ValueError('Load an explicit molecular-disorder recipe first')
             rows=self.rows(selected=True)
-            distances=self.restraint_rows(selected=True)
-            if not rows and not distances:raise ValueError('Select at least one AFIX group or DFIX/SADI row using Use')
+            selected=self.restraint_rows(selected=True)
+            if not rows and not selected:raise ValueError('Select at least one AFIX group or supported restraint using Use')
             result=update_explicit_recipe(self.recipe,rows,allow_new=self.allow_new.isChecked()) if rows else self.recipe
-            if distances:
+            if selected:
                 import gemmi
                 source_cif=(self.recipe_path.parent/self.recipe['input_cif']).resolve()
                 blocks=[b for b in gemmi.cif.read_file(str(source_cif)) if b.find_values('_atom_site_label')]
                 if len(blocks)!=1:raise ValueError('One original ASU CIF block required')
-                result=apply_distance_rows(result,distances,list(blocks[0].find_values('_atom_site_label')))
+                result=apply_rows(result,selected,[gemmi.cif.as_string(t) for t in blocks[0].find_values('_atom_site_label')])
             path,_=QFileDialog.getSaveFileName(self,'Write a NEW explicit disorder recipe','','JSON (*.json)')
             if not path:return
             # Moving a recipe must not change the meaning of its input paths.

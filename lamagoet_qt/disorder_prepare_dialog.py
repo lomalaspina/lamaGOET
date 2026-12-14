@@ -14,8 +14,8 @@ class DisorderPrepareDialog(QDialog):
         self.setWindowTitle('Prepare explicit disorder inputs — no SCF')
         self.resize(780,590);self.buffer='';self.result=None;self.handoff_requested=False
         layout=QVBoxLayout(self)
-        note=QLabel('Prepare an explicit general-group or single-assembly P1 JSON recipe. '
-            'Complete molecules, group membership, joint populations and riding groups must already be declared. '
+        note=QLabel('Create a recipe from a CIF or prepare an explicit general-group or single-assembly P1 JSON recipe. '
+            'Review and confirm complete molecules, images, group membership and joint populations. '
             'This does not infer SHELXL PART/FVAR/AFIX groups or alter the main CIF. No calculation is launched.')
         note.setWordWrap(True);layout.addWidget(note)
         self.inputs=QWidget();form=QFormLayout(self.inputs);layout.addWidget(self.inputs)
@@ -27,6 +27,8 @@ class DisorderPrepareDialog(QDialog):
             field.textChanged.connect(self.invalidate)
         self.confirm=QCheckBox('I intend the complete molecular configurations and group correlations declared in this recipe')
         self.confirm.toggled.connect(self.update_buttons);layout.addWidget(self.confirm)
+        self.new_cif=QPushButton('New disorder recipe from CIF…')
+        self.new_cif.clicked.connect(self.from_cif);layout.addWidget(self.new_cif)
         self.edit_groups=QPushButton('Edit explicit groups and joint populations…')
         self.edit_groups.clicked.connect(self.edit_selected);layout.addWidget(self.edit_groups)
         self.summary=QPlainTextEdit();self.summary.setReadOnly(True);layout.addWidget(self.summary)
@@ -55,6 +57,7 @@ class DisorderPrepareDialog(QDialog):
         busy=self.busy() if hasattr(self,'process') else False
         self.inputs.setEnabled(not busy);self.confirm.setEnabled(not busy);self.close_button.setEnabled(not busy)
         self.edit_groups.setEnabled(not busy)
+        self.new_cif.setEnabled(not busy)
         self.prepare.setEnabled(not busy and self.result is None and self.confirm.isChecked() and os.name!='nt' and
                                 all(w.text().strip() for w in (self.deployment,self.recipe,self.output)))
         self.use_prepared.setEnabled(not busy and bool(self.result and self.result.get('prepared_plan_supported') is True)
@@ -65,11 +68,19 @@ class DisorderPrepareDialog(QDialog):
         self.handoff_requested=True
         self.accept()  # Select input only. The parent still requires verification and confirmation.
 
+    def from_cif(self):
+        if self.busy():return
+        from .disorder_cif_dialog import DisorderCifDialog
+        self.select_recipe(DisorderCifDialog(self))
+
     def edit_selected(self):
         if self.busy():return
         from .disorder_groups_dialog import DisorderGroupsDialog
-        dialog=DisorderGroupsDialog(self)
+        self.select_recipe(DisorderGroupsDialog(self))
+
+    def select_recipe(self,dialog):
         dialog.exec()
+        dialog.deleteLater()
         if dialog.result:
             self.recipe.setText(dialog.result['path'])
             self.invalidate()
