@@ -202,7 +202,8 @@ def fit(opts, exe, root, step, cycle, density, remaining):
                            ('stdout', f'{cycle}.stdout'), ('stdin', f'{cycle}.stdin')]:
         shutil.copy2(folder/original, archive/name)
     if opts.get('FACTOR_MODE') == 'save':
-        shutil.copy2(folder/'atomic.tsf', archive/f'{cycle}.{job}.tsf')
+        from .factor_archive import archive_partitions
+        archive_partitions(folder/'atomic.tsf', archive/f'{cycle}.{job}.tsf')
     scratch = Path(job+'.xyz')
     if scratch.is_symlink():
         raise ValueError('Refusing a linked CRYSTAL scratch geometry')

@@ -1270,12 +1270,12 @@ class MainWindow(QMainWindow):
 
         self.save_factors = QCheckBox("Save atomic scattering factors (.tsf) in every Tonto cycle folder")
         self.save_factors.setToolTip("Normal HAR with one Tonto process. For example, cycle 3 of job "
-            "example writes 3.tonto_cycle.example/3.example.tsf. Turn off the replay option to save.")
+            "example archives 3.tonto_cycle.example/3.example.tsf.gz. Turn off replay to save.")
         self.replay_factors = QCheckBox("One refinement from saved atomic factors — no new SCF")
         refinement_form.addRow(self.save_factors)
         refinement_form.addRow(self.replay_factors)
         self.factor_file = QLineEdit()
-        self.factor_file.setPlaceholderText("Tonto atomic factors (*.tsf)")
+        self.factor_file.setPlaceholderText("Tonto atomic factors (*.tsf *.tsf.gz)")
         self.factor_browse = QPushButton("Browse…")
         self.factor_browse.clicked.connect(self._choose_factors)
         factor_row = QHBoxLayout()
@@ -3316,7 +3316,7 @@ class MainWindow(QMainWindow):
 
     def _choose_factors(self):
         path, _ = QFileDialog.getOpenFileName(self, "Choose Tonto atomic factors",
-            str(self.option_path.parent), "Atomic factors (*.tsf)", options=_dialog_options())
+            str(self.option_path.parent), "Atomic factors (*.tsf *.tsf.gz)", options=_dialog_options())
         if path:
             self.factor_file.setText(path)
 
@@ -3330,7 +3330,7 @@ class MainWindow(QMainWindow):
             "Uses the saved reference geometry and U, not the open CIF. Choose matching "
             "reflections and change the refinement controls. One structural fit, "
             "with no electronic calculation. Results go to a new folder." if replay else
-            "Normal HAR, plus a .tsf file for each in-memory partition. Use one Tonto process.")
+            "Normal HAR, plus a verified .tsf.gz backup per partition after each successful cycle. Use one Tonto process.")
         self.curved_controls.saved_partition = replay
         self.curved_controls._changed()
 

@@ -4755,6 +4755,7 @@ SCF_TO_TONTO(){
 	else
 		$TONTO
 	fi
+	local _tsf_tonto_rc=$?
 	if [[ "$USENOSPHERA2" == "true" ]]; then
                 LABELS_IN_XYZ
         fi
@@ -4819,6 +4820,13 @@ SCF_TO_TONTO(){
 	if ! grep -q 'Wall-clock time taken' "stdout"; then
 		echo "ERROR: problems in fit cycle, please check the $J.th stdout file for more details" | tee -a $JOBNAME.lst
 		exit 1
+	fi
+	if [[ -n "${TONTO_SAVE_FACTORS:-}" ]]; then
+		if [[ "$_tsf_tonto_rc" != 0 ]]; then
+			echo "ERROR: Tonto failed; leaving uncompressed factors for inspection" >&2
+			exit 1
+		fi
+		_lamagoet_factor_archive archive "$TONTO_SAVE_FACTORS" "$TONTO_SAVE_FACTORS" || exit 2
 	fi
 	REPORT_TONTO_HAR_CYCLE
 	if [ $J = 1 ] && [[ "$SCFCALCPROG" == "Tonto" ]]; then

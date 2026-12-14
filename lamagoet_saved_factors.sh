@@ -7,6 +7,12 @@ _lamagoet_factor_path() {
     echo "Saving static atomic factors at $TONTO_SAVE_FACTORS"
 }
 
+_lamagoet_factor_archive() {
+    local python=python3
+    if [[ -x "$_lamagoet_env_dir/.venv-qt/bin/python" ]]; then python="$_lamagoet_env_dir/.venv-qt/bin/python"; fi
+    PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" "$python" -m lamagoet_qt.factor_archive "$@"
+}
+
 _lamagoet_factor_replay() (
     local options source exe result python=python3
     local -a flags=()
@@ -27,8 +33,18 @@ _lamagoet_factor_replay() (
     if [[ "$DISP" == yes && -z "${DISPERSION_COEFFICIENTS:-}" && -s ../DISP_inst.txt ]]; then
         cp ../DISP_inst.txt DISP_inst.txt || exit 2
     fi
-    PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" "$python" -m lamagoet_qt.saved_factors "$options" "$source" || exit 2
     sha256sum -- "$source" "$HKL" "$exe" > inputs.sha256 || exit 2
+    if [[ "$source" == *.gz ]]; then
+        # The private result directory was just created with mktemp. Only
+        # remove the file exclusively created here, never the input archive.
+        _lamagoet_factor_archive restore "$source" "$result/.replay.tsf" || exit 2
+        local cleanup
+        printf -v cleanup 'rm -f -- %q' "$result/.replay.tsf"
+        trap "$cleanup" EXIT
+        source="$result/.replay.tsf"
+        sha256sum -- "$source" > unpacked.sha256 || exit 2
+    fi
+    PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" "$python" -m lamagoet_qt.saved_factors "$options" "$source" || exit 2
     RESOLVE_H_POSITION_MODEL || exit 2
     NORMALISE_ANHARMONIC_SOLVER_OPTIONS || exit 2
     if [[ "$ISFCF" != true ]]; then _lamagoet_prepare_tonto_hkl || exit 2; fi

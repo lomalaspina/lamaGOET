@@ -37,6 +37,17 @@ def _symmetry_xyz(matrix):
     return ','.join(xyz)
 
 
+def expected_size(header):
+    """Bound a gzip expansion using the same V1 dimensions as plain input."""
+    if len(header) != _HEADER.size:
+        raise ValueError('Incomplete atomic factor header')
+    magic, n, count, ops, ns, *_ = _HEADER.unpack(header)
+    if (magic.rstrip() != b'TONTO_ATOMIC_FF_V1_BOHR' or min(n, count, ops) < 1
+            or count > 100000 or ns != ops * 16):
+        raise ValueError('Invalid or incompatible Tonto atomic factor file')
+    return _HEADER.size + 4 + count * _ATOM.size + ns * 8 + (24 + 16 * count) * n
+
+
 def geometry(path):
     """Recover the exact reference frame; native code independently verifies it."""
     with Path(path).open('rb') as stream:
@@ -44,11 +55,10 @@ def geometry(path):
         if size < _HEADER.size + 4:
             raise ValueError('Incomplete atomic factor file')
         stream.seek(0)
-        magic, n, count, ops, ns, group, partition, *cell = _HEADER.unpack(stream.read(_HEADER.size))
-        if (magic.rstrip() != b'TONTO_ATOMIC_FF_V1_BOHR' or min(n, count, ops) < 1
-                or count > 100000 or ns != ops * 16 or
-                size != _HEADER.size + 4 + count * _ATOM.size + ns * 8 + (24 + 16 * count) * n):
+        header = stream.read(_HEADER.size)
+        if size != expected_size(header):
             raise ValueError('Invalid or incompatible Tonto atomic factor file')
+        magic, n, count, ops, ns, group, partition, *cell = _HEADER.unpack(header)
         stream.seek(0)
         left, crc = size - 4, 0
         while left:

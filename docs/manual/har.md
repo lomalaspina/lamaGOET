@@ -53,13 +53,17 @@ models with the **same electronic partition**.
    Tonto cycle folder**. If disabled, uncheck the replay option on the next
    line. Run the job as usual, using one Tonto process.
    The electronic calculations and the HAR loop still run. For example,
-   step 3 of job `example` writes `3.tonto_cycle.example/3.example.tsf`.
+   step 3 of job `example` archives `3.tonto_cycle.example/3.example.tsf.gz`.
    When Tonto computes multiple partitions inside one invocation, look
-   for `3.example.tsf.part-2.tsf`, `3.example.tsf.part-3.tsf`, etc. in
-   that folder. Files are not overwritten. Check available disk space:
+   for `3.example.tsf.part-2.tsf.gz`, `3.example.tsf.part-3.tsf.gz`, etc. in
+   that folder. Both runners verify the [cycle backups](outputs.md#saved-atomic-scattering-factors-tsf)
+   before removing the original files. Allow space for the plain and compressed copies:
    the complex array alone takes 16 bytes per unique atom per scattering vector.
 2. To test any saved step, open the job, select **One refinement from saved
-   atomic factors — no new SCF**, and choose the corresponding `.tsf`.
+   atomic factors — no new SCF**, and choose the corresponding `.tsf.gz`
+   or an older uncompressed `.tsf`. No manual decompression is needed. Allow
+   room for one temporary plain file in the new result directory. The runner
+   checks the restored data and removes this temporary file on exit.
    Keep the matching reflection data, wavelength and dispersion settings for
    a like-for-like comparison. The starting cell, sites, occupancies and
    displacement tensors come from the **selected partition**, not the
@@ -91,6 +95,145 @@ request for an unavailable scattering vector stops the fit. If necessary
 save a new partition with wider coverage. In particular, changing the
 structural model does **not** update the electronic density. For a final
 self-consistent HAR, run the chosen model through the full HAR loop.
+
+### How Tonto constructs the TSF
+
+A TSF is a snapshot **between the electronic partition and the structural
+fit**. It stores one complex number per unique fragment atom and required
+scattering vector. Saving the individual contributions, rather than only
+their sum, is what lets a later fit change one atom's position or displacement
+model without recalculating the electronic density.
+
+**1. Partition the density.** Let $\rho(\mathbf r)$ be the static electron
+density for the current geometry. In the usual Hirshfeld construction the
+proatom densities $\rho_b^0$ define the fraction of that density assigned
+to atom $a$:
+
+$$
+w_a(\mathbf r)=
+\frac{\rho_a^0(\mathbf r-\mathbf r_a^0)}
+     {\sum_b \rho_b^0(\mathbf r-\mathbf r_b^0)},\qquad
+\rho_a(\mathbf r)=w_a(\mathbf r)\rho(\mathbf r).
+$$
+
+Here $\mathbf r_a^0$ is the Cartesian position at partitioning. The denominator
+uses the environment of the selected stockholder model, including the
+appropriate images for periodic weights. An iterative stockholder model
+uses its updated proatoms. The TSF records the resulting Fourier samples,
+not the proatoms or the grid. It cannot be used to change the partition.
+
+**2. Fourier transform each atom.** If the direct cell vectors form the
+columns of $D$, the scattering vector for Miller indices $\mathbf h$ is
+$\mathbf q_{\mathbf h}=2\pi D^{-T}\mathbf h$. Tonto uses Cartesian coordinates
+in bohr and vectors in inverse bohr. With its positive phase convention,
+
+$$
+b_a(\mathbf q)=\int \rho_a(\mathbf r)e^{i\mathbf q\cdot\mathbf r}
+\,d^3\mathbf r
+\simeq\sum_p v_{ap}\,w_a(\mathbf r_{ap})\,\rho(\mathbf r_{ap})
+\,e^{i\mathbf q\cdot\mathbf r_{ap}} .
+$$
+
+The grid point $\mathbf r_{ap}$ has quadrature weight $v_{ap}$ before the
+stockholder weight. The real and imaginary parts are the corresponding
+cosine and sine sums. This transform uses the **absolute** grid positions:
+the reference atom phase is already present. Even a real atomic density
+can have a complex transform.
+
+**3. Apply site symmetry and normalization.** Write $H_a$ for the operations
+that leave the reference site fixed modulo a lattice translation, and
+$m_a=|H_a|$. For an operation $s$, let $R_s$ and $\mathbf t_s$ be its Cartesian
+rotation and translation. The site average of an absolute-position transform
+at reciprocal-lattice vectors is
+
+$$
+\mathcal P_a b_a(\mathbf q)=
+\frac{1}{m_a}\sum_{s\in H_a} e^{i\mathbf q\cdot\mathbf t_s}
+ b_a(R_s^T\mathbf q),\qquad
+B_a(\mathbf q)=c_a\,\mathcal P_a b_a(\mathbf q).
+$$
+
+$B_a$ is the static factor saved by Tonto. Averaging enforces the site
+symmetry of the density. The separate factor $1/m_a$ in $c_a$ corrects
+for counting the same site repeatedly when summing over all space-group
+operations in one cell. For example, two operations mapping an atom onto
+itself must not double its contribution.
+
+In the standard molecular Hirshfeld path $c_a=o_a/m_a$, where $o_a$ is
+the site occupancy used by Tonto. The CRYSTAL23 partition instead uses
+$c_a=1/m_a$ on the grid integral of the imported density, **without an
+additional occupancy multiplication at that step**. These agree for fully
+occupied sites. The writer stores the already normalized, symmetrized array
+unchanged. Do not multiply it by occupancy again on input. A recorded
+occupancy is also an identity check, not a way to generate missing
+disorder-component wavefunctions.
+
+### What changes when a TSF is replayed?
+
+The stored geometry and ADPs define the starting point. In a rigid-atom fit
+the electronic shape is held fixed in the reference frame. For a trial
+position $\mathbf r_a$, Tonto changes the phase by the **shift**, not by
+the absolute position a second time:
+
+$$
+B_a^{\rm trial}(\mathbf q)=B_a(\mathbf q)
+  e^{i\mathbf q\cdot(\mathbf r_a-\mathbf r_a^0)} .
+$$
+
+For a displacement $\mathbf u_a$ about the trial position, the motion factor
+is $\Phi_a(\mathbf q)=\langle e^{i\mathbf q\cdot\mathbf u_a}\rangle$.
+A Gaussian ADP gives $\Phi_a=\exp[-\mathbf q^TU_a\mathbf q/2]$. For another
+supported ADP model the fit evaluates that model's factor instead. The
+reference $U_a$ is saved as metadata, **not** multiplied into $B_a$.
+
+Let $G$ contain all symmetry operations in one cell and set
+$\mathbf q_g=R_g^T\mathbf q_{\mathbf h}$. The electronic contribution is
+
+$$
+F_{\rm el}(\mathbf h)=\sum_{g\in G} e^{i\mathbf q_{\mathbf h}\cdot\mathbf t_g}
+ \sum_a B_a^{\rm trial}(\mathbf q_g)\,\Phi_a(\mathbf q_g).
+$$
+
+For example, in P1 a shift of one atom by a fractional $\Delta x$ along
+$\mathbf a$ multiplies its term by $e^{2\pi i h\Delta x}$, leaving every
+other atom's term unchanged. An FCF containing only the summed result
+cannot recover this decomposition.
+
+For the convention that adds anomalous scattering to the calculation,
+$F_{\rm calc}=F_{\rm el}+F_{\rm disp}$. The fit constructs $F_{\rm disp}$
+separately from the selected $f'_a+i f''_a$, positions, occupancy, symmetry
+and thermal factors. Real electronic density gives
+$B_a(-\mathbf q)=B_a(\mathbf q)^*$; this conjugation rule does **not** apply
+to the anomalous term. Without extinction, examples of the predicted
+amplitude and intensity are $k|F_{\rm calc}|$ and $k^2|F_{\rm calc}|^2$,
+where $k$ denotes an amplitude scale. Scale, weighting and any supported
+extinction correction belong to the fit, not the saved array.
+
+**Comparing a reconstructed factor with an FCF.** The final FCF uses the
+updated coordinates and ADPs. After the last conventional Gauss–Newton
+shift, Tonto refreshes the calculated factors without applying another
+structural shift or recomputing the electronic partition. Use the
+high-precision CIF coordinates and tensors for comparisons; the standard
+CIF and FCF columns are rounded. Older builds could export the evaluation
+before the last shift when fitting against $F$.
+
+**File and reflection checks.** The V1 binary stream records the cell,
+space-group symbol and operations, partition label, ordered atom identities,
+site factors, occupancies, reference Cartesian positions and ADP tensors.
+Each subsequent vector row contains three real coordinates and the real
+and imaginary parts for every unique atom, all in double precision. For
+$N_q$ vector rows and $N_a$ atoms, the rows alone take
+$N_q(24+16N_a)$ bytes before compression. Symmetry-related directions can
+require more rows than the number of measured reflections.
+
+The reader checks the format, exact length, CRC32, cell, operations,
+ordered sites and reference geometry. It matches vectors by reciprocal
+indices and Cartesian agreement, preferring a direct match over a conjugated
+mate. It does not interpolate a missing direction. Reordering or omitting
+reflections is possible; adding reflections outside the saved coverage
+requires another partition. Keep the original calculation records for
+the electronic method and basis: a checksum verifies data integrity, not
+the scientific suitability of a partition.
 
 ## Molecular HAR cycle
 

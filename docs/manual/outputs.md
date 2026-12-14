@@ -16,7 +16,7 @@ value entered as **Job name** and `J` is a one-based outer-cycle number.
 | `JOBNAME.fractional.cif` | Refined structure in fractional coordinates | Restarting a crystallographic calculation and comparing fractional parameters |
 | `JOBNAME.cartesian.cif` | Refined structure expressed in Cartesian coordinates | Geometry inspection; not a replacement for the archive CIF |
 | `JOBNAME.archive.fcf` | Observed and calculated reflection data from the final model | Difference maps and independent reflection-level checks |
-| `J.JOBNAME.tsf` | Static atomic scattering factors saved in `J.tonto_cycle.JOBNAME` when enabled | Try another structural refinement with the same electronic partition and no new SCF |
+| `J.JOBNAME.tsf.gz` | Static atomic scattering factors saved in `J.tonto_cycle.JOBNAME` when enabled | Try another structural refinement with the same electronic partition and no new SCF |
 | `JOBNAME.archive.fco` | Tonto reflection output used by compatible downstream workflows | Retain with the calculation; format support varies between programs |
 | `JOBNAME.residual_density,cell.cube` | Final residual density on a unit-cell grid, when requested | Three-dimensional inspection of model deficiencies |
 
@@ -35,17 +35,29 @@ analogous `J.XCW_cycle.JOBNAME` directories.
 
 On the **HAR** tab, under **Tonto refinement options** just below **H positions**,
 select **Save atomic scattering factors (.tsf) in every Tonto cycle folder**.
-Use one Tonto process. For a job named `example`, the backup for cycle 3 is
-`3.tonto_cycle.example/3.example.tsf`. Additional partitions from the same
-invocation are saved alongside it, for example `3.example.tsf.part-2.tsf`.
+Use one Tonto process. For a job named `example`, cycle 3 writes its backup here:
+
+```text
+3.tonto_cycle.example/3.example.tsf.gz
+```
+
+Additional partitions from the same invocation are saved alongside it,
+for example `3.example.tsf.part-2.tsf.gz`. Tonto writes plain `.tsf` files.
+After a successful cycle, lamaGOET checks the files and verifies each gzip
+archive by comparing the decompressed bytes (size and SHA-256) with the
+original. Only then does it remove the plain working copies. Failed cycles
+are not automatically compressed. Older backups are not changed.
 
 Unlike the summed structure factors in an FCF, a `.tsf` stores complex
 contributions for individual atoms before thermal motion and dispersion.
 It is not a wavefunction. To compare refinements, select **One refinement
 from saved atomic factors — no new SCF** and browse to the desired cycle's
-file. The starting geometry and ADPs belong to that partition, not necessarily
+file, either `.tsf.gz` or `.tsf`. The starting geometry and ADPs belong to that partition, not necessarily
 to the final CIF. See [saving and reusing atomic factors](har.md#saving-atomic-factors-and-trying-a-different-refinement)
 for reflection coverage, model restrictions and the final HAR step.
+The [TSF derivation](har.md#how-tonto-constructs-the-tsf) explains the
+atomic Fourier transform, site normalization and how Tonto reconstructs
+the structure factors during a fit.
 
 ### CRYSTAL density archives and disk space
 
