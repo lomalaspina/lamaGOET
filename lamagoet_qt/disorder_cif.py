@@ -140,6 +140,7 @@ def inventory(cif):
         rows, states = [(s['label'], '', '') for s in sites], []
     w = gemmi.cif.as_number(block.find_value('_diffrn_radiation_wavelength') or '?')
     return dict(path=str(path), sha256=hashlib.sha256(data).hexdigest(), sites=sites, rows=rows, states=states,
+                direct=direct.tolist(),
                 wavelength=w if math.isfinite(w) and w > 0 else None, operations=len(ops))
 
 
@@ -180,6 +181,8 @@ def recipe(draft, rows, shifts, states):
         q = math.fsum(t['probability'] for t in states if not aid or t['choices'][aid] == gid)
         require(abs(q-s['occupancy']) < 1e-12,
                 f"{label}: complete-state occupancy {q:.12g} differs from CIF {s['occupancy']:.12g}")
+    from .disorder_pairs import check_mates
+    check_mates(sites, rows, states)
     formula = None
     for state in states:
         counts = Counter(s['Z'] for s, (_, a, g) in zip(sites, rows) if not a or state['choices'][a] == g)

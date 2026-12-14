@@ -371,6 +371,60 @@ neutral finite RHF molecules still require explicit confirmation. This facility
 does not enable periodic disorder, charge/spin inference, automatic molecular
 growing, or an unrestricted set of SHELXL AFIX/restraint codes.
 
+### Linking whole PARTs and excluding symmetry mates
+
+Select **Link whole PARTs…** from the CIF site review or the general group
+editor. Each row contains **two alternatives**, never two parts that coexist.
+Put the blocks that should occur together in the **same column** across
+rows. Use the exact expanded site labels, separated by spaces or commas.
+Include all the partially occupied atoms of each block, including its riding
+H atoms. Fully occupied sites are already common. PART names are local
+identifiers in the recipe, not commands read from a SHELXL file.
+
+| Assembly | Left PART | Left sites | Right PART | Right sites |
+|---|---|---|---|---|
+| End1 | 1 | C1A H1A H2A H3A | 2 | C1B H1B H2B H3B |
+| End2 | 3 | O2A H4A | 4 | O2B H4B |
+
+This example links **PARTs 1 and 3** and **PARTs 2 and 4**. Only those two
+complete states are proposed. At general positions one free population $p$
+controls the entire left column, and the right column has $1-p$.
+The starting populations must reproduce every physical site occupancy.
+
+- **Ordinary CIF groups (AA / BB)** suggests two blocks per assembly and
+  symmetry operation when the CIF supplies ordinary binary group tags.
+  Check the order. Matching labels across images is a hypothesis, not a
+  determination of the correlation.
+- **Exclusive symmetry mates** proposes one row per split ASU site with
+  exactly two half-occupied images. For example, put `A` opposite `A_s2`
+  and `B` opposite `B_s2`. Use **Swap** on the B row to obtain
+  $AB'$ and $A'B$. Neither state contains $AA'$ or $BB'$. If symmetry
+  exchanges the complete states, there is one QM representative and
+  **no free population**. An image fixed by symmetry is not a second site.
+- **Include both mixed states** is an alternative for two binary rows with
+  the same left-hand occupancy. Enter the probability $t$ of **each**
+  mixed state, with $0<t<\min(p,1-p)$. The four starting weights are
+  $p-t,t,t,1-p-t$. The native fit varies symmetry-allowed orbit populations;
+  it does not impose independence or hold $t$ fixed.
+
+The [IUCr disorder group definition](https://www.iucr.org/__data/iucr/cifdic_html/1/cif_core.dic/Iatom_site_disorder_group.html)
+uses a minus sign for disorder about a special position. For a minus-tagged
+CIF site with just two physical images, general preparation rejects simultaneous
+occupation. With larger orbits, define the local alternatives explicitly:
+other copies of a group need not be excluded. A negative
+[SHELXL PART](https://shelx.uni-goettingen.de/shelxl_html.php) affects automatic
+bonding and special-position constraints; it does not list complete molecular
+states. These are not imported NoSpherA2 instructions; compare the
+[NoSpherA2 disorder settings](https://www.olexsys.org/olex2/docs/nosphera2/settings/).
+
+Review the displayed state memberships, confirm replacement and select
+**Apply to draft**. This replaces the assignments and state table, not the
+lattice shifts, riding references or restraints. Check that the chosen parent
+and reference atoms still exist together whenever each riding group is present.
+Confirm again, save a new recipe and run **Prepare input files only** before
+any QM step. Use the full tables for more than two alternatives or unequal
+mixed probabilities.
+
 ### Starting or continuing HAR from verified sources
 
 1. Start lamaGOET inside Linux/WSL and open **Experimental → Molecular disorder

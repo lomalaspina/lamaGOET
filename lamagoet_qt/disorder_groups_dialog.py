@@ -35,7 +35,12 @@ class DisorderGroupsDialog(QDialog):
         sites_layout.addWidget(self.sites)
         self.sync = QPushButton('Update state-table assembly columns (preserve choices)')
         self.sync.clicked.connect(self.sync_selected)
-        sites_layout.addWidget(self.sync)
+        row = QHBoxLayout()
+        self.link_parts = QPushButton('Link whole PARTs…')
+        self.link_parts.clicked.connect(self.link_selected)
+        row.addWidget(self.link_parts)
+        row.addWidget(self.sync)
+        sites_layout.addLayout(row)
         split.addWidget(sites_panel)
         states_panel = QWidget()
         states_layout = QVBoxLayout(states_panel)
@@ -73,7 +78,7 @@ class DisorderGroupsDialog(QDialog):
 
     def update_buttons(self):
         enabled = self.loaded is not None
-        for widget in (self.sites, self.states, self.sync, self.add_state, self.remove_state, self.confirm):
+        for widget in (self.sites, self.states, self.sync, self.link_parts, self.add_state, self.remove_state, self.confirm):
             widget.setEnabled(enabled)
         self.save.setEnabled(enabled and self.confirm.isChecked())
 
@@ -147,6 +152,35 @@ class DisorderGroupsDialog(QDialog):
                 self.states.setItem(r, c, self.item(choices.get(a, '')))
             self.states.setItem(r, len(new), self.item(probability))
         self.invalidate()
+
+    def link_selected(self):
+        from .disorder_pairs import mapped_sites
+        from .disorder_pairs_dialog import LinkedPartsDialog
+        try:
+            sites = mapped_sites(self.loaded)
+        except (ValueError, OSError, KeyError, RuntimeError, TypeError) as exc:
+            QMessageBox.warning(self, 'Site mapping failed', str(exc))
+            return
+        dialog = LinkedPartsDialog(sites, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.replace_choices(*dialog.proposal)
+
+    def replace_choices(self, rows, states):
+        model.require([r[0] for r in rows] == [r[0] for r in self.site_rows()],
+                      'Site order has changed; reload before pairing')
+        self.states.setRowCount(0)
+        for i, (_, assembly, group) in enumerate(rows):
+            self.sites.item(i, 3).setText(assembly)
+            self.sites.item(i, 4).setText(group)
+        self.sync_columns()
+        for i, state in enumerate(states):
+            self.states.insertRow(i)
+            for col, aid in enumerate(self.state_assemblies):
+                self.states.setItem(i, col, self.item(state['choices'][aid]))
+            self.states.setItem(i, len(self.state_assemblies), self.item(repr(state['probability'])))
+        self.invalidate()
+        self.status.setText('Linked parts applied to this draft. Review images, riding groups and restraints. '
+                            'Native preparation must still validate the complete states.')
 
     def sync_selected(self):
         try:
