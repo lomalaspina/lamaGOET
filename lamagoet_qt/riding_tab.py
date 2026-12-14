@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButto
 from .riding_table import read_cif_inventory,afix_description,update_explicit_recipe
 from .restraint_table import KINDS,read_restraints,row_status
 from .disorder_priors import METRICS, apply_rows, prior_rows
+from .disorder_job import digest
 
 
 class RidingTab(QWidget):
@@ -68,6 +69,9 @@ class RidingTab(QWidget):
         for i,row in enumerate(rows):
             check=QTableWidgetItem();check.setFlags(Qt.ItemFlag.ItemIsEnabled|Qt.ItemFlag.ItemIsUserCheckable)
             check.setCheckState(Qt.CheckState.Unchecked);check.setData(Qt.ItemDataRole.UserRole,row)
+            if row.get('origin')=='embedded RES' and row.get('issues'):
+                check.setFlags(Qt.ItemFlag.ItemIsSelectable)
+                check.setToolTip('Unverified AFIX row. Review the CIF and use Add explicit riding group.')
             self.table.setItem(i,0,check)
             values=[row['parent'],' '.join(row['hydrogens']),str(row['afix']),' '.join(row['neighbors']),
               '' if row['bond_length_A'] is None else str(row['bond_length_A']),
@@ -85,6 +89,8 @@ class RidingTab(QWidget):
         original=self.table.item(i,0).data(Qt.ItemDataRole.UserRole) or {}
         context=f" {original.get('origin','')}; RESI {original.get('residue','')}; PART {original.get('part','')}."
         issues='; '.join(original.get('issues',[]))
+        if issues and original.get('origin')=='embedded RES':
+            issues='Inspection only: '+issues+'. Add an explicit riding group after review.'
         self.table.blockSignals(True);self.table.item(i,7).setText(description+context+' '+issues);self.table.blockSignals(False)
 
     def update_status(self,item):
@@ -120,6 +126,10 @@ class RidingTab(QWidget):
         for i,row in enumerate(rows):
             check=QTableWidgetItem();check.setFlags(Qt.ItemFlag.ItemIsEnabled|Qt.ItemFlag.ItemIsUserCheckable)
             check.setCheckState(Qt.CheckState.Checked if row.get('selected') else Qt.CheckState.Unchecked)
+            if row.get('issues'):
+                check.setCheckState(Qt.CheckState.Unchecked)
+                check.setFlags(Qt.ItemFlag.ItemIsSelectable)
+                check.setToolTip('Inspection only. Use Add restraint for an explicit supported row.')
             self.restraints.setItem(i,0,check)
             kind=QComboBox();kind.addItems(KINDS);kind.setCurrentText(row['kind']);self.restraints.setCellWidget(i,1,kind)
             values=['' if row.get('value') is None else str(row['value']),
@@ -168,8 +178,13 @@ class RidingTab(QWidget):
         try:
             if (self.table.rowCount() or self.restraints.rowCount()) and QMessageBox.question(self,'Replace table?',
                 'Discard unsaved table edits and reread the loaded CIF?')!=QMessageBox.StandardButton.Yes:return
-            self.inventory=read_cif_inventory(self.cif_path());self.display(self.inventory['rows'])
-            self.display_restraints(read_restraints(self.cif_path()))
+            path=self.cif_path()
+            inventory=read_cif_inventory(path)
+            restraints=read_restraints(path)
+            if digest(Path(path))!=inventory['source_sha256']:
+                raise ValueError('CIF changed during import; reload it')
+            self.inventory=inventory;self.display(inventory['rows'])
+            self.display_restraints(restraints)
             self.status.setText(f"{len(self.inventory['rows'])} H-bearing groups. "+' '.join(self.inventory['warnings'])+
               ' Original CIF unchanged; inferred connectivity is only a suggestion.')
         except (OSError,ValueError,RuntimeError) as exc:self.error(exc)
@@ -178,7 +193,8 @@ class RidingTab(QWidget):
         path,_=QFileDialog.getOpenFileName(self,'Load existing explicit disorder recipe','','JSON (*.json)')
         if not path:return
         try:
-            recipe=json.loads(Path(path).read_text());riding=recipe.get('fit_options',{}).get('riding',{})
+            raw=Path(path).read_bytes()
+            recipe=json.loads(raw);riding=recipe.get('fit_options',{}).get('riding',{})
             if 'fit_options' not in recipe:raise ValueError('Expected an explicit molecular-disorder preparation recipe')
             if riding and riding.get('model')!='geometry_response':raise ValueError('Existing riding groups must use geometry_response')
             rows=[dict(parent=g['parent'],hydrogens=g['hydrogens'],afix=10*g['geometry']+g['mode'],neighbors=g['neighbors'],
@@ -197,7 +213,8 @@ class RidingTab(QWidget):
                     elif not found:existing.append(row)
                 rows=existing
             adps=list(prior_rows(recipe))
-            self.recipe=recipe;self.recipe_path=Path(path).resolve();self.display(rows);self.allow_new.setChecked(False)
+            self.recipe=recipe;self.recipe_path=Path(path).resolve();self.recipe_bytes=raw
+            self.display(rows);self.allow_new.setChecked(False)
             distance=recipe['fit_options'].get('distance_restraints',[])
             existing=[r for r in self.restraint_rows() if not r.get('native_prior') and not r.get('native_group')]
             if distance:
@@ -225,6 +242,7 @@ class RidingTab(QWidget):
             rows=self.rows(selected=True)
             selected=self.restraint_rows(selected=True)
             if not rows and not selected:raise ValueError('Select at least one AFIX group or supported restraint using Use')
+            self.check_sources(rows,selected)
             result=update_explicit_recipe(self.recipe,rows,allow_new=self.allow_new.isChecked()) if rows else self.recipe
             if selected:
                 import gemmi
@@ -235,8 +253,17 @@ class RidingTab(QWidget):
             path,_=QFileDialog.getSaveFileName(self,'Write a NEW explicit disorder recipe','','JSON (*.json)')
             if not path:return
             # Moving a recipe must not change the meaning of its input paths.
+            self.check_sources(rows,selected)
             for key in ('input_cif','observations'):
                 result[key]=str((self.recipe_path.parent/result[key]).resolve())
             with Path(path).open('x') as f:json.dump(result,f,indent=2,allow_nan=False);f.write('\n')
             self.status.setText('New recipe written. Open Experimental molecular disorder → Prepare inputs for native preflight. No job launched.')
         except (OSError,ValueError,KeyError,TypeError) as exc:self.error(exc)
+
+    def check_sources(self,rows,selected):
+        if hasattr(self,'recipe_bytes') and self.recipe_path.read_bytes()!=self.recipe_bytes:
+            raise ValueError('Source recipe changed; load it again before applying edits')
+        if any(r.get('origin') in ('embedded RES','CIF distance suggestion') for r in rows+selected):
+            source=(self.recipe_path.parent/self.recipe['input_cif']).resolve()
+            if not self.inventory or digest(source)!=self.inventory['source_sha256']:
+                raise ValueError('Imported rows require the same CIF as the recipe. Reload the matching CIF or add explicit rows.')

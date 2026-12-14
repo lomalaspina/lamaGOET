@@ -285,6 +285,8 @@ periodic environment; ELMOdb has its own transfer/tail controls.
 | H positions | `H_POSITION_MODEL`, `REFHPOS` | refine freely, keep fixed, or ride on the single bonded non-H parent; the legacy boolean is retained as a mirror |
 | Refine H ADPs | `REFHADP` | allow hydrogen displacement parameters |
 | H atoms isotropic | `HADP` | use isotropic H displacement treatment; particularly useful for an IAM control, while anisotropic H remains supported in HAR |
+| Save atomic scattering factors (.tsf) in every Tonto cycle folder | `FACTOR_MODE=save` | During normal HAR, save the atomic contributions in each [cycle directory](outputs.md#saved-atomic-scattering-factors-tsf). Use one Tonto process. |
+| One refinement from saved atomic factors — no new SCF | `FACTOR_MODE=replay`, `FACTOR_FILE` | Choose a `.tsf` with **Browse**. Use the saved partition for one structural refinement. This disables saving new factors. |
 | Refine anharmonic ADPs | `REFANHARM`, `ANHARMATOMS` | enable selected Gram–Charlier atoms; not the experimental multi-harmonic angular model |
 | 3rd / 4th order | `THIRDORD`, `FOURTHORD` | select Gram-Charlier orders |
 | Add anharmonic group | `ANHARMONIC_GROUPS_JSON` | additional disjoint atom-label rows, each with independent third/fourth-order checkboxes |

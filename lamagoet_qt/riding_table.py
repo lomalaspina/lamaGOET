@@ -4,6 +4,7 @@ Embedded instructions are data only: includes, commands and expressions are
 never executed. Applying a table is restricted to an already explicit riding
 recipe, retaining its complete-state definitions and source-relative images.
 """
+from collections import Counter
 from copy import deepcopy
 import hashlib
 import itertools
@@ -112,22 +113,28 @@ def read_cif_inventory(path):
     embedded=block.find_value('_shelx_res_file')
     if embedded:
         res_atoms,groups,warnings=parse_res(gemmi.cif.as_string(embedded))
-        counts={s:sum(a['label']==s for a in res_atoms) for s in {a['label'] for a in res_atoms}}
+        # Match a change of case only when the identity is unique on both sides.
+        counts=Counter(a['label'].upper() for a in res_atoms)
+        label_counts=Counter(s.upper() for s in labels)
+        spelling={s.upper():s for s in labels if label_counts[s.upper()]==1}
+        source={a['label'].upper():a for a in res_atoms if counts[a['label'].upper()]==1}
         for group in groups:
             if not group['hydrogens']:continue
-            names=[group['parent'],*group['hydrogens']];issues=[]
-            if any(n not in by_label or counts.get(n)!=1 for n in names):issues.append('Missing/ambiguous RES-to-CIF identity')
+            raw=[group['parent'] or '',*group['hydrogens']];issues=[]
+            names=[spelling.get(n.upper(),n) for n in raw]
+            if any(n.upper() not in spelling or n.upper() not in source for n in names):
+                issues.append('Missing/ambiguous RES-to-CIF identity')
             else:
                 for name in names:
-                    atom=next(a for a in res_atoms if a['label']==name)
+                    atom=source[name.upper()]
                     delta=np.array(atom['fractional'])-frac[name];delta-=np.rint(delta)
-                    if np.linalg.norm(cell@delta)>2e-4 or atom['z']!=by_label[name].element.atomic_number:
+                    if not np.isfinite(delta).all() or np.linalg.norm(cell@delta)>2e-4 or atom['z']!=by_label[name].element.atomic_number:
                         issues.append('Embedded RES geometry/element differs from CIF');break
             u=group['uisos'];mult=-u[0] if u and u[0]<0 and all(v==u[0] for v in u) else None
-            row=dict(parent=group['parent'] or '',hydrogens=group['hydrogens'],afix=group['code'],neighbors=[],
+            row=dict(parent=names[0],hydrogens=names[1:],afix=group['code'],neighbors=[],source_labels=raw,
               bond_length_A=group['length'] if group['length'] and group['length']>0 else None,Uiso_multiplier=mult,
               origin='embedded RES',residue=group['residue'],part=group['part'],issues=issues)
-            rows.append(row);assigned.update(group['hydrogens'])
+            rows.append(row);assigned.update(names[1:])
     # Inventory only: no bond, group, code, PART or image is silently imposed.
     for h in (s for s in sites if s.element.atomic_number==1 and s.label not in assigned):
         candidates=[]
@@ -174,6 +181,8 @@ def update_explicit_recipe(recipe,rows,allow_new=False):
     if not isinstance(groups,list):raise ValueError('An explicit group list is required')
     selected_h=set()
     for row in rows:
+        if row.get('origin')=='embedded RES' and row.get('issues'):
+            raise ValueError('Unverified embedded AFIX group. Review the CIF and add a new explicit group instead.')
         code=row['afix'];afix_description(code)
         if code not in SUPPORTED:raise ValueError(f'AFIX {code} is not implemented in this HAR route; no substitution was made')
         matches=[g for g in groups if g['parent']==row['parent'] and set(g['hydrogens'])==set(row['hydrogens'])]

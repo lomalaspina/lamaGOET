@@ -1268,7 +1268,9 @@ class MainWindow(QMainWindow):
         hydrogen_layout.addWidget(self.h_adp)
         refinement_form.addRow(hydrogen_row)
 
-        self.save_factors = QCheckBox("Save atomic scattering factors in every Tonto cycle folder")
+        self.save_factors = QCheckBox("Save atomic scattering factors (.tsf) in every Tonto cycle folder")
+        self.save_factors.setToolTip("Normal HAR with one Tonto process. For example, cycle 3 of job "
+            "example writes 3.tonto_cycle.example/3.example.tsf. Turn off the replay option to save.")
         self.replay_factors = QCheckBox("One refinement from saved atomic factors — no new SCF")
         refinement_form.addRow(self.save_factors)
         refinement_form.addRow(self.replay_factors)

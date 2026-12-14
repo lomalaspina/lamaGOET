@@ -48,8 +48,10 @@ are collected in {doc}`references`.
 Use this for molecular or periodic HAR when you want to compare structural
 models with the **same electronic partition**.
 
-1. During a normal HAR select **Save atomic scattering factors in every
-   Tonto cycle folder**. Run the job as usual, using one Tonto process.
+1. On the **HAR** tab, scroll to **Tonto refinement options**. Just below
+   **H positions**, select **Save atomic scattering factors (.tsf) in every
+   Tonto cycle folder**. If disabled, uncheck the replay option on the next
+   line. Run the job as usual, using one Tonto process.
    The electronic calculations and the HAR loop still run. For example,
    step 3 of job `example` writes `3.tonto_cycle.example/3.example.tsf`.
    When Tonto computes multiple partitions inside one invocation, look

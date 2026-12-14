@@ -511,6 +511,12 @@ expansion, SAME and overlapping SADI groups are not implemented here.
 
 1. Read the CIF and review the imported definitions. For unsupported imported
    syntax, create a new explicit row rather than assuming its meaning.
+   A difference in letter case is accepted only for unambiguous labels,
+   with the original CIF spelling retained. For unverified AFIX rows (including
+   a parent or H coordinate mismatch), **Use** is disabled. Inspect the geometry
+   and use **Add explicit riding group** for a new definition if appropriate.
+   The CIF in the recipe must match the one used to import selected rows.
+   Reload a changed recipe before applying table edits.
 2. Load an **explicit molecular-disorder preparation recipe**. Its complete
    configurations, chemical populations and source-image definitions remain
    authoritative. A CIF/AFIX table alone cannot establish complete molecules.
