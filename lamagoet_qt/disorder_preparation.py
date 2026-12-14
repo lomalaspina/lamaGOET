@@ -46,9 +46,15 @@ def preparation_summary(output, record):
     labels=manifest['site_labels'];member=manifest['membership']
     require(labels and len(member)==len(labels) and len(member[0])>0,'Missing complete-state membership')
     riding=fit.get('riding',{})
+    detail = {}
+    if 'orbits' in record:
+        index = record['orbits']['orbit_index']
+        weights = record['starting_orbit_weights']
+        detail = dict(configuration_orbits=index, configuration_probabilities=[
+            weights[i]/index.count(i) for i in index])
     return dict(schema='lamagoet_disorder_preparation_summary_v1',
         status='prepared_complete_sources_not_run',output=str(output),
-        states=len(member[0]),QM_representatives=len(electrons),
+        states=len(member[0]),QM_representatives=len(electrons), **detail,
         electrons_per_representative=electrons,site_labels=labels,
         occupancy_information=occupancy_information(record,manifest),
         starting_orbit_weights=record['starting_orbit_weights'],

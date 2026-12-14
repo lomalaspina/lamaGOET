@@ -67,3 +67,43 @@ def occupancy_lines(data):
         lines += ['Different joint populations give the same site occupancies. Check the allowed states.',
                   'This is not a test of whether the diffraction data distinguish their densities.']
     return lines
+
+
+def configuration_lines(data):
+    """Show individual state probabilities, never the orbit sum as each state."""
+    if not any(key in data for key in ('configuration_orbits', 'configuration_probabilities',
+                                       'configuration_esds')):
+        return []  # Older starting previews: do not infer the ordering.
+    orbit = data.get('configuration_orbits', [])
+    prob = data.get('configuration_probabilities', [])
+    fitted = data.get('source_mode') == 'continue'
+    errors = data.get('configuration_esds')
+    groups = data.get('orbits', [])
+    weights = data.get('starting_orbit_weights', [row['population'] for row in groups])
+    if not (0 < len(orbit) == len(prob) <= 256 and 0 < len(weights) <= 64
+            and len(weights) == data['free_population_parameters']+1
+            and all(type(i) is int for i in orbit) and set(orbit) == set(range(len(weights)))
+            and all(type(p) in (int,float) and 0 < p <= 1 for p in prob)
+            and abs(math.fsum(prob)-1) <= 1e-12
+            and len(orbit) == data.get('states', len(orbit))):
+        raise ValueError('Invalid complete-state probabilities')
+    if fitted:
+        if not (len(groups) == len(weights) and isinstance(errors,list) and len(errors) == len(prob)
+                and all(math.isfinite(s) and s >= 0 for s in errors)):
+            raise ValueError('Incomplete conditional state uncertainties')
+    elif errors is not None:
+        raise ValueError('Starting probabilities have no fitted uncertainties')
+    sizes = [orbit.count(i) for i in range(len(weights))]
+    lines = ['Complete-state probabilities (conditional ESDs):' if fitted else
+             'Complete-state probabilities (starting values only):']
+    for c, (i, value) in enumerate(zip(orbit,prob),1):
+        if not math.isclose(value, weights[i]/sizes[i], rel_tol=1e-12, abs_tol=1e-14):
+            raise ValueError('State probability disagrees with its symmetry orbit')
+        suffix = ''
+        if fitted:
+            sigma = errors[c-1]
+            if not math.isclose(sigma, groups[i]['conditional_esd']/sizes[i], rel_tol=1e-9, abs_tol=1e-14):
+                raise ValueError('State uncertainty disagrees with its symmetry orbit')
+            suffix = f' ± {sigma:.8g}' if len(weights)>1 else ' (fixed by symmetry)'
+        lines.append(f'  State {c}, orbit {i+1}: {value:.10g}{suffix}')
+    return lines

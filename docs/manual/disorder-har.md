@@ -113,6 +113,31 @@ just to make the warning disappear. The conditional electronic densities
 may still distinguish those populations in the measured intensities.
 Conversely, a full count is not a guarantee of precise fitted populations.
 
+### Complete-state probabilities
+
+In **Verify and preview populations**, the orbit weight is the **sum**
+over the complete states related by symmetry. The state numbers follow the
+input order (starting at 1). For each state $c$ in orbit $o$, the probability
+is $P_c=W_o/n_o$. In an accepted fit its conditional standard uncertainty is
+$\sigma(P_c)=\sigma(W_o)/n_o$. Symmetry copies are not independent samples.
+The display reads the propagated state covariance and checks it against
+this relation. Before a fit, the preview shows starting values only.
+
+For the example above, write $p=P_{AA}+P_{AB}$ and
+$t=P_{AB}=P_{BA}$. The four probabilities are $p-t,t,t,1-p-t$.
+For instance, if $p=0.6$ and $t=0.2$, the mixed orbit has weight 0.4,
+but each mixed state has probability 0.2. Choosing $t=p(1-p)$ as a
+start does not impose independence during refinement. With only AA and
+BB admitted, there is no mixed-state parameter.
+
+The current preparation verifier rebuilds the orbit map from the symmetry
+operations and the complete-state membership. It compares the preview,
+the fit plan and each representative source before calculating a density.
+The finite molecule must use its declared **unwrapped** coordinates: moving
+one atom by a unit cell preserves its diffraction phase but can break a
+molecular bond. Older deployments may only display starting orbit totals.
+Neither preview proves that the diffraction data resolve a joint population.
+
 Large general-group preparations use the same observed reflections. When
 the symmetry-expanded electronic data exceed ten million complex values,
 use a deployment with `measured_bridge_supported`. It verifies complete

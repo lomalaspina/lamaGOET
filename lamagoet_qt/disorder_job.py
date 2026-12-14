@@ -14,9 +14,9 @@ import subprocess
 import sys
 
 if __package__:
-    from .disorder_populations import occupancy_information
+    from .disorder_populations import occupancy_information, configuration_lines
 else:  # Direct invocation of disorder_job.py.
-    from disorder_populations import occupancy_information
+    from disorder_populations import occupancy_information, configuration_lines
 
 
 def digest(path):
@@ -77,6 +77,8 @@ orbits=[dict(index=i+1,population=float(p),conditional_esd=float(np.sqrt(cov[pop
         for i,p in enumerate(state['orbit_weights'])]
 print(json.dumps(dict(schema='lamagoet_disorder_preview_v1',
     verified=True,source_QM_verified=True,free_population_parameters=no-1,
+    configuration_orbits=state['orbit'].tolist(),configuration_probabilities=state['probabilities'].tolist(),
+    configuration_esds=np.sqrt(np.diag(cov)[population_offset+no:offset]).tolist(),
     states=nc,orbits=orbits,sites=sites,reflections=len(state['reflections']),
     independent_parameters=state['independent_parameters'],riding=riding,
     self_consistent_HAR=False,scope='Accepted inner fit; outer HAR not inferred',
@@ -150,6 +152,7 @@ def inspect_workflow(deployment_file, previous, source_mode='continue'):
     if source_mode=='continue':
         result.update(previous_workflow=str(previous),workflow_sha256=result['input_sha256'],
                       can_continue=not (previous/'outer-har-execution.lock').exists(), site_scope='ASU sites')
+    configuration_lines(result)  # Reject conflicting state/orbit evidence before launch.
     return result
 
 

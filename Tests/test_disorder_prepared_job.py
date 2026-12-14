@@ -41,6 +41,26 @@ class PreparedJob(unittest.TestCase):
             with patch.object(job.subprocess,'run') as run,self.assertRaisesRegex(ValueError,'prepared-source HAR'):
                 job.inspect_workflow(self.manifest,self.previous,'prepared')
             run.assert_not_called()
+    def test_mixed_states_split_one_orbit_probability_and_uncertainty(self):
+        from lamagoet_qt.disorder_populations import configuration_lines
+        # Deliberately non-adjacent mixed states and non-independent weights.
+        data = dict(configuration_orbits=[0,1,2,1],
+                    configuration_probabilities=[.32,.18,.32,.18],
+                    starting_orbit_weights=[.32,.36,.32],free_population_parameters=2)
+        lines = configuration_lines(data)
+        self.assertIn('State 4, orbit 2: 0.18',lines[4])
+        self.assertNotIn('±',' '.join(lines))
+        with self.assertRaises(ValueError):
+            configuration_lines(dict(data,configuration_probabilities=[.32,.17,.32,.19]))
+        with self.assertRaises(ValueError):
+            configuration_lines(dict(data,configuration_esds=[0.]*4))
+        data.update(source_mode='continue',configuration_esds=[.02,.015,.02,.015],
+                    orbits=[dict(population=p,conditional_esd=s) for p,s in
+                            zip(data.pop('starting_orbit_weights'),[.02,.03,.02])])
+        self.assertIn('0.18 ± 0.015',configuration_lines(data)[2])
+        with self.assertRaises(ValueError):
+            configuration_lines(dict(data,configuration_esds=[.02,.03,.02,.03]))
+
     def test_native_preview_preserves_unrun_verified_and_locked_states(self):
         for verified,can_start in ((False,True),(True,True),(True,False),(False,False)):
             native=preview(verified,can_start)

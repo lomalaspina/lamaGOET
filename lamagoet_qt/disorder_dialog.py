@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
-from .disorder_populations import occupancy_lines
+from .disorder_populations import occupancy_lines, configuration_lines
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QFileDialog, QSpinBox, QPlainTextEdit,
@@ -151,6 +151,7 @@ class DisorderHarDialog(QDialog):
                 *occupancy_lines(data),
                 'Integer electrons per representative: '+', '.join(map(str,data['electrons_per_representative'])),
                 'Starting orbit weights: '+', '.join(f'{p:.8g}' for p in data['starting_orbit_weights']),
+                *configuration_lines(data),
                 '',action,'No fitted parameters, ESDs or structural-rank claim from preparation.',
                 'Changed-geometry sources will be calculated during outer HAR.',
                 'Only a completed outer certificate establishes HAR convergence.']
@@ -166,6 +167,7 @@ class DisorderHarDialog(QDialog):
                '', 'Starting whole-configuration orbit populations:' if initial else 'Whole-configuration orbit populations (conditional ESDs):']
         for row in data['orbits']:
             lines.append(f"  Orbit {row['index']}: {row['population']:.8g}{esd(row)}; {row['configuration_count']} state(s)")
+        lines += configuration_lines(data)
         lines+=['',data.get('site_scope','ASU sites')+' — linked marginals, NOT independent atomic variables:']
         for row in data['sites']:lines.append(f"  {row['label']}: {row['q']:.8g}{esd(row)}")
         riding=data.get('riding',{})
