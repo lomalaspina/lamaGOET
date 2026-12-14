@@ -42,12 +42,12 @@ def parse_restraints(text,labels):
         while args and number(args[0]) is not None:numeric.append(float(args.pop(0)))
         issues=[];value=None;sigma=None
         if head!=base:issues.append('Residue-qualified instruction requires explicit expansion')
-        if base=='DFIX':
-            if len(numeric) not in (1,2):issues.append('DFIX requires a fixed distance and optional sigma')
+        if base in ('DFIX','DANG'):
+            if len(numeric) not in (1,2):issues.append(base+' requires a fixed distance and optional sigma')
             if numeric:value=numeric[0]
-            sigma=numeric[1] if len(numeric)>1 else default
+            sigma=numeric[1] if len(numeric)>1 else default*(2 if base=='DANG' else 1)
             if len(numeric)<2 and default_problem:issues.append(default_problem)
-            if value is not None and (value<=0 or value>=10):issues.append('Antibump/FVAR-encoded distance is not imported as fixed DFIX')
+            if value is not None and (value<=0 or value>=10):issues.append('Antibump/FVAR-encoded distance is not imported as fixed '+base)
         elif base=='SADI':
             if len(numeric)>1:issues.append('SADI takes at most one sigma')
             sigma=numeric[0] if numeric else default
@@ -61,9 +61,9 @@ def parse_restraints(text,labels):
         names=[known.get(s.upper(),s) for s in args]
         if ambiguous or any(not re.fullmatch('[A-Za-z][A-Za-z0-9_]*',s) or s not in labels for s in names):
             issues.append('Unknown/ambiguous atom, wildcard, residue or EQIV reference')
-        if base in ('DFIX','SADI'):
+        if base in ('DFIX','DANG','SADI'):
             if len(names)%2 or len(names)<(4 if base=='SADI' else 2):issues.append('Explicit consecutive atom pairs required')
-            if sigma is None or sigma<=0:issues.append('Sigma must be positive')
+            if sigma is None or not math.isfinite(sigma) or sigma<=0:issues.append('Sigma must be positive')
             pairs=[tuple(sorted(names[i:i+2])) for i in range(0,len(names),2)]
             if any(len(p)!=2 or p[0]==p[1] for p in pairs) or len(set(pairs))!=len(pairs):
                 issues.append('Self or repeated distance pair')
@@ -80,7 +80,9 @@ def read_restraints(path):
 
 def row_status(row):
     if row.get('issues'):return '; '.join(row['issues'])
-    if row['kind'] in ('DFIX','SADI'):
+    if row['kind'] in ('DFIX','DANG','SADI'):
+        if row['kind']=='DANG':
+            return 'Fixed 1,3 distance (Å), not an angle. Explicit ASU pairs; no automatic symmetry contact.'
         return 'Explicit ASU distances (Å); select Use to apply. No automatic nearest-image or symmetry contact.'
     if row['kind'] in ('SIMU','ISOR','rigid_bond_cartesian'):
         selection='individual sites' if row['kind']=='ISOR' else 'consecutive pairs'
@@ -95,10 +97,10 @@ def apply_distance_rows(recipe,rows,labels):
     for row in rows:
         if row.get('issues'):raise ValueError('Resolve unsupported imported syntax in a new explicit row: '+ '; '.join(row['issues']))
         kind=row['kind']
-        if kind not in ('DFIX','SADI'):raise ValueError(kind+' is inspection-only here; it was not substituted')
+        if kind not in ('DFIX','DANG','SADI'):raise ValueError(kind+' is inspection-only here; it was not substituted')
         names=row['labels'];sigma=number(row.get('sigma'))
         if sigma is None or sigma<=0:raise ValueError('Positive distance sigma in Å required')
-        if len(names)%2 or not (2 if kind=='DFIX' else 4)<=len(names)<=64:raise ValueError('Explicit consecutive pairs required')
+        if len(names)%2 or not (2 if kind!='SADI' else 4)<=len(names)<=64:raise ValueError('Explicit consecutive pairs required')
         if any(not re.fullmatch('[A-Za-z][A-Za-z0-9_]{0,31}',s) or s not in labels for s in names):raise ValueError('Unknown original ASU label')
         pairs=[dict(labels=names[i:i+2],images=[[0,0,0],[0,0,0]]) for i in range(0,len(names),2)]
         codes=[tuple(sorted(p['labels'])) for p in pairs]
@@ -109,9 +111,9 @@ def apply_distance_rows(recipe,rows,labels):
             if names!=oldnames:raise ValueError('Editing labels would change existing explicit images; add a new ASU row instead')
             pairs=deepcopy(original['pairs'])
         group=dict(kind=kind,sigma_A=sigma,pairs=pairs)
-        if kind=='DFIX':
+        if kind!='SADI':
             value=number(row.get('value'))
-            if value is None or not 0<value<10:raise ValueError('Enter a fixed positive DFIX distance below 10 Å, not a SHELXL FVAR encoding')
+            if value is None or not 0<value<10:raise ValueError(f'Enter a fixed positive {kind} distance below 10 Å, not a SHELXL FVAR encoding')
             group['target_A']=value
         elif row.get('value') not in (None,''):raise ValueError('SADI has no target value; use the sigma box')
         groups.append(group)

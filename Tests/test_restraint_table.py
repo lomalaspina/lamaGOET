@@ -13,6 +13,26 @@ from test_riding_table import cif,RES,recipe
 class RestraintTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):cls.app=QApplication.instance() or QApplication([])
+    def test_dang_distance_defaults_and_activation(self):
+        labels=['C1','H1','O1']
+        for prefix,sigma in [('',.04),('DEFS .015\n',.03)]:
+            rows=parse_restraints(prefix+'DANG 2.1 C1 H1\nDANG 1.99 .06 H1 O1',labels)
+            self.assertEqual([r['sigma'] for r in rows],[sigma,.06])
+            groups=apply_distance_rows(recipe(),rows,labels)['fit_options']['distance_restraints']
+            self.assertEqual([g['kind'] for g in groups],['DANG','DANG'])
+            self.assertEqual([g['target_A'] for g in groups],[2.1,1.99])
+        for line in ['DANG 21 C1 H1','DANG -1 C1 H1','DANG 2 C1','DANG 2 0 C1 H1','DANG_1 2 C1 H1']:
+            with self.assertRaises(ValueError):
+                apply_distance_rows(recipe(),parse_restraints(line,labels),labels)
+        w=RidingTab(lambda:'')
+        w.display_restraints([dict(kind='DFIX',value=1.5,sigma=.02,origin='manual',labels=labels[:2])])
+        w.restraints.cellWidget(0,1).setCurrentText('DANG')
+        row=w.restraint_rows()[0]
+        self.assertEqual(row['sigma'],'0.04')
+        self.assertIsNone(row['value'])
+        self.assertFalse(row['selected'])
+        w.close();w.deleteLater();QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
+
     def test_values_defaults_pairs_and_continuation(self):
         rows=parse_restraints('DFIX 1.10 .03 C1 H1 =\n C1 H2 ! comment\nSADI C1 H1 C1 H2\nDEFS .025 .1\n',
                               ['C1','H1','H2'])

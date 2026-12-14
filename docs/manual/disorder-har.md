@@ -445,7 +445,7 @@ in embedded text are not followed.
 The AFIX table contains the parent, H labels, `mn` code, defining heavy
 neighbours, X-H length and H/parent Uiso multiplier. In SHELXL notation, `m`
 specifies geometry and `n` the refinement mode. This molecular route currently
-implements **13, 23, 43, 93, 137 and 163**, not just methyl, but **not every SHELXL code**.
+implements **13, 23, 43, 93, 137, 147 and 163**, not just methyl, but **not every SHELXL code**.
 Other codes remain visible for inspection and are refused if selected for
 activation. Heavy-atom rigid-group codes are not reinterpreted as H riding.
 
@@ -480,6 +480,28 @@ mirror positions. They do not establish a new experimental result or a
 separate complete-HAR benchmark for 93. Use a deployment explicitly supporting
 93; older deployments must reject it.
 
+**AFIX 147** is a rotating hydroxyl group. Enter the oxygen as **Parent**,
+one existing H label and one bonded heavy reference $X$. Enter the O-H length
+$l$ and the H/parent Uiso multiplier explicitly. The current O-H direction
+sets the initial rotation; there is no search for a hydrogen-bond acceptor or
+a peak in a difference map.
+
+For unwrapped Cartesian positions $o,x,h$, define the outward unit vector
+$e=(o-x)/\lVert o-x\rVert$ and the projection $p=(h-o)-e[e\cdot(h-o)]$.
+Tonto updates the H position to
+
+$
+h'=o+l\left(\frac{e}{3}+\frac{\sqrt{8}}{3}\frac{p}{\lVert p\rVert}\right).
+$
+
+Thus $\cos\angle XOH=-1/3$. The geometry-response model carries the
+derivatives with respect to all three positions. The H direction supplies
+one rotational degree of freedom before site constraints, not an additional
+independent angle. For example, a mirror containing all three sites can
+remove that freedom. A missing transverse direction, a non-oxygen parent or
+a reference absent from a state containing H is rejected. This is not AFIX 83
+and does not refine the O-H length.
+
 **AFIX 163** is linear acetylenic C-H with a fixed, explicitly supplied bond
 length and a linked H/parent Uiso multiplier. It requires a carbon parent and
 one explicit coexisting heavy neighbour. For their unwrapped Cartesian
@@ -500,13 +522,21 @@ and artifact checks at general, inversion and mirror positions; it is not a
 new experimental refinement or a separate complete-HAR benchmark for 163.
 
 The second table has a restraint dropdown, value/sigma boxes and multiple atom
-labels. Explicit DFIX and SADI can be applied from imported rows. Other imported SHELXL cards are
+labels. Explicit DFIX, DANG and SADI can be applied from imported rows. Other imported SHELXL cards are
 retained with their original text for inspection; they are not silently converted.
 DFIX's value is a positive fixed distance in Angstrom and its sigma is in
 Angstrom. SADI has no target value: leave that box empty and enter its distance
 sigma. Consecutive labels form pairs, for example `C1 H1 C2 H2`. The default
 SHELXL distance sigma is 0.02 Angstrom; an unambiguous embedded DEFS value is
-shown. FVAR-encoded targets, negative antibump DFIX, EQIV/residue/wildcard
+shown. **DANG** uses the same fixed-distance equation as DFIX but normally
+connects the two endpoints of a 1,3 path. Enter a **distance in Å, not an
+angle in degrees**. For example, `DANG 1.96 C1 H0` restrains C1 to H0;
+the intervening oxygen is not listed. With no explicit sigma, an imported
+DANG uses twice the first DEFS value (0.04 Å by default). The new manual
+row starts at 0.04 Å. The exported CIF keeps the DANG label. Do not duplicate
+a fixed pair under both names. See the [SHELXL DANG and DEFS instructions](https://shelx.uni-goettingen.de/shelxl_html.php).
+
+FVAR-encoded targets, negative antibump DFIX, EQIV/residue/wildcard
 expansion, SAME and overlapping SADI groups are not implemented here.
 
 1. Read the CIF and review the imported definitions. For unsupported imported
@@ -570,7 +600,7 @@ d_{ij}=\left\|x_i-x_j+D(n_i-n_j)\right\|,
 $$
 
 where $D$ is the direct-cell matrix and $x$ is orthonormal Cartesian position.
-DFIX adds $[(d_{ij}-d_0)/\sigma]^2$ to the weighted diffraction objective.
+DFIX or DANG adds $[(d_{ij}-d_0)/\sigma]^2$ to the weighted diffraction objective.
 For a SADI group containing $n$ distances, the implemented objective is
 
 $$
@@ -650,7 +680,16 @@ recovery, covariance and artifact checks in optimized and IEEE-trapping debug
 builds. A separate **synthetic** mirror-methanol HAR with a changed DFIX target
 and a SADI group converged in seven new outer cycles, retaining two complete
 18-electron states and one shared population/complement. All four outer changes
-were below the unchanged $10^{-9}$ limits. Matched experimental comparisons
+were below the unchanged $10^{-9}$ limits.
+
+A second synthetic test combined AFIX 147 on the shared O-H group and AFIX 137
+on both methyl alternatives, with DFIX, DANG and SADI. Using the saved initial
+electronic sources, the new model converged in four additional HAR cycles
+with 12 independent parameters. Site symmetry removed the hydroxyl rotation
+at this mirror site. These tests check the implementation, not a measured
+structure. Select a disorder deployment that supports AFIX 147 and DANG.
+
+Matched experimental comparisons
 and broader AFIX support remain to be completed; this is not proof that an
 unrestrained or restrained disorder description is physically correct.
 

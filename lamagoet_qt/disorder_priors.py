@@ -9,7 +9,7 @@ from .restraint_table import apply_distance_rows, number
 BOHR2 = .5291772108**2
 COMPONENT = ('SIMU', 'ISOR')
 METRICS = (*COMPONENT, 'rigid_bond_cartesian')
-DISTANCES = ('DFIX', 'SADI')
+DISTANCES = ('DFIX', 'DANG', 'SADI')
 
 
 def sigma_key(kind):

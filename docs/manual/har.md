@@ -102,7 +102,13 @@ A TSF is a snapshot **between the electronic partition and the structural
 fit**. It stores one complex number per unique fragment atom and required
 scattering vector. Saving the individual contributions, rather than only
 their sum, is what lets a later fit change one atom's position or displacement
-model without recalculating the electronic density.
+model without recalculating the electronic density. As related prior work,
+[Midgley et al. (2019), §2](https://arxiv.org/abs/1911.08847) describe the
+Olex2 TSC format for tabulating complex atomic form factors by reflection.
+Tonto's TSF was developed independently. The files are not interchangeable:
+TSC tabulates atom-centred factors, whereas TSF includes the phase of each
+atom at its saved reference position. Neither table is the summed crystal
+structure factor reported in an FCF.
 
 **1. Partition the density.** Let $\rho(\mathbf r)$ be the static electron
 density for the current geometry. In the usual Hirshfeld construction the

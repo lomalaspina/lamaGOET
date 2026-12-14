@@ -54,8 +54,8 @@ class TableTests(unittest.TestCase):
         self.assertEqual(len(a),5);self.assertEqual(len(g),1);self.assertEqual(g[0]['code'],137)
         self.assertEqual(g[0]['parent'],'C1');self.assertEqual(g[0]['hydrogens'],['H1','H2','H3'])
         self.assertEqual(len(w),2)
-        for code in (13,23,43,93,137,163):self.assertIn('Supported',afix_description(code))
-        for code in (14,24,33,83,94,97,98,123,147,153,164,167,168,169,65):self.assertIn('Not implemented',afix_description(code))
+        for code in (13,23,43,93,137,147,163):self.assertIn('Supported',afix_description(code))
+        for code in (14,24,33,83,94,97,98,123,143,153,164,167,168,169,65):self.assertIn('Not implemented',afix_description(code))
         self.assertIn('Rigid-group pivot',afix_description(66))
     def test_inventory_embedded_identity_and_geometry(self):
         with tempfile.TemporaryDirectory() as t:
@@ -66,6 +66,23 @@ class TableTests(unittest.TestCase):
             cif(path,RES.replace('H1 2 .3','H1 2 .31'))
             self.assertIn('differs',read_cif_inventory(path)['rows'][0]['issues'][0])
             cif(path,None);d=read_cif_inventory(path);self.assertTrue(d['rows']);self.assertTrue(all(r['afix']==0 for r in d['rows']))
+    def test_hydroxyl_existing_azimuth(self):
+        # O1-H2, with C1 as the bonded heavy reference. No density search.
+        with tempfile.TemporaryDirectory() as t:
+            path=Path(t)/'oh.cif'
+            cif(path,'SFAC C H O\nO1 3 .1 .3 .4 11 .03\nAFIX 147 .96\nH2 2 .2 .4 .4 11 -1.5\nAFIX 0\nHKLF 4')
+            row=next(r for r in read_cif_inventory(path)['rows'] if r['afix']==147)
+            self.assertEqual(row['issues'],[])
+            row['neighbors']=['C1']
+            result=update_explicit_recipe(general_recipe(),[row],allow_new=True)
+            riding=result['fit_options']['riding']
+            self.assertEqual(riding['angles_rad'],[])
+            self.assertEqual(riding['groups'],[dict(parent='O1',hydrogens=['H2'],neighbors=['C1'],
+                geometry=14,mode=7,bond_length_A=.96,Uiso_multiplier=1.5)])
+            for bad in (dict(parent='C1',neighbors=['O1']),dict(afix=143),dict(neighbors=[])):
+                with self.assertRaises(ValueError):
+                    update_explicit_recipe(general_recipe(),[dict(row,**bad)],allow_new=True)
+
     def test_recipe_preserves_membership_and_images(self):
         original=recipe();saved=copy.deepcopy(original)
         row=dict(parent='C1',hydrogens=['H1','H2','H3'],neighbors=['O1'],afix=137,bond_length_A=1.1,Uiso_multiplier=1.5)

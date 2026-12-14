@@ -18,7 +18,7 @@ class RidingTab(QWidget):
           'Read the loaded CIF (including embedded .res), then review/edit groups. '
           'This tab does not change the ordinary HAR “Ride on bonded parent” option. '
           'Apply writes a NEW explicit molecular-disorder recipe; native preflight is still required. '
-          'Currently enabled: 13, 23, 43, 93, 137, 163. For 93, references are ordered: bonded heavy atom, '
+          'Currently enabled: 13, 23, 43, 93, 137, 147 (rotating O–H), 163. For 93, references are ordered: bonded heavy atom, '
           'then its plane-defining substituent. Other codes are retained for inspection, not substituted.')
         note.setWordWrap(True);layout.addWidget(note)
         buttons=QHBoxLayout();layout.addLayout(buttons)
@@ -31,6 +31,7 @@ class RidingTab(QWidget):
         self.table.horizontalHeaderItem(4).setToolTip('AFIX93: bonded heavy atom FIRST, then a substituent on that atom defining the plane. '
           'Other supported codes: explicit bonded heavy neighbours. Order and source images are preserved.')
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         for column,width in enumerate((45,85,150,80,140,80,100,450)):self.table.setColumnWidth(column,width)
         self.table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
         self.table.itemChanged.connect(self.update_status);layout.addWidget(self.table)
@@ -43,16 +44,16 @@ class RidingTab(QWidget):
         group_controls.addWidget(self.allow_new)
         note=QLabel('Distance targets and sigmas are in Å. '
           'SADI uses one sigma for all listed pairs. Other SHELXL cards retain their source text for review. '
-          'Checked DFIX/SADI rows replace the distance list in a NEW explicit molecular-disorder recipe. '
+          'Checked DFIX/DANG/SADI rows replace the distance list in a NEW explicit molecular-disorder recipe. '
           'New/imported pairs refer to the ASU coordinates, with zero image translations, NOT a nearest bond. '
           'Existing recipe images are preserved. Add explicit SIMU / Cartesian rigid-bond pairs or ISOR sites '
           'with blank Value and sigma in Å². Embedded ADP cards are inspection-only; DELU is not converted.')
         note.setWordWrap(True);layout.addWidget(note)
         self.restraints=QTableWidget(0,7)
-        self.restraints.setHorizontalHeaderLabels(['Use','Restraint','Value (DFIX: Å)','Sigma (Å or Å²)','Atom labels / consecutive pairs','Source instruction','Status'])
+        self.restraints.setHorizontalHeaderLabels(['Use','Restraint','Target (Å)','Sigma (Å or Å²)','Atom labels / consecutive pairs','Source instruction','Status'])
         self.restraints.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.restraints.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        for col,width in enumerate((45,205,135,155,260,260,400)):self.restraints.setColumnWidth(col,width)
+        for col,width in enumerate((45,175,165,165,240,230,400)):self.restraints.setColumnWidth(col,width)
         self.restraints.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
         self.restraints.setMinimumHeight(160);layout.addWidget(self.restraints)
         rb=QHBoxLayout();layout.addLayout(rb)
@@ -87,11 +88,15 @@ class RidingTab(QWidget):
         try:description=afix_description(int(self.table.item(i,3).text()))
         except ValueError:description='Invalid integer AFIX code'
         original=self.table.item(i,0).data(Qt.ItemDataRole.UserRole) or {}
-        context=f" {original.get('origin','')}; RESI {original.get('residue','')}; PART {original.get('part','')}."
+        context=' '.join(filter(None,[original.get('origin'),
+            f"RESI {original['residue']}" if original.get('residue') else '',
+            f"PART {original['part']}" if original.get('part') is not None else '']))
         issues='; '.join(original.get('issues',[]))
         if issues and original.get('origin')=='embedded RES':
             issues='Inspection only: '+issues+'. Add an explicit riding group after review.'
-        self.table.blockSignals(True);self.table.item(i,7).setText(description+context+' '+issues);self.table.blockSignals(False)
+        self.table.blockSignals(True)
+        self.table.item(i,7).setText(' '.join(filter(None,[description,context,issues])))
+        self.table.blockSignals(False)
 
     def update_status(self,item):
         self.row_status(item.row())
@@ -155,6 +160,8 @@ class RidingTab(QWidget):
             # Never reuse a distance or its default sigma as a variance sigma.
             for j in (2,3):table.item(i,j).setText('')
             meta=table.item(i,5).data(Qt.ItemDataRole.UserRole)
+            if text=='DANG' and meta.get('origin')=='manual':
+                table.item(i,3).setText('0.04')
             table.item(i,6).setText(row_status(dict(meta,kind=text)))
             self.status.setText('Check labels and enter sigma in '+('Å² for ADPs.' if text in METRICS else 'Å for distances.'))
             return
