@@ -301,7 +301,9 @@ discard measured reflections.
    All targets share the structural fit and intensity scale; the exported joint
    covariance retains cross-target, structural and scale correlations. A common
    fit does not by itself establish correlated physical motion between atoms.
-3. Confirm that the starting anisotropic tensor is **local Gaussian U**.
+3. Use an **ordinary harmonic CIF** with anisotropic ADPs for the targets.
+   The starting ADP is an initial guess for local Gaussian U, not a separate
+   measurement of it. No extra local-U file or confirmation is needed.
    Select F with sigma weights or F² with sigma or SHELXL weights. Either
    target allows Zachariasen extinction. Set finite time and
    iteration limits and a new output directory. Failed fits have no ESDs.
@@ -392,7 +394,16 @@ uses the current CRYSTAL density. For a spherical control instead, enable
 **Only perform Tonto IAM**. Do not combine a preliminary IAM with this HAR.
 
 The periodic route requires Tonto capability `positive_adp_har_geometry_v1`,
-one Tonto process and explicit confirmation of the starting local U.
+one Tonto process and an ordinary harmonic starting CIF. From the second fit
+onwards, lamaGOET checks the preceding accepted cycle and transfers its
+local-U CIF and exact shape restart automatically. The CIF intended for
+display reports **total U**, including the separation contribution. It cannot
+replace the restart. Keep the original harmonic CIF: if model tags have been
+stripped, the six tensor entries alone do not identify where they came from.
+
+For [λ/2 contamination](har.md#half-wavelength-contamination), use the
+same measured reflections. Tonto calculates both contributions and
+refines a single fraction for all targets.
 Use {ref}`F with sigma weights and optional extinction <positive-amplitudes>`
 or F² with sigma or SHELXL weights and optional extinction. Use a separate job
 folder and match the target, weights and reflection set for comparisons.

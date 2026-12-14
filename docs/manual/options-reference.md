@@ -79,7 +79,7 @@ The ordinary workflow is unchanged when `CURVED_MODEL=off`.
 | `CURVED_MEAN_LENGTH` | `1` | target-only initial positive mean radial length in Å; refined as log length internally, not a bond length or restraint |
 | `CURVED_REFERENCE` | `0 0 1` | Cartesian reference direction; must not be parallel to the bond |
 | `CURVED_PIVOT_SHIFT` | `0 0 0` | Cartesian translation added to the pivot, in Å |
-| `CURVED_LOCAL_U_CONFIRMED` | `false` | required confirmation that starting target U is local Gaussian covariance |
+| `CURVED_LOCAL_U_CONFIRMED` | `false` | legacy option, ignored; ordinary harmonic starting ADPs are used automatically, and a saved confirmation cannot override a model-result CIF check |
 | `CURVED_MOLECULE_CONFIRMED` | `false` | required complete-fragment confirmation for native molecular HAR |
 | `CURVED_MAX_CYCLES` | `100` | native angular ADP refinement iteration bound, 1–10000 |
 | `CURVED_TIME_LIMIT` | `3600` | native angular ADP refinement time limit, seconds, 1–86400 |
@@ -245,7 +245,7 @@ requires the external [JANA system](https://jana.fzu.cz/).
 | `EXTINCTION_DISTRIBUTION` | `gaussian` | Gaussian or Lorentzian mosaic distribution |
 | `EXTINCTION_ANISOTROPIC` | `false` | isotropic when false; reciprocal-vector tensor approximation when true (different from XD's beam-direction model) |
 | `EXTINCTION_MEAN_PATH_MM` | `0.3` | fixed absorption-weighted path in mm for every reflection; use 0.5 to match XD's isotropic fallback when tbar is absent |
-| `LAMBDA_HALF` | `false` | refine the λ/2 contamination fraction α in F²pred(h) = k [F²calc(h) + α F²calc(2h)] with the scale; HAR and IAM only, not XCW, XWR or the Flack estimate |
+| `LAMBDA_HALF` | `false` | refine the λ/2 contamination fraction α in F²pred(h) = k [F²calc(h) + α F²calc(2h)] with the scale; [one measured list](har.md#half-wavelength-contamination), including the new ADP models in supported HAR/IAM modes; not XCW, XWR or the Flack estimate |
 | `LAMBDA_HALF_START` | `0.0` | starting value of α |
 | `LAMBDA_HALF_DISPERSION_COEFFICIENTS` | *(empty)* | resolved flat `element f' f''` list at λ/2 from the same source as `DISPERSION_COEFFICIENTS` (manual overrides are not carried over); written when dispersion and `LAMBDA_HALF` are both on |
 

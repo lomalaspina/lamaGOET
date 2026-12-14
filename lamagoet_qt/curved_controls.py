@@ -30,6 +30,10 @@ class CurvedControls(QGroupBox):
                              ("Independent-phase overtone (experimental)", "independent_overtone")):
             self.model.addItem(label, value)
         form.addRow("Displacement model", self.model)
+        self.lambda_half_info = QLabel()
+        self.lambda_half_info.setWordWrap(True)
+        self.lambda_half_info.hide()
+        form.addRow(self.lambda_half_info)
         from .lissajous_controls import LissajousControls
         self.lissajous = LissajousControls()
         form.addRow(self.lissajous)
@@ -92,7 +96,9 @@ class CurvedControls(QGroupBox):
         add.clicked.connect(self._add_target_clicked)
         remove.clicked.connect(self.remove_targets)
         choose_extra.clicked.connect(self._choose_extra)
-        self.local = QCheckBox("Every starting target U is LOCAL Gaussian U, not a previous non-Gaussian model's total U")
+        self.local = QLabel("Start from an ordinary harmonic CIF. Its anisotropic ADPs supply the "
+                            "starting values automatically. Do not use a previous non-Gaussian result CIF.")
+        self.local.setWordWrap(True)
         self.molecule = QCheckBox("For HAR: CIF contains the complete molecule; no crystal fragment is missing")
         inner.addRow(self.local)
         inner.addRow(self.molecule)
@@ -283,6 +289,7 @@ class CurvedControls(QGroupBox):
         self.details.setVisible(self.model.currentData() != 'off')
         automatic_source = self._positive_source()
         self.inner_form.setRowVisible(self.source, automatic_source is None)
+        self.inner_form.setRowVisible(self.local, not getattr(self, 'saved_partition', False))
         self.inner_form.setRowVisible(self.molecule, automatic_source is None)
         for widget in (self.default_starts, self.advanced, self.choose_button, self.add_target_button,
                        self.choose_extra_button, self.simple_note):
@@ -424,7 +431,6 @@ class CurvedControls(QGroupBox):
             widget.setText(str(o[key]))
         for key, widget in self.bounds.items():
             widget.setValue(int(o[key]))
-        self.local.setChecked(enabled(o["CURVED_LOCAL_U_CONFIRMED"]))
         self.molecule.setChecked(enabled(o["CURVED_MOLECULE_CONFIRMED"]))
         self.additional.setRowCount(0)
         for row in json.loads(o.get("CURVED_ADDITIONAL_TARGETS", "[]")):
@@ -437,7 +443,6 @@ class CurvedControls(QGroupBox):
         result.update(CURVED_MODEL=self.model.currentData(), CURVED_ELECTRONIC_SOURCE=self._positive_source() or self.source.currentData(),
                       CURVED_AUTO_GEOMETRY=str(self.auto_geometry.isChecked()).lower(),
                       CURVED_DEFAULT_STARTS=str(self.default_starts.isChecked()).lower(),
-                      CURVED_LOCAL_U_CONFIRMED=str(self.local.isChecked()).lower(),
                       CURVED_MOLECULE_CONFIRMED=str(self.molecule.isChecked()).lower())
         rows = []
         for i in range(self.additional.rowCount()):

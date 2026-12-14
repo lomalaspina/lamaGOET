@@ -96,6 +96,14 @@ save a new partition with wider coverage. In particular, changing the
 structural model does **not** update the electronic density. For a final
 self-consistent HAR, run the chosen model through the full HAR loop.
 
+For [λ/2 contamination](#half-wavelength-contamination), use **one measured
+reflection file**, as usual. A TSF is a table of **calculated atomic factors**.
+With the correction enabled when saving, Tonto also calculates and stores
+the doubled scattering vectors. An older TSF can be replayed only if it
+covers every requested vector, including those partners. If any are missing,
+regenerate the table from the electronic density with the correction enabled.
+Do not add artificial observations to the HKL file.
+
 ### How Tonto constructs the TSF
 
 A TSF is a snapshot **between the electronic partition and the structural
@@ -558,6 +566,57 @@ The terminology and required reporting follow the
 SHELXL's commonly used Zachariasen/Larson expression and refinement behavior
 are documented in the
 [SHELXL paper](https://doi.org/10.1107/S2053229614024218).
+
+### Half-wavelength contamination
+
+Select **Refine λ/2 contamination fraction** below the extinction controls.
+Use the original measured reflection list. Each integrated spot is one
+observation: a reflection at $\mathbf h=(h,k,l)$ for wavelength $\lambda$
+can coincide with scattering at $2\mathbf h=(2h,2k,2l)$ for $\lambda/2$.
+Tonto calculates both, including partners beyond the measured resolution.
+An omitted observation contributes no residual or weight. Its indices can
+still occur as a **calculated** partner of a retained observation.
+
+For the multi-harmonic angular, shared-phase Lissajous, shared-U mixture
+and independent-axis overtone routes, let $F_1$ and $F_2$ be the complex
+structure factors of the **same** structure and displacement model at
+$\mathbf q$ and $2\mathbf q$. With intensity scale $k$ and amplitude
+attenuation $E_j$ (one without extinction),
+
+$
+I_{\rm pred}(\mathbf h)=k\left[E_1^2|F_1|^2+
+                   \alpha E_2^2|F_2|^2\right].
+$
+
+The two contributions add as intensities, not amplitudes. The $F$ target
+uses $\sqrt{I_{\rm pred}}$ with $\sigma(F)$; the $F^2$ target uses
+$I_{\rm pred}$ with sigma or SHELXL weights. If selected, the same scalar
+Zachariasen parameter applies at both wavelengths: the $\lambda^3$ factor
+is eight times smaller for the second term at the same Bragg angle.
+Dispersion uses separate tables. Manual $f',f''$ at the primary wavelength
+are retained; the second table is evaluated at $\lambda/2$ from the
+selected source. The effective fraction $\alpha$ absorbs the relative
+instrumental response. It is one nonnegative parameter for the dataset,
+not an occupancy or a parameter per atom.
+
+A starting value of zero **still requests refinement**. Uncheck the box
+to omit the correction. Tonto estimates the starting contamination and
+optional extinction at the input geometry, then refines them jointly
+with the structural and shape parameters, profiling the common scale.
+The ordinary convergence and rank tests still apply. These opt-in fits
+require an interior solution for a conventional covariance: zero fraction,
+an unresolved shape boundary or rank loss does not certify a usable
+uncertainty. The monochromatic special-position boundary solver is not
+used to certify a two-wavelength fit. This option does not enable XCW,
+XWR, Flack estimation or fixed-parameter evaluation with a refined fraction.
+
+Read `lambda_half_fraction` in the model summary and its uncertainty
+in the joint uncertainty file after a successful fit. The model LIST 6
+FCF subtracts the calculated $\lambda/2$ intensity and removes the
+primary scale and attenuation for the map. It keeps the primary phase,
+and records the complex partner separately. The observation sigma there
+is conditional on the fitted corrections. Do not subtract the partner
+again or treat it as another measured reflection.
 
 ## Acceptance checklist
 

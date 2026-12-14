@@ -191,6 +191,14 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
         if not float(summary['extinction_factor']) > 0 or not unc.get('extinction_factor_esd', 0) > 0:
             raise ValueError('Missing interior HAR extinction estimate or uncertainty')
         _same(float(summary['extinction_factor']), unc['extinction_factor'], 'HAR extinction differs from covariance')
+    dual = 'lambda_half_fraction' in summary
+    if dual != ('lambda_half_fraction' in unc):
+        raise ValueError('HAR λ/2 setting differs from covariance')
+    if dual:
+        order += '; lambda_half_fraction'
+        if not float(summary['lambda_half_fraction']) > 0 or not unc.get('lambda_half_fraction_esd', 0) > 0:
+            raise ValueError('Missing interior HAR λ/2 estimate or uncertainty')
+        _same(float(summary['lambda_half_fraction']), unc['lambda_half_fraction'], 'Inconsistent HAR λ/2 estimate')
     if (index.get('schema') != 'tonto.multi-positive-adp' or index.get('joint_refinement') is not True
             or index.get('fit_status') != 'converged' or unc.get('version') != 1
             or unc.get('schema') != 'tonto.multi-positive-adp-uncertainty'
@@ -255,6 +263,9 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
     if exti:
         nuisance.append(float(summary['extinction_factor']))
         nuisance_esds.append(unc['extinction_factor_esd'])
+    if dual:
+        nuisance.append(float(summary['lambda_half_fraction']))
+        nuisance_esds.append(unc['lambda_half_fraction_esd'])
     p = np.r_[np.ravel(structural), shapes, nuisance]
     covariance = _finite(unc['joint_covariance'], (p.size, p.size))
     _same(covariance, covariance.T, 'Non-symmetric HAR covariance', atol=1e-12)
@@ -267,17 +278,21 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
     source = gemmi.cif.read_file(str(source_cif)).sole_block()
     display = gemmi.cif.read_file(str(folder/'positive.cif')).sole_block()
     _same(float(display.find_value('_tonto_F2_scale_factor')), scale, 'Inconsistent HAR scale')
-    if target == 'f' or exti:
+    if target == 'f' or exti or dual:
         if display.find_value('_refine_ls_structure_factor_coef') != ('F' if target == 'f' else 'Fsqd'):
             raise ValueError('Inconsistent HAR CIF target')
         if exti:
-            _same(float(display.find_value('_refine_ls_extinction_coef')), nuisance[-1], 'Inconsistent HAR CIF extinction')
+            _same(float(display.find_value('_refine_ls_extinction_coef')), nuisance[1], 'Inconsistent HAR CIF extinction')
+        if dual:
+            _same(float(display.find_value('_tonto_lambda_half_fraction')), nuisance[-1], 'Inconsistent HAR CIF λ/2')
     local = _local_cif(source, display, direct, asu, crystal23)
     provenance = dict(schema='tonto.positive-har-cycle-state', version=1, outer_convergence_claim=False,
                       source_directory=str(folder.resolve()), source_cif_sha256=_digest(Path(source_cif)),
                       sha256={name:_digest(folder/name) for name in files})
-    if target == 'f' or exti:
+    if target == 'f' or exti or dual:
         provenance.update(least_squares_target=target, refine_extinction=exti)
+    if dual:
+        provenance['refine_lambda_half'] = True
     state = PositiveCycle(labels, targets, p, covariance, direct, asu, fragment, local, provenance)
     diagnostic = joint_shift(state, state)
     if diagnostic['covariance_rank'] != int(summary['parameters_including_scale']):
@@ -286,9 +301,9 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
 
 
 def cycle_shift(previous, current):
-    for key in ('least_squares_target', 'refine_extinction'):
+    for key in ('least_squares_target', 'refine_extinction', 'refine_lambda_half'):
         if previous.provenance.get(key) != current.provenance.get(key):
-            raise ValueError('Positive HAR target or extinction setting changed')
+            raise ValueError('Positive HAR target, extinction or λ/2 setting changed')
     if previous.labels != current.labels or previous.targets != current.targets:
         raise ValueError('Positive HAR atom or model identity changed')
     _same(previous.direct, current.direct, 'Cell changed between HAR cycles')

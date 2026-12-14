@@ -20,7 +20,8 @@ import time
 import gemmi
 import numpy as np
 
-from .curved_job import enabled, validate_options, angular_targets, make_namelist as angular_namelist
+from .curved_job import (enabled, validate_options, angular_targets, harmonic_start_block,
+                         make_namelist as angular_namelist)
 from .angular_periodic import read_periodic_angular
 from .job_options import load_job_options
 from .positive_cycle import _digest, cycle_shift, read_accepted_cycle, stage_restart
@@ -53,18 +54,7 @@ def _energy(path):
 def _check_start(opts):
     """Reject bad targets and previously broadened tensors before any SCF."""
     path = Path(opts['CIF']).expanduser()
-    try:
-        block = gemmi.cif.read_file(str(path)).sole_block()
-    except RuntimeError as exc:
-        if 'duplicate tag _atom_site_anharm_gc_' in str(exc).lower():
-            raise ValueError('Repeated Gram–Charlier tags in a previous result. Start a separate job with a harmonic CIF, not a GC archive.') from exc
-        raise
-    if any(block.find_values('_atom_site_anharm_GC_'+kind+'_label') for kind in ('C','D')):
-        raise ValueError('Start from a harmonic CIF without Gram–Charlier loops; joint positive HAR does not combine displacement models')
-    if any(block.find_value(k) for k in ('_tonto_positive_fit_status', '_tonto_positive_model_file',
-                                        '_tonto_curved_fit_status', '_tonto_lissajous_fit_status',
-                                        '_tonto_positive_model', '_tonto_curved_model', '_tonto_lissajous_model')):
-        raise ValueError('Cannot start from a non-Gaussian display CIF with total U')
+    block = harmonic_start_block(path)
     labels = [gemmi.cif.as_string(x) for x in block.find_values('_atom_site_label')]
     if not labels or len({x.casefold() for x in labels}) != len(labels):
         raise ValueError('The asymmetric unit must have unique atom labels')
@@ -176,8 +166,9 @@ def fit(opts, exe, root, step, cycle, density, remaining):
         raise ValueError('Current GRED changed during the fit')
     state = reader(folder, folder/'input.cif', crystal23=True)
     if (state.provenance.get('least_squares_target', 'f2') != opts['TONTO_REFINEMENT_TARGET']
-            or state.provenance.get('refine_extinction', False) != enabled(opts.get('EXTI'))):
-        raise ValueError('Tonto did not apply the selected target or extinction option')
+            or state.provenance.get('refine_extinction', False) != enabled(opts.get('EXTI'))
+            or state.provenance.get('refine_lambda_half', False) != enabled(opts.get('LAMBDA_HALF'))):
+        raise ValueError('Tonto did not apply the selected target, extinction or λ/2 option')
     if [row[0] for row in state.targets] != target_labels(opts):
         raise ValueError('Selected positive target order differs from Tonto')
     shift = delta = None
@@ -248,6 +239,8 @@ def main():
             result = subprocess.run([str(exe), '--help'], cwd=probe, capture_output=True, text=True,
                                     timeout=30, check=True)
         angular = opts['CURVED_MODEL'] == 'free_surface'
+        if enabled(opts.get('LAMBDA_HALF')) and 'adp_lambda_half_v1' not in result.stdout:
+            raise ValueError('Update Tonto for joint HAR with λ/2 contamination')
         if angular and ('angular_har_geometry_v1' not in result.stdout or 'adp_observations_v1' not in result.stdout):
             raise ValueError('Update Tonto for periodic multi-harmonic HAR')
         if not angular and 'positive_adp_har_geometry_v1' not in result.stdout:

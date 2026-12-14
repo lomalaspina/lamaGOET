@@ -867,8 +867,12 @@ it cannot be combined with the multi-harmonic angular model in this GUI route.
    geometric model and derivatives; the neighbour selector does not implement
    it. Choose `free_surface` for a target-only model instead of inventing a
    neighbour. Site-symmetry averaging remains enforced in the native fit.
-4. Confirm that **every** input target tensor is the **local Gaussian covariance**.
-   A previous angular-model result's total-U CIF is not a valid local-U restart.
+4. Start from an **ordinary harmonic CIF**. lamaGOET uses the anisotropic ADP of
+   each target as the initial guess for its local Gaussian covariance. No
+   separate local-U file or confirmation is needed. A result CIF reports
+   the **total** second moment, including the angular motion; it is not a
+   restart. For successive periodic target-only HAR cycles, the runner carries
+   forward the checked local tensors and angular parameters automatically.
    Each target must have an anisotropic starting tensor. Turn off isotropic H
    treatment when selecting a hydrogen target. Use a fresh output
    subdirectory name and set both the refinement and whole-job time bounds.
@@ -1043,6 +1047,9 @@ its uncertainty are placed on the model scale by removing the fitted
 intensity scale and any extinction attenuation. For F refinement, the
 corrected amplitude is also recorded and its square supplies the LIST6
 intensity. Do not apply a second correction or restore omitted reflections.
+When [λ/2 contamination](har.md#half-wavelength-contamination) is selected,
+the model FCF already removes the fitted partner intensity. Supply only
+the original measured reflection list.
 
 In lamaGOET, choose **Open displacement cloud…** and select
 `curved.model.json`. This opens a separate view and does not change the loaded

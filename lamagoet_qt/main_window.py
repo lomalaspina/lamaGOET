@@ -79,7 +79,7 @@ from .viewer import StructureView
 from .curved_controls import CurvedControls
 from .gc_controls import GCGroupControls
 from .gc_groups import groups_from_options
-from .curved_job import validate_options as validate_curved_options
+from .curved_job import harmonic_start_block, validate_options as validate_curved_options
 
 
 PROGRAMS = (
@@ -1478,10 +1478,15 @@ class MainWindow(QMainWindow):
             "f′ and f″ at λ/2 when dispersion is on. Each term has its own "
             "extinction correction; the λ versus λ/2 Lorentz-polarisation "
             "ratio is absorbed into α. HAR and IAM only, not XCW, XWR or "
-            "the Flack estimate."
+            "the Flack estimate. Use just the original measured reflection file."
         )
         self.lambda_half_correction.toggled.connect(
             self._lambda_half_controls_changed
+        )
+        self.curved_controls.model.currentIndexChanged.connect(self._lambda_half_controls_changed)
+        self.curved_controls.lambda_half_info.setText(
+            "λ/2 enabled: one measured reflection file. Tonto calculates both h and 2h. "
+            "For saved-factor replay the TSF must cover both sets of calculated vectors."
         )
         refinement_form.addRow(self.lambda_half_correction)
         self.lambda_half_start_label = QLabel("Starting λ/2 fraction α")
@@ -3483,6 +3488,9 @@ class MainWindow(QMainWindow):
 
     def _lambda_half_controls_changed(self, *_args) -> None:
         enabled = self.lambda_half_correction.isChecked()
+        self.curved_controls.lambda_half_info.setVisible(
+            enabled and self.curved_controls.model.currentData() != "off"
+        )
         self.lambda_half_start_label.setVisible(enabled)
         self.lambda_half_start.setVisible(enabled)
 
@@ -5172,6 +5180,10 @@ class MainWindow(QMainWindow):
             from .saved_factors import validate
             validate(result)
         validate_curved_options(result)
+        if result["CURVED_MODEL"] != "off" and result["FACTOR_MODE"] != "replay" and result.get("CIF"):
+            start = self.option_path.parent / Path(result["CIF"]).expanduser()
+            if start.is_file():
+                harmonic_start_block(start)
         from .qc_reuse import validate_options as validate_qc_reuse
         validate_qc_reuse(result, self.option_path.parent)
         return result

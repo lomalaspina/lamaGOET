@@ -36,7 +36,8 @@ class LissajousOptionsTest(unittest.TestCase):
             o=complete_job_options(dict(CURVED_MODEL='lissajous',LISSAJOUS_DIMENSIONS=dim,
                 LISSAJOUS_TARGET='Cl1',CURVED_LOCAL_U_CONFIRMED='true',TONTO_REFINEMENT_TARGET='f2'))
             validate_options(o)
-            for key,value in [('CURVED_LOCAL_U_CONFIRMED','false'),('TONTO_REFINEMENT_TARGET','other'),
+            validate_options(o|{'CURVED_LOCAL_U_CONFIRMED':'false'})
+            for key,value in [('TONTO_REFINEMENT_TARGET','other'),
                               ('REFANHARM','true'),('CURVED_ADDITIONAL_TARGETS','[{}]')]:
                 with self.subTest(key=key),self.assertRaises(ValueError):validate_options(o|{key:value})
 

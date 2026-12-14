@@ -27,7 +27,8 @@ def read_periodic_angular(folder, source_cif, *, crystal23=True):
     files = ['curved.har_geometry', 'curved.uncertainty.json', 'curved.fcf', 'curved.factors']
     target = summary['least_squares_target']
     exti = 'extinction_factor' in summary
-    if target == 'f2' and not exti:
+    dual = 'lambda_half_fraction' in summary
+    if target == 'f2' and not exti and not dual:
         # The original F² solver logs the certificate at the start of each iteration.
         files.append('curved.iterations')
         certificate = np.loadtxt(folder/files[-1], ndmin=2)[-1, 1:4]
@@ -47,6 +48,11 @@ def read_periodic_angular(folder, source_cif, *, crystal23=True):
     if exti:
         _same(float(summary['extinction_factor']), unc['extinction_factor'], 'Inconsistent extinction')
     errors = [unc['intensity_scale_esd']] + ([unc['extinction_factor_esd']] if exti else [])
+    if dual != ('lambda_half_fraction' in unc):
+        raise ValueError('Inconsistent angular λ/2 setting')
+    if dual:
+        _same(float(summary['lambda_half_fraction']), unc['lambda_half_fraction'], 'Inconsistent angular λ/2 estimate')
+        errors.append(unc['lambda_half_fraction_esd'])
     if not all(e > 0 for e in errors) or not np.allclose(
             np.sqrt(np.diag(result.covariance)[-len(errors):]), errors, rtol=1e-10, atol=0):
         raise ValueError('Inconsistent scale/extinction uncertainty')
@@ -70,6 +76,9 @@ def read_periodic_angular(folder, source_cif, *, crystal23=True):
     display = gemmi.cif.read_file(str(folder/'curved.cif')).sole_block()
     cif = _local_cif(source, display, direct, asu, crystal23)
     provenance = result.provenance
+    if dual:
+        _same(float(display.find_value('_tonto_lambda_half_fraction')), unc['lambda_half_fraction'], 'Inconsistent angular CIF λ/2')
+        provenance['refine_lambda_half'] = True
     provenance.update(least_squares_target=target, refine_extinction=exti, angular_restart=result.targets)
     provenance['sha256'].update({name: _digest(folder/name) for name in files})
     return PositiveCycle(result.labels, targets, result.parameters, result.covariance, direct,

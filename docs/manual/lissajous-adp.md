@@ -522,8 +522,10 @@ site/data identifiability is checked.
 2. Enter the discrete ratio. Starting amplitudes are in Å; phases and the
    orientation vector are in radians. Defaults are numerical seeds, not
    restraints or universally optimal starts. Check sensitivity to other starts.
-3. Confirm that **every** target starts with an anisotropic **local Gaussian U**.
-   The GUI rejects output total-U model CIFs as new local-U input. If an older
+3. Start from an **ordinary harmonic CIF**. Its anisotropic ADPs supply initial
+   guesses for local Gaussian U; no extra tensor file or confirmation is needed.
+   A model result's total U includes the path contribution and must not be used
+   in its place. The GUI rejects CIFs tagged as model results. If an older
    job has extra angular targets, switch back to the angular model to clear
    them first. Those rows are not Lissajous targets.
 4. Choose IAM, which needs no SCF, or the supported single-density molecular
@@ -565,6 +567,11 @@ For a native joint run, replace the single `target_label='Cl1'` with
 labels in order. Multiple targets require a Tonto executable advertising
 `lissajous_joint_v1`. The runner stops before starting if support is missing.
 The original single-target namelist and restart remain valid for one atom.
+
+Both the shared-phase and independent-overtone models support
+[λ/2 contamination](har.md#half-wavelength-contamination). Use one
+measured reflection file; the second contribution is calculated, not
+a second observation. This does not change the allowed electronic sources.
 
 ## Results and limitations
 

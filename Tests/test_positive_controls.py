@@ -58,11 +58,30 @@ class PositiveOptionsTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_options(o|invalid)
 
+    def test_one_observation_list_with_lambda_half(self):
+        for kind in ('shared_u_mixture', 'independent_overtone'):
+            o = self.options(kind, LAMBDA_HALF='true', LAMBDA_HALF_START='0.0', DISP='yes',
+                             DISPERSION_COEFFICIENTS='Cl .3 .2 C .1 .1',
+                             LAMBDA_HALF_DISPERSION_COEFFICIENTS='C .01 .02 Cl .05 .1')
+            validate_options(o)
+            deck = make_stdin(o).replace('= ', '=')
+            self.assertEqual(deck.count('REDIRECT reflections.hkl'), 1)
+            self.assertIn('refine_lambda_half=true', deck)
+            self.assertIn('lambda_half_fraction=0', deck)
+            self.assertIn('lambda_half_dispersion=', deck)
+            self.assertIn('C .01 .02 Cl .05 .1', deck)
+            for bad in (dict(LAMBDA_HALF_START='nan'),dict(LAMBDA_HALF_START='-0.1'),
+                        dict(LAMBDA_HALF_DISPERSION_COEFFICIENTS='Cl .2 .1')):
+                with self.assertRaises(ValueError):
+                    validate_options(o | bad)
+            self.assertNotIn('lambda_half', make_stdin(o | dict(LAMBDA_HALF='false')))
+
     def test_scope(self):
         for model in ('shared_u_mixture','independent_overtone'):
-            for key,value in [('POSITIVE_TARGET',''),('REFANHARM','true'),('CURVED_LOCAL_U_CONFIRMED','false'),
+            validate_options(self.options(model,CURVED_LOCAL_U_CONFIRMED='false'))
+            for key,value in [('POSITIVE_TARGET',''),('REFANHARM','true'),
                               ('TONTO_REFINEMENT_TARGET','unknown'),
-                              ('H_POSITION_MODEL','riding'),('XCW','true'),('LAMBDA_HALF','true')]:
+                              ('H_POSITION_MODEL','riding'),('XCW','true')]:
                 with self.subTest(model=model,key=key),self.assertRaises(ValueError):validate_options(self.options(model,**{key:value}))
     def test_one_authoritative_joint_target_table(self):
         for model in ('shared_u_mixture','independent_overtone'):

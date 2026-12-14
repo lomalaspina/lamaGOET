@@ -47,6 +47,24 @@ def suggested_angular_starts(model):
     raise ValueError("Unsupported angular starting-value model")
 
 
+def _paired_dispersion(o):
+    """The main wavelength's manual overrides do not apply to λ/2."""
+    def elements(key):
+        fields = o.get(key, "").split()
+        if not fields or len(fields) % 3:
+            raise ValueError("Resolve dispersion for both λ and λ/2 first")
+        for symbol, fp, fpp in zip(fields[::3], fields[1::3], fields[2::3]):
+            if not re.fullmatch(r"[A-Z][a-z]?", symbol):
+                raise ValueError("Invalid dispersion element")
+            number(fp); number(fpp)
+        if len(set(fields[::3])) != len(fields)//3:
+            raise ValueError("Duplicate dispersion element")
+        return set(fields[::3])
+    if elements("DISPERSION_COEFFICIENTS") != elements("LAMBDA_HALF_DISPERSION_COEFFICIENTS"):
+        raise ValueError("λ and λ/2 dispersion tables must cover the same elements")
+    return " ".join(o["LAMBDA_HALF_DISPERSION_COEFFICIENTS"].split())
+
+
 def number(value):
     value = float(str(value).replace("D", "E").replace("d", "e"))
     if not math.isfinite(value):
@@ -206,6 +224,52 @@ def resolve_angular_geometry(o, structure):
     return rows
 
 
+def harmonic_start_block(path):
+    """Check a new fit, never the internal HAR restart. Return Gemmi's block when available."""
+    try:
+        import gemmi
+    except ModuleNotFoundError as exc:
+        if exc.name != 'gemmi':
+            raise
+        # Standalone runners also run under system Python without Qt or Gemmi.
+        from .crystal import _parse, CifError
+        try:
+            scalars, loops = _parse(Path(path).read_text(errors='replace'))
+        except CifError as err:
+            raise ValueError(f'Cannot read starting CIF: {err}') from err
+        tags = set(scalars).union(*(names for names, _ in loops))
+        _check_start_tags(tags, scalars.get)
+        return None
+    try:
+        block = gemmi.cif.read_file(str(path)).sole_block()
+    except RuntimeError as exc:
+        if 'duplicate tag _atom_site_anharm_gc_' in str(exc).lower():
+            raise ValueError('Repeated Gram–Charlier tags. Start from a harmonic CIF, not a GC archive.') from exc
+        raise ValueError(f'Cannot read a single starting CIF block: {exc}') from exc
+    tags = {tag.lower() for item in block
+            for tag in ([item.pair[0]] if item.pair else item.loop.tags if item.loop else [])}
+    _check_start_tags(tags, lambda key: gemmi.cif.as_string(block.find_value(key) or ''))
+    return block
+
+
+def _check_start_tags(tags, value_for):
+    # Inspect data names, not comments or quoted text. A saved checkbox
+    # cannot overrule a model tag, and a display tensor is not a restart.
+    if any(tag.startswith('_atom_site_anharm_gc_') for tag in tags):
+        raise ValueError('Start from a harmonic CIF without Gram–Charlier terms. '
+                         'The displacement models cannot be combined.')
+    markers = {tag for tag in tags if tag.startswith(('_tonto_curved_', '_tonto_angular_',
+                                                       '_tonto_positive_', '_tonto_lissajous_'))}
+    if markers:
+        if len(markers) == 1 and next(iter(markers)).endswith('_covariance_role'):
+            value = value_for(next(iter(markers)))
+            if value and value.casefold() == 'local_gaussian_not_total':
+                raise ValueError('This intermediate CIF contains only local U, not the refined shape. '
+                                 'Continue the existing HAR or start a new job from the harmonic CIF.')
+        raise ValueError("This non-Gaussian result is a total-U CIF. Its total U already includes "
+                         "the shape contribution. Choose the original harmonic CIF for a new fit.")
+
+
 def validate_options(o):
     """Validate scientific scope before writing any calculation files."""
     if o.get("CURVED_MODEL", "off") == "off":
@@ -222,8 +286,6 @@ def validate_options(o):
         raise ValueError("Unknown Multi-harmonic angular ADP model")
     else:
         angular_targets(o)
-    if not enabled(o.get("CURVED_LOCAL_U_CONFIRMED")):
-        raise ValueError("Confirm that the starting CIF contains LOCAL Gaussian U, not total angular-model U")
     if not (is_lissajous or is_positive):
         for key in ("CURVED_TRANSVERSE_1", "CURVED_TRANSVERSE_2"):
             vector(o[key])
@@ -249,7 +311,10 @@ def validate_options(o):
     if enabled(o.get("EXTI")) and o.get("EXTINCTION_MODEL", "zachariasen") != "zachariasen":
         raise ValueError("Non-Gaussian ADP refinement supports only scalar Zachariasen extinction")
     if enabled(o.get("LAMBDA_HALF")):
-        raise ValueError("These separate non-Gaussian ADP routes do not yet support lambda/2 contamination; it must not be silently ignored")
+        if not 0 <= number(o.get("LAMBDA_HALF_START", 0)) <= .5:
+            raise ValueError("Starting λ/2 fraction must be between zero and 0.5")
+        if enabled(o.get("DISP")):
+            _paired_dispersion(o)
     if o.get("H_POSITION_MODEL", "refine") not in {"refine", "free", "fixed"}:
         raise ValueError("Multi-harmonic angular refinement does not yet support riding H atoms")
     for key in ("REFANHARM", "REFNOTHING", "REFUISO", "POSONLY", "ADPSONLY", "XWR", "XCW",
@@ -421,6 +486,8 @@ def make_stdin(o):
              f" hydrogen_position_model={'fixed' if o['H_POSITION_MODEL']=='fixed' else 'free'}",
              f" refine_H_ADPs={'true' if enabled(o['REFHADP']) else 'false'}",
              f" refine_H_U_iso={'true' if enabled(o['HADP']) else 'false'}", " do_residual_cube=false"]
+    if enabled(o.get("LAMBDA_HALF")):
+        lines += [" refine_lambda_half=true", f" lambda_half_fraction={number(o.get('LAMBDA_HALF_START',0)):.17g}"]
     omission = omit_reflections_keyword(o.get("OMIT_REFLECTIONS", ""))
     if omission:
         lines.append(" " + omission)
@@ -439,6 +506,8 @@ def make_stdin(o):
                 raise ValueError("Invalid dispersion element")
             number(fields[i+1]); number(fields[i+2])
         lines += [" dispersion_coefficients= { " + " ".join(fields) + " }"]
+        if enabled(o.get("LAMBDA_HALF")):
+            lines += [" lambda_half_dispersion= { " + _paired_dispersion(o) + " }"]
     if enabled(o["HADP"]):
         lines += [" set_isotropic_H_adps"]
     if har:
@@ -471,6 +540,7 @@ def prepare(option_path):
             raise ValueError(f"Missing {key} input: {p}")
         return p.resolve()
     cif, hkl = input_path("CIF"), input_path("HKL")
+    harmonic_start_block(cif)
     from .crystal import CrystalStructure, CifError
     try:
         structure = CrystalStructure.from_cif(cif)
@@ -496,13 +566,10 @@ def prepare(option_path):
         if not labels <= atoms.keys():
             raise ValueError("Every target and pivot must match distinct asymmetric-atom labels in the CIF")
         if atoms[row["target"]].u_aniso is None:
-            raise ValueError(f"Angular target {row['target']} needs a LOCAL anisotropic Gaussian U in the input CIF")
+            raise ValueError(f"Target {row['target']} needs an anisotropic ADP in the starting harmonic CIF")
         # An H target cannot be silently isotropized by the global H control.
         if atoms[row["target"]].element == "H" and enabled(o.get("HADP")):
             raise ValueError("Disable isotropic H ADPs when selecting hydrogen angular targets")
-    cif_text = cif.read_text(errors="replace").lower()
-    if any(tag in cif_text for tag in ('_tonto_curved', '_tonto_lissajous', '_tonto_positive')):
-        raise ValueError("Do not restart from a non-Gaussian model's total-U CIF; use the exact native restart interface")
     stdin, namelist = make_stdin(o), make_namelist(o,targets)
     reflections = None if enabled(o.get("ISFCF")) else reflection_text(hkl, enabled(o.get("ONF")))
     executable = Path(o["TONTO"]).expanduser()
@@ -515,13 +582,16 @@ def prepare(option_path):
     needs_observations = ((o['TONTO_REFINEMENT_TARGET'] == 'f' and not is_positive)
                           or enabled(o.get('EXTI')) and
                           (not is_positive or o['TONTO_REFINEMENT_TARGET'] == 'f2'))
-    if is_lissajous or is_positive or needs_observations:
+    half = enabled(o.get("LAMBDA_HALF"))
+    if is_lissajous or is_positive or needs_observations or half:
         required_option = '--positive-adp' if is_positive else '--lissajous-adp' if is_lissajous else '--curved-adp'
         capability = subprocess.run([exe, '--help'], capture_output=True, text=True, timeout=15,
                                     env=dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1'))
         if capability.returncode != 0 or required_option not in capability.stdout + capability.stderr:
             raise ValueError(f'This Tonto executable does not provide {required_option}; update the executable. '
                              'No ordinary ADP calculation will be substituted.')
+        if half and 'adp_lambda_half_v1' not in capability.stdout + capability.stderr:
+            raise ValueError('Update Tonto to refine λ/2 with non-Gaussian ADP models')
         if needs_observations and 'adp_observations_v1' not in capability.stdout + capability.stderr:
             raise ValueError('Update Tonto to apply the selected target and extinction to this ADP model')
         if is_lissajous and len(targets)>1 and 'lissajous_joint_v1' not in capability.stdout+capability.stderr:
@@ -554,6 +624,7 @@ def prepare(option_path):
     command = [exe, '--' + prefix + '-adp', prefix + '.nml']
     record = {"status": "prepared", "created_utc": datetime.now(timezone.utc).isoformat(), "command": command,
               "angular_targets": targets, "least_squares_target": o["TONTO_REFINEMENT_TARGET"],
+              "refine_lambda_half": half,
               "refine_extinction": enabled(o.get("EXTI")),
               "result_prefix": prefix,
               "source_cif": str(cif), "source_hkl": str(hkl), "electronic_source": o["CURVED_ELECTRONIC_SOURCE"],
@@ -592,9 +663,10 @@ def run(out, record):
         success = done.returncode == 0 and native_status in allowed
         if success and "least_squares_target" in record:
             if (fields.get("least_squares_target", "f2").strip() != record["least_squares_target"]
-                    or ("extinction_factor" in fields) != record["refine_extinction"]):
+                    or ("extinction_factor" in fields) != record["refine_extinction"]
+                    or ("lambda_half_fraction" in fields) != record.get("refine_lambda_half", False)):
                 success = False
-                record["error"] = "Tonto result does not match the selected target and extinction"
+                record["error"] = "Tonto result does not match the selected target, extinction or λ/2"
         labels = record.get("lissajous_configuration", {}).get("target_labels", [])
         if success and len(labels) > 1:
             returned = [fields.get(f"target_{i}") for i in range(1, len(labels) + 1)]

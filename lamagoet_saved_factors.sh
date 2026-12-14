@@ -70,6 +70,9 @@ _lamagoet_factor_replay() (
     esac
     echo '}' >> stdin
     export TONTO_READ_FACTORS="$source" OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+    if [[ "${LAMBDA_HALF:-false}" =~ ^(true|yes|on|1)$ ]]; then
+        echo 'λ/2 replay uses calculated h and 2h factors from the TSF and one measured reflection file.'
+    fi
     "$exe" "${flags[@]}" || exit 1
     if [[ ${#flags[@]} == 0 ]]; then
         grep -q 'Saved-factor structural fit converged' stdout && [[ -s "$JOBNAME.archive.fcf" ]] || exit 1
@@ -88,6 +91,11 @@ case "${FACTOR_MODE:-off}" in
     save|replay)
         if ! "$TONTO" --help 2>&1 | grep 'atomic_factors_v1' >/dev/null; then
             echo 'This Tonto executable lacks saved atomic factors support.' >&2
+            exit 2
+        fi
+        if [[ "${CURVED_MODEL:-off}" != off && "${LAMBDA_HALF:-false}" =~ ^(true|yes|on|1)$ ]] &&
+                ! "$TONTO" --help 2>&1 | grep 'adp_lambda_half_v1' >/dev/null; then
+            echo 'Update Tonto for λ/2 with non-Gaussian ADPs.' >&2
             exit 2
         fi
         if [[ "$FACTOR_MODE" == replay ]]; then

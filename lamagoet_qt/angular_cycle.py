@@ -138,6 +138,11 @@ def read_accepted_cycle(directory):
         if not np.isfinite(extinction) or extinction <= 0:
             raise ValueError("Expected an interior extinction estimate")
         parameters = np.r_[parameters, extinction]
+    if "lambda_half_fraction" in summary:
+        fraction = float(summary["lambda_half_fraction"])
+        if not np.isfinite(fraction) or fraction <= 0:
+            raise ValueError("Expected an interior λ/2 fraction")
+        parameters = np.r_[parameters, fraction]
     covariance_path = directory / "curved.covariance"
     covariance_text = covariance_path.read_text()
     order = re.findall(r"^# atom \d+ (.+)$", covariance_text, re.M)

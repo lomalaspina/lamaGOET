@@ -42,7 +42,8 @@ def main():
     native = make_stdin(o).replace("= ", "=")
     assert "least_squares_target=f2" in native and "refine_H_U_iso=true" in native
     assert " scf\n" not in native and "refine_hirshfeld" not in native.lower()
-    for key, value in (("CURVED_LOCAL_U_CONFIRMED", "false"), ("REFANHARM", "true"),
+    validate_options(dict(o, CURVED_LOCAL_U_CONFIRMED="false"))
+    for key, value in (("REFANHARM", "true"),
                        ("H_POSITION_MODEL", "riding"),
                        ("TONTO_REFINEMENT_TARGET", "other"), ("CURVED_REFERENCE", "0 0 0"),
                        ("CURVED_TRANSVERSE_1", "NaN 0 0"), ("CURVED_TARGET", "Cl1' /"),
@@ -155,7 +156,7 @@ def main():
             assert angular_targets(widget.values()) == angular_targets(multi)
             widget.load(OPTION_DEFAULTS)
             assert widget.values()["CURVED_MODEL"] == "off"
-            assert not widget.local.isChecked()
+            assert "ordinary harmonic CIF" in widget.local.text()
     print("Multi-harmonic angular ADP selector, reflection preservation, scope guards and convergence-status checks passed")
 
 

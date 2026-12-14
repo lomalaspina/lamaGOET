@@ -39,6 +39,54 @@ def options(**extra):
 
 
 class TestPositiveHar(unittest.TestCase):
+    def test_lambda_half_is_visible_without_changing_the_job(self):
+        from PySide6.QtWidgets import QApplication
+        from lamagoet_qt.main_window import MainWindow
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            window = MainWindow(Path(tmp)/'job_options.txt')
+            controls = window.curved_controls
+            window.lambda_half_correction.setChecked(True)
+            self.assertTrue(controls.lambda_half_info.isHidden())
+            controls.model.setCurrentIndex(controls.model.findData('shared_u_mixture'))
+            self.assertFalse(controls.lambda_half_info.isHidden())
+            self.assertTrue(window.lambda_half_correction.isChecked())
+            self.assertIn('one measured reflection file', controls.lambda_half_info.text())
+            validate_options(options(LAMBDA_HALF='true', LAMBDA_HALF_START='0.0', DISP='no'))
+            window.lambda_half_correction.setChecked(False)
+            self.assertTrue(controls.lambda_half_info.isHidden())
+            self.assertEqual(controls.model.currentData(),'shared_u_mixture')
+            window.close()
+        app.processEvents()
+
+    def test_initial_cif_not_a_user_attestation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'input.cif'
+            plain = ('data_start\n# _tonto_positive_model only in a comment\n'
+                     "_audit_creation_method 'not _tonto_curved_model'\n"
+                     'loop_\n_atom_site_label\nCo1\nV1\n'
+                     'loop_\n_atom_site_aniso_label\n'
+                     + ''.join('_atom_site_aniso_U_' + key + '\n'
+                               for key in ('11','22','33','12','13','23'))
+                     + 'Co1 .02 .01 .01 0 0 0\nV1 .01 .02 .01 0 0 0\n')
+            path.write_text(plain)
+            o = options(CIF=str(path), CURVED_LOCAL_U_CONFIRMED='false')
+            for flag in ('false', 'true', None):
+                new = dict(o, CURVED_LOCAL_U_CONFIRMED=flag)
+                if flag is None:
+                    new.pop('CURVED_LOCAL_U_CONFIRMED')
+                validate_options(new)
+                _check_start(new)
+            for marker, reason in (
+                    ("_ToNtO_PoSiTiVe_model 'mixture'", 'total-U CIF'),
+                    ('loop_\n_tonto_angular_target_label\nCo1', 'total-U CIF'),
+                    ('_tonto_lissajous_fit_status converged', 'total-U CIF'),
+                    ('_tonto_curved_model_file shape.json', 'total-U CIF'),
+                    ('_tonto_positive_covariance_role local_Gaussian_not_total', 'intermediate CIF')):
+                path.write_text(plain+marker+'\n')
+                with self.subTest(marker=marker), self.assertRaisesRegex(ValueError,reason):
+                    _check_start(o|dict(CURVED_LOCAL_U_CONFIRMED='true'))
+
     def test_site_start_is_only_for_automatic_new_fits(self):
         for kind in ('shared_u_mixture','independent_overtone'):
             o=options(CURVED_MODEL=kind, POSITIVE_SITE_START='true')
