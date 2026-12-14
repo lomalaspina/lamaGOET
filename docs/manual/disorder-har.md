@@ -87,6 +87,43 @@ weights. It does not clip a failed boundary solution into the allowed interval.
 The one-orbit case $W_1=1$ is supported as a fixed population, not as an
 estimated boundary parameter.
 
+### What the site occupancies determine
+
+After input preparation and when reopening prepared inputs, lamaGOET
+reports how many independent combinations of orbit populations the CIF site
+occupancies constrain **for the specified states**. Write $C=MB$. Eliminating
+the last weight gives the site-occupancy derivatives
+
+$$
+J_{ao}=C_{ao}-C_{aN_o},\qquad o=1,\ldots,N_o-1.
+$$
+
+The displayed count is the rank of $J$. To calculate it exactly, lamaGOET
+multiplies each column by $n_o n_{N_o}$ and eliminates integer rows.
+No diffraction fit is involved. If symmetry fixes all populations there are
+no free weights to check.
+
+For example, two groups with alternatives A and B can have states AA, AB,
+BA and BB. If symmetry exchanges AB and BA, there are three orbit weights
+and two free parameters. Each group has A occupancy
+$W_{AA}+W_{AB/BA}/2$. Thus the occupancies constrain only one of the two
+parameters. A warning means that different joint populations give the same
+site occupancies. Check which states can coexist; do not remove a state
+just to make the warning disappear. The conditional electronic densities
+may still distinguish those populations in the measured intensities.
+Conversely, a full count is not a guarantee of precise fitted populations.
+
+Large general-group preparations use the same observed reflections. When
+the symmetry-expanded electronic data exceed ten million complex values,
+use a deployment with `measured_bridge_supported`. It verifies complete
+reciprocal orbits, including Friedel mates, before passing just the observed
+indices to the fit. All conditional factors still enter the outer convergence
+check. Each expanded state and the measured array must separately fit the
+ten-million-value limit. Allow up to 512 MiB of temporary storage per
+expanded assembly, with two assemblies needed for an outer comparison.
+This storage limit is separate from the memory and disk space needed for
+the QM calculation, least squares and results.
+
 ## Conditional partitioning and diffraction
 
 Each complete density is partitioned separately into conditional Hirshfeld

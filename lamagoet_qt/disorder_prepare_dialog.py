@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from .disorder_populations import occupancy_lines
 from PySide6.QtCore import QProcess,QProcessEnvironment
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QFormLayout,QHBoxLayout,QLabel,
     QLineEdit,QPushButton,QFileDialog,QCheckBox,QPlainTextEdit,QWidget)
@@ -114,6 +115,7 @@ class DisorderPrepareDialog(QDialog):
             data.get('self_consistent_HAR') is not False):raise ValueError('No authoritative unrun preparation result')
         lines=[f"Prepared complete states: {data['states']}; QM representatives: {data['QM_representatives']}",
                f"Independent group-population parameters: {data['free_population_parameters']}",
+               *occupancy_lines(data),
                'Starting orbit weights: '+', '.join(f'{p:.8g}' for p in data['starting_orbit_weights']),
                'Integer electrons per QM representative: '+', '.join(map(str,data['electrons_per_representative']))]
         if data.get('riding_model'):lines.append(f"Riding H: {data['riding_model']}; {data['riding_groups']} explicit groups")

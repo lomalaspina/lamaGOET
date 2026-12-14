@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 from .disorder_job import deployment, digest, require
+from .disorder_populations import occupancy_information
 
 
 PREPARE_CODE = '''
@@ -49,6 +50,7 @@ def preparation_summary(output, record):
         status='prepared_complete_sources_not_run',output=str(output),
         states=len(member[0]),QM_representatives=len(electrons),
         electrons_per_representative=electrons,site_labels=labels,
+        occupancy_information=occupancy_information(record,manifest),
         starting_orbit_weights=record['starting_orbit_weights'],
         free_population_parameters=record['free_population_parameters'],
         riding_model=riding.get('model'),riding_groups=len(riding.get('groups',[])),

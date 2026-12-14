@@ -51,6 +51,24 @@ class PreparedJob(unittest.TestCase):
             self.assertEqual(result['input_sha256'],job.digest(self.previous/'preparation.json'))
             self.assertIn('inspect_prepared',run.call_args.args[0][2]);self.assertFalse(self.output.exists())
             self.assertEqual(list(self.previous.iterdir()),[self.previous/'preparation.json'])
+    def test_preview_binds_site_counts_to_verified_input(self):
+        source=self.previous/'fullcell-sources.json'
+        source.write_text(json.dumps(dict(membership=[[True,False],[False,True]],site_labels=['A','B'])))
+        record=self.previous/'preparation.json'
+        record.write_text(json.dumps(dict(free_population_parameters=1,starting_orbit_weights=[.37,.63],
+            orbits=dict(index_base=0,orbit_index=[0,1],occupancy_map=[[1.,0.],[0.,1.]]),
+            generated_sha256={source.name:job.digest(source)})))
+        native=dict(preview(),preparation_sha256=job.digest(record))
+        with patch.object(job.subprocess,'run',return_value=subprocess.CompletedProcess([],0,json.dumps(native),'')):
+            result=job.inspect_workflow(self.manifest,self.previous,'prepared')
+            self.assertEqual(result['occupancy_information'],dict(rank=1,undetermined=0))
+            for path in (record,source):
+                original=path.read_bytes()
+                path.write_bytes(original+b' ')
+                with self.assertRaisesRegex(ValueError,'changed during preview'):
+                    job.inspect_workflow(self.manifest,self.previous,'prepared')
+                path.write_bytes(original)
+
     def test_active_partial_and_failed_audit_not_hidden(self):
         with patch.object(job.subprocess,'run',return_value=subprocess.CompletedProcess([],1,'','Source family is active, partial or failed')):
             with self.assertRaisesRegex(ValueError,'active, partial or failed'):
@@ -117,6 +135,9 @@ class PreparedDialog(unittest.TestCase):
             self.assertIn('they will be reused' if verified else 'NOT RUN or QM-verified',text)
             self.assertNotIn('+/-',text)
         self.assertFalse(d.start.isEnabled());d.confirm.setChecked(True);self.assertTrue(d.start.isEnabled())
+        d.show_preview(dict(preview(),free_population_parameters=2,occupancy_information=dict(rank=1,undetermined=1)))
+        self.assertIn('constrain 1 of 2',d.summary.toPlainText())
+        self.assertIn('Different joint populations',d.summary.toPlainText())
         d.show_preview(preview(can_start=False));self.assertFalse(d.start.isEnabled())
         d.previous.setText('/different');self.assertFalse(d.confirm.isChecked())
     def test_handoff_is_explicit_and_requires_fresh_verification(self):

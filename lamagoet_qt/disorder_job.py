@@ -13,6 +13,11 @@ import signal
 import subprocess
 import sys
 
+if __package__:
+    from .disorder_populations import occupancy_information
+else:  # Direct invocation of disorder_job.py.
+    from disorder_populations import occupancy_information
+
 
 def digest(path):
     h = hashlib.sha256()
@@ -124,6 +129,17 @@ def inspect_workflow(deployment_file, previous, source_mode='continue'):
                 result.get('self_consistent_HAR') is False and
                 result.get('initial_source_action') == ('reuse_verified' if verified else 'run_once'),
                 'No authoritative prepared source-state audit returned')
+        if 'preparation_sha256' in result:
+            record_path=previous/'preparation.json'
+            payload=record_path.read_bytes()
+            require(hashlib.sha256(payload).hexdigest()==result['preparation_sha256'],
+                    'Prepared input record changed during preview')
+            record=json.loads(payload)
+            source=(previous/'fullcell-sources.json').read_bytes()
+            require(hashlib.sha256(source).hexdigest()==record['generated_sha256']['fullcell-sources.json'] and
+                    record['free_population_parameters']==result['free_population_parameters'],
+                    'Prepared population inputs changed during preview')
+            result['occupancy_information']=occupancy_information(record,json.loads(source))
         result['can_continue']=result['can_start']
     else:
         require(result.get('verified') is True, 'No authoritative native preview returned')

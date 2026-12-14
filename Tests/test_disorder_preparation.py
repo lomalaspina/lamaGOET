@@ -19,6 +19,41 @@ def summary():
         fit_plan='/new/fit-plan.json',limitations=['Explicit neutral molecular RHF only'])
 
 
+class PopulationInformation(unittest.TestCase):
+    def audit(self, labels, rows):
+        from lamagoet_qt.disorder_populations import occupancy_information
+        count = max(labels)+1
+        info = dict(orbit_index=labels, index_base=0, occupancy_map=[
+            [sum(row[i] for i,o in enumerate(labels) if o==j)/labels.count(j)
+             for j in range(count)] for row in rows])
+        record = dict(free_population_parameters=count-1, starting_orbit_weights=[1/count]*count,
+                      orbits=info)
+        return occupancy_information(record, dict(membership=[[bool(v) for v in row] for row in rows],
+                                                   site_labels=list(range(len(rows)))))
+
+    def test_complement_and_symmetry_fixed(self):
+        methyl = [[1,0]]*4+[[0,1]]*4+[[1,1]]
+        self.assertEqual(self.audit([0,1],methyl),dict(rank=1,undetermined=0))
+        self.assertEqual(self.audit([0,0],methyl),dict(rank=0,undetermined=0))
+
+    def test_full_joint_states_with_and_without_symmetry_exchange(self):
+        sites = [[1,1,0,0],[0,0,1,1],[1,0,1,0],[0,1,0,1]]
+        self.assertEqual(self.audit([0,1,2,3],sites),dict(rank=2,undetermined=1))
+        self.assertEqual(self.audit([0,1,1,2],sites),dict(rank=1,undetermined=1))
+        # The dependent orbit may have size two.
+        self.assertEqual(self.audit([0,2,2,1],sites),dict(rank=1,undetermined=1))
+
+    def test_nonbinary_orbit_sizes_and_malformed_record(self):
+        sites = [[1,0,0,0,1,0],[0,1,0,1,0,0],[0,0,1,0,0,1]]
+        self.assertEqual(self.audit([0,1,1,2,2,2],sites),dict(rank=1,undetermined=1))
+        self.assertEqual(self.audit([0,1,1,2,2,2],sites+[[0,0,0,1,0,0]]),dict(rank=2,undetermined=0))
+        from lamagoet_qt.disorder_populations import occupancy_information
+        with self.assertRaisesRegex(ValueError,'Inconsistent'):
+            occupancy_information(dict(orbits=dict(orbit_index=[0,0],index_base=0,occupancy_map=[[1.]]),
+                starting_orbit_weights=[1.],free_population_parameters=0),
+                dict(membership=[[True,False]],site_labels=['H1']))
+
+
 class Preparation(unittest.TestCase):
     def setUp(self):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
@@ -98,6 +133,9 @@ class PreparationDialog(unittest.TestCase):
         d.show_result(summary());self.assertFalse(d.prepare.isEnabled())
         text=d.summary.toPlainText();self.assertIn('NOT RUN',text);self.assertIn('No fitted parameters or ESDs',text)
         self.assertNotIn('+/-',text);self.assertIn('Independent group-population parameters: 0',text)
+        d.show_result(dict(summary(),free_population_parameters=2,occupancy_information=dict(rank=1,undetermined=1)))
+        self.assertIn('constrain 1 of 2',d.summary.toPlainText())
+        self.assertIn('Different joint populations',d.summary.toPlainText())
         d.output.setText('/different');self.assertFalse(d.confirm.isChecked());self.assertIsNone(d.result)
         d.close();d.deleteLater();self.app.sendPostedEvents(None,QEvent.Type.DeferredDelete);self.app.processEvents()
     def test_completed_source_claim_not_accepted_as_preparation(self):

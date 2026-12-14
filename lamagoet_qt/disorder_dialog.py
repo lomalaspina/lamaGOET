@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from .disorder_populations import occupancy_lines
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QFileDialog, QSpinBox, QPlainTextEdit,
@@ -147,6 +148,7 @@ class DisorderHarDialog(QDialog):
             action=('Completed initial sources verified; they will be reused.' if data['source_QM_verified'] else
                     'Initial sources are NOT RUN or QM-verified. Starting will calculate each representative once.')
             lines=[f"Prepared QM representatives: {data['QM_representatives']}; independent population parameters: {data['free_population_parameters']}",
+                *occupancy_lines(data),
                 'Integer electrons per representative: '+', '.join(map(str,data['electrons_per_representative'])),
                 'Starting orbit weights: '+', '.join(f'{p:.8g}' for p in data['starting_orbit_weights']),
                 '',action,'No fitted parameters, ESDs or structural-rank claim from preparation.',
