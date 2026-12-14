@@ -482,9 +482,35 @@ in embedded text are not followed.
 The AFIX table contains the parent, H labels, `mn` code, defining heavy
 neighbours, X-H length and H/parent Uiso multiplier. In SHELXL notation, `m`
 specifies geometry and `n` the refinement mode. This molecular route currently
-implements **13, 23, 43, 93, 137, 147 and 163**, not just methyl, but **not every SHELXL code**.
+implements **13, 23, 33, 43, 93, 137, 147 and 163**, not just methyl, but **not every SHELXL code**.
 Other codes remain visible for inspection and are refused if selected for
 activation. Heavy-atom rigid-group codes are not reinterpreted as H riding.
+
+**AFIX 33** gives a staggered methyl group with no adjustable torsion.
+Use a deployment listing 33 in its supported AFIX codes. Select the methyl
+carbon C as parent and supply three existing H labels. Under **Heavy references**
+enter **X first, Y second**: X is bonded to C, and X–Y is the shortest other
+bond from X in the selected configuration, as in the
+[SHELXL AFIX definition](https://shelx.uni-goettingen.de/shelxl_html.php).
+Supply the C–H length and H/parent Uiso multiplier. The program retains the
+specified reference identities; it does not search for or switch the shortest
+bond. Both heavy references must coexist with the methyl group.
+
+For unwrapped positions $c,x,y$, let $e=(c-x)/\lVert c-x\rVert$ and let $t$
+be the **negative** unit projection of $y-x$ onto the plane normal to $e$.
+The three H positions, with $\theta_j=2\pi j/3$ for $j=0,1,2$, are
+
+$$
+h_j=c+\frac{l}{3}\left[e+\sqrt{8}
+  \left(t\cos\theta_j+(e\times t)\sin\theta_j\right)\right].
+$$
+
+One H therefore lies opposite Y when viewed down X–C. All six assignments
+of H labels are compared to the supplied coordinates. A tie, a collinear
+reference or incompatible site symmetry stops the calculation. The native
+model differentiates the geometry with respect to C, X and Y in each trial;
+it is not a parent-only translation. Use **137** for a rotating methyl with
+an existing H direction instead. Code 33 cannot be used without a suitable Y.
 
 **AFIX 93** defines a terminal planar $X=CH_2$ or $X=NH_2^+$ group, following
 the geometry described in the [SHELXL AFIX manual](https://shelx.uni-goettingen.de/shelxl_html.php).

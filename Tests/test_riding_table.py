@@ -54,9 +54,26 @@ class TableTests(unittest.TestCase):
         self.assertEqual(len(a),5);self.assertEqual(len(g),1);self.assertEqual(g[0]['code'],137)
         self.assertEqual(g[0]['parent'],'C1');self.assertEqual(g[0]['hydrogens'],['H1','H2','H3'])
         self.assertEqual(len(w),2)
-        for code in (13,23,43,93,137,147,163):self.assertIn('Supported',afix_description(code))
-        for code in (14,24,33,83,94,97,98,123,143,153,164,167,168,169,65):self.assertIn('Not implemented',afix_description(code))
+        for code in (13,23,33,43,93,137,147,163):self.assertIn('Supported',afix_description(code))
+        for code in (14,24,83,94,97,98,123,143,153,164,167,168,169,65):self.assertIn('Not implemented',afix_description(code))
         self.assertIn('Rigid-group pivot',afix_description(66))
+    def test_staggered_methyl_explicit_references(self):
+        recipe=general_recipe()
+        full=recipe['fullcell']
+        full['site_labels'].append('N1');full['atomic_numbers'].append(7)
+        full['fractional_sites'].append([.1,.2,.4])
+        with tempfile.TemporaryDirectory() as t:
+            path=Path(t)/'model.cif';cif(path,RES.replace('AFIX 137','AFIX 33'))
+            row=read_cif_inventory(path)['rows'][0]
+            self.assertEqual(row['afix'],33);self.assertIn('shortest',afix_description(33))
+            row['neighbors']=['O1','N1']
+            riding=update_explicit_recipe(recipe,[row],allow_new=True)['fit_options']['riding']
+            self.assertEqual(riding['groups'][0],dict(parent='C1',hydrogens=['H1','H2','H3'],
+                neighbors=['O1','N1'],geometry=3,mode=3,bond_length_A=1.09,Uiso_multiplier=1.5))
+            for change in (dict(parent='O1',neighbors=['C1','N1']),dict(neighbors=['O1']),dict(afix=37)):
+                with self.assertRaises(ValueError):
+                    update_explicit_recipe(recipe,[dict(row,**change)],allow_new=True)
+
     def test_inventory_embedded_identity_and_geometry(self):
         with tempfile.TemporaryDirectory() as t:
             path=Path(t)/'model.cif';cif(path);before=path.read_bytes();d=read_cif_inventory(path)

@@ -13,7 +13,7 @@ import math
 from pathlib import Path
 import re
 
-SUPPORTED={13:(1,3),23:(2,2),43:(1,2),93:(2,2),137:(3,1),147:(1,1),163:(1,1)}
+SUPPORTED={13:(1,3),23:(2,2),33:(3,2),43:(1,2),93:(2,2),137:(3,1),147:(1,1),163:(1,1)}
 GEOMETRY={0:'No idealization',1:'Tertiary CH',2:'Methylene CH2',3:'Staggered methyl',
   4:'Aromatic CH / amide NH',5:'Pentagonal rigid group',6:'Hexagonal rigid group',
   7:'Hexagonal rigid group (reserved)',8:'Hydroxyl, H-bond orientation',9:'Terminal planar CH2 / NH2',
@@ -30,6 +30,7 @@ def afix_description(code):
     shape=GEOMETRY.get(m,'User FRAG/FEND geometry' if m>16 else 'Unknown geometry')
     status='Supported in explicit molecular-disorder HAR' if code in SUPPORTED else 'Not implemented in this HAR route'
     roles=' References in order: bonded heavy atom, then its plane-defining substituent.' if code==93 else ''
+    if code==33:roles=' Staggered CH3. In order: bonded heavy X, then Y on the shortest other X bond. No free torsion.'
     if code==147:roles=' Oxygen parent, one H and one bonded heavy reference. Existing H sets the initial rotation.'
     return f'{shape}; {MODES[n]}. {status}.'+roles
 
@@ -197,6 +198,10 @@ def update_explicit_recipe(recipe,rows,allow_new=False):
         selected_h.update(row['hydrogens'])
         for key in ('bond_length_A','Uiso_multiplier'):
             if type(row[key]) not in (int,float) or not math.isfinite(row[key]) or row[key]<=0:raise ValueError('Positive explicit '+key+' required')
+        if code==33 and 'fullcell' in output:
+            atoms=_full_site_identities(output)
+            if atoms.get(row['parent'])!=6 or any(atoms.get(a,0)<=1 for a in row['neighbors']):
+                raise ValueError('AFIX33 requires a carbon parent and two ordered heavy references')
         if code==147 and 'fullcell' in output and _full_site_identities(output).get(row['parent'])!=8:
             raise ValueError('AFIX147 requires an oxygen parent')
         if not matches:

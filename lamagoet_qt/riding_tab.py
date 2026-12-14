@@ -18,7 +18,7 @@ class RidingTab(QWidget):
           'Read the loaded CIF (including embedded .res), then review/edit groups. '
           'This tab does not change the ordinary HAR “Ride on bonded parent” option. '
           'Apply writes a NEW explicit molecular-disorder recipe; native preflight is still required. '
-          'Currently enabled: 13, 23, 43, 93, 137, 147 (rotating O–H), 163. For 93, references are ordered: bonded heavy atom, '
+          'Currently enabled: 13, 23, 33, 43, 93, 137, 147 (rotating O–H), 163. For 93, references are ordered: bonded heavy atom, '
           'then its plane-defining substituent. Other codes are retained for inspection, not substituted.')
         note.setWordWrap(True);layout.addWidget(note)
         buttons=QHBoxLayout();layout.addLayout(buttons)
@@ -28,7 +28,7 @@ class RidingTab(QWidget):
         self.table=QTableWidget(0,8)
         self.table.setHorizontalHeaderLabels(['Use','Parent','Attached H labels','AFIX mn','Heavy references',
           'X–H (Å)','Uiso multiplier','Definition / status'])
-        self.table.horizontalHeaderItem(4).setToolTip('AFIX93: bonded heavy atom FIRST, then a substituent on that atom defining the plane. '
+        self.table.horizontalHeaderItem(4).setToolTip('AFIX33: bonded heavy X, then Y on the shortest other X bond. AFIX93: bonded heavy atom FIRST, then a substituent on that atom defining the plane. '
           'Other supported codes: explicit bonded heavy neighbours. Order and source images are preserved.')
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
