@@ -614,8 +614,9 @@ with the structural and shape parameters, profiling the common scale.
 The ordinary convergence and rank tests still apply. These opt-in fits
 require an interior solution for a conventional covariance: zero fraction,
 an unresolved shape boundary or rank loss does not certify a usable
-uncertainty. The monochromatic special-position boundary solver is not
-used to certify a two-wavelength fit. This option does not enable XCW,
+uncertainty. A [certified fourfold shared-U boundary](shared-u-mixture-adp.md#continuing-har-at-a-fourfold-symmetry-boundary)
+on F can use conditional tangent uncertainties with both wavelengths;
+this is not an ordinary full-parameter covariance. This option does not enable XCW,
 XWR, Flack estimation or fixed-parameter evaluation with a refined fraction.
 
 Read `lambda_half_fraction` in the model summary and its uncertainty

@@ -180,7 +180,8 @@ def fit(opts, exe, root, step, cycle, density, remaining):
             raise ValueError('Working reflections, observations or sigmas changed between HAR cycles')
         shift = cycle_shift(previous, state)
         delta = abs(energy-info['energy'])
-        converged = shift['max_shift_over_esd'] <= float(opts['CONVTOL']) and delta <= float(opts['CONVTOLE'])
+        converged = (not shift.get('face_changed') and
+                     shift['max_shift_over_esd'] <= float(opts['CONVTOL']) and delta <= float(opts['CONVTOLE']))
     archive.mkdir()
     prefix = archive/f'{cycle}.{job}'
     # Only the next fit receives local U; the normal result CIF carries total U.
@@ -206,7 +207,10 @@ def fit(opts, exe, root, step, cycle, density, remaining):
     if converged:
         _save(root/'converged.json', result)
     detail = ('first density; another cycle required' if shift is None else
+              'symmetry boundary changed; another cycle required' if shift.get('face_changed') else
               f"max shift/esd={shift['max_shift_over_esd']:.8g}, |delta E|={delta:.8g} Eh")
+    if state.provenance.get('uncertainty') == 'conditional_fourfold_tangent':
+        detail += '; conditional fourfold tangent only (no ESDs normal to boundary)'
     family = 'multi-harmonic' if angular else 'positive'
     line = f'Joint {family} HAR {cycle} using CRYSTAL density {density}: {detail}. Results: {folder}'
     print(line)

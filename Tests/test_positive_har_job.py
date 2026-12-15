@@ -181,6 +181,40 @@ class TestPositiveHar(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _geometry(path)
 
+    def test_boundary_restart_implicit_fortran_exponent(self):
+        from lamagoet_qt.positive_cycle import _restart_values
+        raw = '-2.83002573506004566-100 1.10000000000000000E+00'
+        self.assertEqual(list(map(float,_restart_values(raw))), [-2.83002573506004566e-100,1.1])
+        with self.assertRaises(ValueError):
+            float(_restart_values('1.0-10')[0])
+
+    def test_conditional_fourfold_shift_and_face_transition(self):
+        from lamagoet_qt.positive_cycle import _fourfold_normals
+        r = np.array([[0,-1,0],[1,0,0],[0,0,1]])
+        ops = [np.linalg.matrix_power(r,i) for i in range(4)]
+        data = dict(site_rotations=ops+[-v for v in ops], shape_parameters=[0,0,.07,0])
+        fields = dict(population_quartic_1='M1 1', mixed_quartic_1='M1 -1.5', fourfold_quartic_1='M1 1')
+        self.assertEqual(_fourfold_normals(fields,1,'M1',data),[0,1,3])
+        with self.assertRaisesRegex(ValueError,'coupled'):
+            _fourfold_normals(fields | dict(mixed_quartic_1='M1 -2'),1,'M1',data)
+        with self.assertRaisesRegex(ValueError,'label'):
+            _fourfold_normals(fields,1,'M2',data)
+        j = np.array([[1.],[1e-16]])
+        cov = np.zeros((4,4))
+        cov[:2,:2] = j @ j.T
+        cov[3,3] = .25
+        s = PositiveCycle([], [], np.zeros(4), cov, np.eye(3), [], [], '',
+                          {'normal_shape_indices_zero_based':[0]}, j)
+        step = replace(s,parameters=np.array([.1,1e-17+2e-20,0,.25]))
+        self.assertAlmostEqual(cycle_shift(s,step)['max_shift_over_esd'],.5)
+        with self.assertRaisesRegex(ValueError,'structural constraints'):
+            cycle_shift(s,replace(step,parameters=np.array([.1,1e-10,0,.25])))
+        with self.assertRaisesRegex(ValueError,'zero-variance'):
+            cycle_shift(s,replace(step,parameters=np.array([.1,1e-17,.01,.25])))
+        transition = cycle_shift(s,replace(step,provenance={}))
+        self.assertTrue(transition['face_changed'])
+        self.assertIsNone(transition['max_shift_over_esd'])
+
     def test_gui_tracks_job_not_separate_selector(self):
         from PySide6.QtWidgets import QApplication
         from lamagoet_qt.curved_controls import CurvedControls

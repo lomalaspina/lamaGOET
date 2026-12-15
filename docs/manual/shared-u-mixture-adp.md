@@ -385,14 +385,43 @@ residual, even when the first derivatives in those directions are zero.
 At a 4/m site with equal populations on the axis, it also checks fourth-order
 changes in the loss as the separation and populations vary together.
 
-Check `positive.summary` before starting another cycle. The status
-`constrained_converged` means the fit converged for the **current density**
-at a symmetry boundary. You can inspect the cloud and calculated factors,
-but Tonto does not write ordinary ESDs or `positive.har_geometry` for this
-case. lamaGOET stops before another SCF. Restarting the same HAR from the
-display CIF does not remove that limitation: it contains total U, not the
-local Gaussian U. An outer HAR requires an interior `converged` result
-with its joint uncertainty and geometry files.
+#### Continuing HAR at a fourfold symmetry boundary
+
+Check `positive.summary` first. The status `constrained_converged`
+means the fit converged for the **current density**, not that HAR is over.
+For a shared-U mixture on F with sigma weights, a certified fourfold
+boundary can pass to the next SCF, including when both extinction and
+λ/2 are refined. Look for `exported_conditional_fourfold_tangent`,
+`positive.tangent.json` and `positive.har_geometry`. The runner checks the
+site, rank, curvature, atom identities and restart before continuing.
+An unverified boundary or an ordinary rank failure is not accepted.
+
+For example, the two transverse separation components on a fourfold axis
+can have zero first derivatives. At a 4/m site with equal populations the
+population logit also has zero first derivative. An ordinary ESD for any
+of these would be misleading. Their shape ESDs are **null**, not zero.
+Tonto still tests whether moving away from that solution improves the fit
+on every density. No atom or population is fixed for the next refinement.
+
+The uncertainty is conditional on remaining on the same symmetry boundary.
+Let $J_T$ be the weighted, unprofiled design restricted to the estimable
+directions, including scale and any refined extinction and λ/2 columns.
+With $M_T$ mapping those directions to the reported coordinates, Tonto uses
+
+$
+ C_T = \mathrm{GoF}^2 M_T (J_T^{\mathsf{T}}J_T)^{-1} M_T^{\mathsf{T}}.
+$
+
+The implementation uses a full-rank SVD, not normal-matrix inversion.
+The GoF retains the original nominal parameter count. Zero rows in the
+padded matrix for excluded directions are placeholders. Total-U propagation
+includes the local-U/shape cross terms. These uncertainties describe local
+precision **within** the boundary, not confidence limits on leaving it.
+
+For a new launch, choose an unused output directory and the original
+harmonic input CIF. During HAR the runner supplies the exact local-U
+restart and updated geometry automatically. Never restart from
+`positive.cif`: it contains total U, not the local Gaussian U.
 
 There is no automatic switch to another target or to a fit with extinction
 disabled. Becker–Coppens extinction, SHELXL weights on F, fixed evaluation
@@ -447,8 +476,10 @@ An inner fit alone does not establish HAR convergence. The runner requires
 at least two fitted densities, unchanged working observations and sigmas,
 and both the maximum parameter shift/ESD and the absolute SCF energy change
 within the job thresholds. Look for `converged.json` at the result root.
-A failed, rank-deficient or active-boundary fit cannot supply this interior
-covariance handoff. Small unrestricted H/He tests with synthetic intensities
+A change of symmetry boundary always requires another density before a
+shift test can establish convergence. On the same boundary, shifts use
+the conditional tangent covariance. A failed or rank-deficient tangent
+fit stops the job. Small unrestricted H/He tests with synthetic intensities
 exercise the interface; they do not establish identifiability in a measured
 metal complex.
 

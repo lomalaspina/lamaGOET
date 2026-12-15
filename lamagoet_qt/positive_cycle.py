@@ -1,7 +1,7 @@
 """Joint positive-ADP HAR handoff. Never use display (total) U as local U."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 from pathlib import Path
@@ -44,6 +44,7 @@ class PositiveCycle:
     fragment: list[Atom]
     local_cif: str
     provenance: dict
+    structural_jacobian: np.ndarray | None = None
 
     def xyz(self, *, crystal):
         """CRYSTAL reads fractional ASU; molecular programs read Cartesian Å."""
@@ -160,6 +161,46 @@ def _digest(path):
     return digest.hexdigest()
 
 
+def _restart_values(line):
+    # Fortran ES26.17 omits E for a three-digit exponent. Do not discard
+    # small nonzero entries or accept malformed, truncated fields.
+    return [re.sub(r'^([+-]?\d\.\d{17})([+-]\d{3})$', r'\1E\2', token)
+            for token in line.split()]
+
+
+def _fourfold_normals(summary, i, label, data):
+    """Recover the analytic normal directions; never infer them from small ESDs."""
+    rot = _finite(data['site_rotations'])
+    turn = np.array([[0,-1,0],[1,0,0],[0,0,1]])
+    orbit = [np.linalg.matrix_power(turn, j) for j in range(4)]
+    if len(rot) == 8:
+        orbit += [-r for r in orbit]
+    if len(rot) not in (4,8) or not all(any(np.max(np.abs(r-s)) < 1e-12 for s in rot) for r in orbit):
+        return []
+    x, y, _, logit = _finite(data['shape_parameters'], (4,))
+    axial = x == y == 0
+    balanced = len(rot) == 8 and logit == 0
+
+    def coefficient(name):
+        tag, raw = summary[f'{name}_{i}'].split()
+        if tag != label or not np.isfinite(float(raw)):
+            raise ValueError('Incorrect fourfold certificate label or value')
+        return float(raw)
+
+    if axial and balanced:
+        a = coefficient('population_quartic')
+        b = coefficient('mixed_quartic')
+        c = coefficient('fourfold_quartic')
+        if min(a,c) <= 1e-9 or b+2*np.sqrt(a*c) <= 1e-9:
+            raise ValueError('Invalid coupled fourfold minimum certificate')
+    elif axial:
+        if logit == 0 or coefficient('fourfold_axis') <= 5e-10:
+            raise ValueError('Invalid fourfold transverse minimum certificate')
+    elif balanced and coefficient('equal_population') <= 1e-9:
+        raise ValueError('Invalid fourfold population minimum certificate')
+    return ([0,1] if axial else []) + ([3] if balanced else [])
+
+
 def read_accepted_cycle(directory, source_cif, *, crystal23=False):
     folder = Path(directory)
     summary = {}
@@ -171,8 +212,19 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
     accepted = dict(status='converged', electronic_source='current_har',
                     electronic_model='fixed_static_electronic_density', har_geometry='positive.har_geometry',
                     uncertainty_status='exported_joint_frozen_weight_approximation')
+    tangent = summary.get('status') == 'constrained_converged'
+    cov_file = 'positive.uncertainty.json'
+    restart_header = 'TONTO_MULTI_POSITIVE_ADP_RESTART_V1'
+    if tangent:
+        accepted.update(status='constrained_converged', model='mixture', least_squares_target='f',
+                        origin_freedoms_explicitly_fixed='0',
+                        uncertainty_status='exported_conditional_fourfold_tangent')
+        cov_file = 'positive.tangent.json'
+        restart_header = 'TONTO_FOURFOLD_TANGENT_HAR_RESTART_V1'
+        if (folder/'positive.uncertainty.json').exists():
+            raise ValueError('Unexpected ordinary uncertainties on a symmetry boundary')
     if any(summary.get(k) != v for k, v in accepted.items()):
-        raise ValueError('Only an interior, converged current-density HAR fit can be continued')
+        raise ValueError('Only a certified interior or fourfold tangent current-density HAR fit can be continued')
     for k, bound in [('undamped_metric', 1e-9), ('relative_undamped_step', 1e-9), ('outer_weight_change', 1e-8)]:
         if not 0 <= float(summary[k]) < bound:
             raise ValueError('Missing HAR convergence certificate: ' + k)
@@ -180,7 +232,10 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
     labels = [a.label for a in reps]
     manifest = folder/'positive.model.json'
     index = json.loads(manifest.read_text())
-    unc = json.loads((folder/'positive.uncertainty.json').read_text())
+    unc = json.loads((folder/cov_file).read_text())
+    schema = 'tonto.fourfold-tangent-covariance' if tangent else 'tonto.multi-positive-adp-uncertainty'
+    normals = []
+    jacobian = None
     target = summary.get('least_squares_target', 'f2')
     exti = 'extinction_factor' in summary
     order = 'all atoms x y z local_U11 U22 U33 U12 U13 U23; target shape blocks; common intensity_scale'
@@ -200,8 +255,8 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
             raise ValueError('Missing interior HAR λ/2 estimate or uncertainty')
         _same(float(summary['lambda_half_fraction']), unc['lambda_half_fraction'], 'Inconsistent HAR λ/2 estimate')
     if (index.get('schema') != 'tonto.multi-positive-adp' or index.get('joint_refinement') is not True
-            or index.get('fit_status') != 'converged' or unc.get('version') != 1
-            or unc.get('schema') != 'tonto.multi-positive-adp-uncertainty'
+            or index.get('fit_status') != summary['status'] or unc.get('version') != 1
+            or unc.get('schema') != schema
             or unc.get('atom_labels') != labels or index.get('electronic_model') != summary['electronic_model']
             or unc.get('parameter_order') != order):
         raise ValueError('Unsupported model, covariance or atom ordering')
@@ -210,10 +265,10 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
             or len(children) != int(summary['independent_targets'])):
         raise ValueError('Joint HAR targets and covariance differ')
     targets, shapes, units, counts = [], [], [], []
-    files = ['positive.' + name for name in ('summary', 'har_geometry', 'model.json', 'uncertainty.json',
+    files = [cov_file] + ['positive.' + name for name in ('summary', 'har_geometry', 'model.json',
                                               'cif', 'factors', 'fcf', 'restart')]
     restart = (folder/'positive.restart').read_text().splitlines()
-    if (restart[0] != 'TONTO_MULTI_POSITIVE_ADP_RESTART_V1' or int(restart[1]) != len(children)
+    if (restart[0] != restart_header or int(restart[1]) != len(children)
             or len(restart) != len(children)+2):
         raise ValueError('Invalid joint HAR restart')
     for i, (label, path) in enumerate(children, 1):
@@ -225,9 +280,31 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
         data = cloud.data
         model = {'tonto.shared-u-mixture-adp':'mixture',
                  'tonto.independent-overtone-adp':'independent_overtone'}[data['schema']]
-        if (model != summary['model'] or data['target_label'] != label or data['fit_status'] != 'converged'
+        if (model != summary['model'] or data['target_label'] != label or data['fit_status'] != summary['status']
                 or data['electronic_model'] != summary['electronic_model']):
             raise ValueError('Wrong HAR target model or density')
+        if tangent:
+            normals.extend(len(shapes)+j for j in _fourfold_normals(summary, i, label, data))
+            lines = (folder/restart[i+1]).read_text().splitlines()
+            if lines[0] != 'TONTO_POSITIVE_ADP_RESTART_V1' or lines[2] != summary['status']:
+                raise ValueError('Boundary restart status mismatch')
+            na, kind, dim, count, idx, nr, nc, nop, ns = map(int, lines[3].split())
+            if ((na,kind,dim,count,idx) != (len(reps),1,0,4,labels.index(label)+1)
+                    or not 0 < ns <= 9*na or min(nr,nc,nop) < 1
+                    or len(lines) != 8+nr*nop+10*na):
+                raise ValueError('Invalid fourfold restart dimensions or target')
+            if jacobian is None:
+                jacobian = _finite([_restart_values(v) for v in lines[-9*na:]], (9*na,ns))
+                jacobian *= np.tile([BOHR]*3+[BOHR**2]*6,na)[:,None]
+                if np.linalg.matrix_rank(jacobian) != ns:
+                    raise ValueError('Dependent structural constraints in fourfold restart')
+                common_restart = lines[5:]
+            elif lines[5:] != common_restart:
+                raise ValueError('Boundary restart children do not share a structural state')
+            stored = _finite(_restart_values(lines[4]), (5,))
+            stored[1:4] *= BOHR
+            _same(stored, [float(summary['intensity_scale']), *data['shape_parameters']],
+                  'Boundary restart scale or shape mismatch')
         atom = reps[labels.index(label)]
         _same(cloud.direct, direct, 'Cloud and restart cells differ')
         _same(cloud.mean, atom.xyz, 'Cloud and restart means differ')
@@ -273,7 +350,25 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
         raise ValueError('Nonzero covariance with a fixed HAR parameter')
     if np.any(np.diag(covariance) < 0):
         raise ValueError('Negative HAR parameter variance')
-    _same(np.sqrt(np.diag(covariance)[9*len(reps):]), [*unc['shape_parameter_esds'], *nuisance_esds],
+    rank = int(summary['parameters_including_scale'])
+    shape_esds = list(unc['shape_parameter_esds'])
+    if tangent:
+        rank -= len(normals)
+        if (not normals or len(shape_esds) != len(shapes)
+                or [i for i,x in enumerate(shape_esds) if x is None] != normals
+                or int(summary['tangent_parameters_including_scale']) != rank
+                or rank != jacobian.shape[1]+len(shapes)-len(normals)+len(nuisance)
+                or unc['tangent_rank'] != rank or not 1e-10 < float(unc['scaled_design_rank_ratio']) <= 1
+                or not 0 < float(summary['GoF']) < np.inf):
+            raise ValueError('Inconsistent fourfold tangent rank or normal coordinates')
+        _same(unc['gof'], float(summary['GoF']), 'Inconsistent conditional covariance scale')
+        for i in normals:
+            if np.any(covariance[9*len(reps)+i] != 0):
+                raise ValueError('Covariance present for a nonregular direction')
+            shape_esds[i] = 0.0  # padding only, never exposed as an ESD
+        if any(not e > 0 for i,e in enumerate(shape_esds) if i not in normals):
+            raise ValueError('Missing conditional tangent uncertainty')
+    _same(np.sqrt(np.diag(covariance)[9*len(reps):]), [*shape_esds, *nuisance_esds],
           'Invalid joint parameter uncertainties')
     source = gemmi.cif.read_file(str(source_cif)).sole_block()
     display = gemmi.cif.read_file(str(folder/'positive.cif')).sole_block()
@@ -293,9 +388,12 @@ def read_accepted_cycle(directory, source_cif, *, crystal23=False):
         provenance.update(least_squares_target=target, refine_extinction=exti)
     if dual:
         provenance['refine_lambda_half'] = True
-    state = PositiveCycle(labels, targets, p, covariance, direct, asu, fragment, local, provenance)
+    if tangent:
+        provenance.update(uncertainty='conditional_fourfold_tangent',
+                          normal_shape_indices_zero_based=normals, tangent_rank=rank)
+    state = PositiveCycle(labels, targets, p, covariance, direct, asu, fragment, local, provenance, jacobian)
     diagnostic = joint_shift(state, state)
-    if diagnostic['covariance_rank'] != int(summary['parameters_including_scale']):
+    if diagnostic['covariance_rank'] != rank:
         raise ValueError('Joint HAR covariance rank differs from independent parameter count')
     return state
 
@@ -312,6 +410,28 @@ def cycle_shift(previous, current):
                 for a in state.asymmetric + state.fragment]
     if identity(previous) != identity(current):
         raise ValueError('Positive HAR atom mapping or refinement constraints changed')
+    before = previous.provenance.get('normal_shape_indices_zero_based', [])
+    after = current.provenance.get('normal_shape_indices_zero_based', [])
+    if before != after:
+        # No common local covariance for a transition. Both states have
+        # passed their own native tests. Require another independent cycle.
+        return dict(face_changed=True, max_shift_over_esd=None, outer_convergence_claim=False)
+    if after:
+        # Reconstruct the structural shift in Tonto's native independent
+        # coordinates. Cartesian expansion of a symmetry-forbidden U13, for
+        # example, can carry sin/cos roundoff in both the mean and its ESD.
+        # Reject non-roundoff discrepancies; never project a shape or alter C.
+        j = current.structural_jacobian
+        _same(previous.structural_jacobian, j, 'Boundary HAR structural constraints changed', atol=1e-12)
+        delta = current.parameters-previous.parameters
+        raw = delta[:len(j)]
+        reduced, _, rank, _ = np.linalg.lstsq(j, raw, rcond=None)
+        structural = j @ reduced
+        scale = np.maximum(1., np.abs(current.parameters[:len(j)]))
+        if rank != j.shape[1] or np.any(np.abs(structural-raw) > 64*np.finfo(float).eps*scale):
+            raise ValueError('Boundary HAR shift violates structural constraints')
+        delta[:len(j)] = structural
+        return joint_shift(replace(previous, parameters=np.zeros_like(delta)), replace(current, parameters=delta))
     return joint_shift(previous, current)
 
 
