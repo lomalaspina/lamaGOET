@@ -108,6 +108,36 @@ def _previous(folder, reader=read_accepted_cycle):
     return accepted, state
 
 
+def _fit_failure(folder, model, cycle, exc):
+    """A stopped native fit is not an accepted cycle, even if it wrote a CIF."""
+    summary = folder/(model+'.summary')
+    diagnostic = folder/'process.log'
+    detail = ('time limit exceeded' if isinstance(exc, subprocess.TimeoutExpired)
+              else f'Tonto exit status {exc.returncode}')
+    try:
+        if summary.is_file() and not summary.is_symlink() and summary.stat().st_size <= 65536:
+            fields = {}
+            for line in summary.read_text(errors='replace').splitlines():
+                parts = line.split(maxsplit=1)
+                if len(parts) == 2:
+                    fields[parts[0]] = parts[1]
+            if fields.get('status') == 'not_converged':
+                diagnostic = summary
+                reason = fields.get('reason', 'not converged')
+                if reason.isprintable():
+                    detail += ': '+reason[:320]
+                for key, label in [('undamped_metric', 'undamped metric'),
+                                   ('relative_undamped_step', 'relative step')]:
+                    if key in fields:
+                        value = float(fields[key])
+                        if math.isfinite(value):
+                            detail += f'; {label}={value:.4g}'
+    except (OSError, ValueError):
+        pass
+    return (f'Tonto cycle {cycle} not accepted ({detail}). '
+            f'No next SCF was started. See {diagnostic.resolve()}')
+
+
 def _run_native(folder, exe, limit, gred, option='--positive-adp', *, save=False):
     env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
     if save:
@@ -126,7 +156,10 @@ def _run_native(folder, exe, limit, gred, option='--positive-adp', *, save=False
                 link.unlink()
 
 
-def fit(opts, exe, root, step, cycle, density, remaining):
+def fit(opts, exe, root, step, cycle, density, remaining, *, run=None):
+    # A pre-upgrade shell may still request fit-N. Never switch a live
+    # calculation to a different restart layout in the middle of its HAR.
+    numbered = run is not None
     job = opts['JOBNAME']
     angular = opts['CURVED_MODEL'] == 'free_surface'
     reader = read_periodic_angular if angular else read_accepted_cycle
@@ -136,11 +169,17 @@ def fit(opts, exe, root, step, cycle, density, remaining):
         raise ValueError(f'Existing Tonto cycle preserved: {archive}')
     previous = None
     if step > 1:
-        info, previous = _previous(root/f'fit-{step-1}', reader)
-        if info['converged'] or cycle != info['cycle']+1 or density != info['density_cycle']+1:
+        prior = Path(f'{cycle-1}.tonto_cycle.{job}') if numbered else root/f'fit-{step-1}'
+        if prior.is_symlink() or (numbered and json.loads((prior/'run.json').read_text()) != run):
+            raise ValueError('Previous Tonto cycle belongs to another run')
+        info, previous = _previous(prior, reader)
+        if (info['converged'] or step != info['step']+1 or cycle != info['cycle']+1
+                or density != info['density_cycle']+1):
             raise ValueError('Unexpected HAR cycle sequence')
-    folder = root/f'fit-{step}'
-    folder.mkdir()
+    folder = archive if numbered else root/f'fit-{step}'
+    folder.mkdir()  # exclusive; an interrupted fit has no accepted.json
+    if numbered:
+        _save(folder/'run.json', run)
     energy = _energy(Path(job+'.out'))
     inputs = _stage_input(folder, job)
     if previous is not None:
@@ -161,7 +200,16 @@ def fit(opts, exe, root, step, cycle, density, remaining):
     inputs['namelist'] = _digest(folder/'cycle.nml')
     _save(folder/'inputs.json', dict(inputs=inputs, density_cycle=density, cycle=cycle, energy=energy))
     extra = {'save': True} if opts.get('FACTOR_MODE') == 'save' else {}
-    _run_native(folder, exe, remaining, Path(job+'.GRED'), '--'+model+'-adp', **extra)
+    try:
+        _run_native(folder, exe, remaining, Path(job+'.GRED'), '--'+model+'-adp', **extra)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        message = _fit_failure(folder, model, cycle, exc)
+        try:
+            with Path(job+'.lst').open('a') as stream:
+                stream.write(message+'\n')
+        except OSError:
+            pass
+        raise RuntimeError(message) from exc
     if inputs['density'] != _digest(Path(job+'.GRED')):
         raise ValueError('Current GRED changed during the fit')
     state = reader(folder, folder/'input.cif', crystal23=True)
@@ -175,14 +223,15 @@ def fit(opts, exe, root, step, cycle, density, remaining):
     converged = False
     if previous is not None:
         a, b = (np.loadtxt(f/(model+'.factors'), usecols=(0,1,2,3,4))
-                for f in (root/f'fit-{step-1}', folder))
+                for f in (prior, folder))
         if not np.array_equal(a, b):
             raise ValueError('Working reflections, observations or sigmas changed between HAR cycles')
         shift = cycle_shift(previous, state)
         delta = abs(energy-info['energy'])
         converged = (not shift.get('face_changed') and
                      shift['max_shift_over_esd'] <= float(opts['CONVTOL']) and delta <= float(opts['CONVTOLE']))
-    archive.mkdir()
+    if not numbered:
+        archive.mkdir()
     prefix = archive/f'{cycle}.{job}'
     # Only the next fit receives local U; the normal result CIF carries total U.
     local = Path(str(prefix)+'.fractional.cif1')
@@ -205,7 +254,7 @@ def fit(opts, exe, root, step, cycle, density, remaining):
                   local_cif_sha256=_digest(local))
     _save(folder/'accepted.json', result)
     if converged:
-        _save(root/'converged.json', result)
+        _save((folder if numbered else root)/'converged.json', result)
     detail = ('first density; another cycle required' if shift is None else
               'symmetry boundary changed; another cycle required' if shift.get('face_changed') else
               f"max shift/esd={shift['max_shift_over_esd']:.8g}, |delta E|={delta:.8g} Eh")
@@ -227,13 +276,15 @@ def main():
     parser.add_argument('--step', type=int)
     parser.add_argument('--cycle', type=int)
     parser.add_argument('--density', type=int)
+    parser.add_argument('--run-json', help='Launch receipt from begin, held by the HAR shell')
     args = parser.parse_args()
     opts = load_job_options(args.options)
     validate_options(opts)
     if opts.get('CURVED_ELECTRONIC_SOURCE') != 'current_har' or opts.get('CURVED_MODEL') == 'off':
         raise ValueError('No joint current HAR job selected')
     exe = Path(shutil.which(args.tonto) or args.tonto).resolve(strict=True)
-    root = Path(opts['CURVED_OUTPUT'])
+    legacy_name = opts.get('CURVED_OUTPUT') or 'curved-refinement'
+    root = Path(legacy_name)
     binding = dict(job=opts['JOBNAME'], executable=str(exe), binary=_digest(exe), options=_digest(args.options))
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', binding['job']):
         raise ValueError('Use a simple job name for periodic positive HAR')
@@ -256,17 +307,30 @@ def main():
             raise ValueError('Update Tonto to support joint positive HAR against F² with extinction')
         if not angular and site_start_enabled(opts) and 'positive_adp_site_start_v1' not in result.stdout:
             raise ValueError('Update Tonto to support symmetry-aware positive HAR starting values')
-        root.mkdir()
-        _save(root/'run.json', dict(binding=binding, started=time.time()))
-        print(f'Joint positive HAR: current CRYSTAL density for every fit. Output: {root}')
+        # The first Tonto number isn't known until QC archive discovery.
+        # Retain the binding in the shell until then, not in a second tree.
+        print(json.dumps(dict(binding=binding, started=time.time()), allow_nan=False))
         return
-    run = json.loads((root/'run.json').read_text())
+    if None in (args.step, args.cycle, args.density):
+        raise ValueError('Need the HAR step, Tonto cycle and density number')
+    if args.run_json is None:
+        # Existing shells launched before the numbered layout only.
+        if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', legacy_name)
+                or root.is_symlink() or (root/'run.json').is_symlink()):
+            raise ValueError('Missing HAR launch receipt')
+        run = json.loads((root/'run.json').read_text())
+    else:
+        run = json.loads(args.run_json)
+    if (not isinstance(run, dict) or not isinstance(run.get('started'), (int, float))
+            or not 0 < run['started'] <= time.time()):
+        raise ValueError('Invalid HAR launch receipt')
     if run['binding'] != binding or not 1 <= args.step <= int(opts['MAXCYCLE']) or min(args.cycle, args.density) < 1:
         raise ValueError('Job configuration, executable or run bounds changed')
     remaining = int(opts['CURVED_JOB_TIMEOUT']) - (time.time()-run['started'])
     if remaining <= 0:
         raise ValueError('Joint HAR time limit reached; not converged')
-    fit(opts, exe, root, args.step, args.cycle, args.density, remaining)
+    fit(opts, exe, root, args.step, args.cycle, args.density, remaining,
+        run=run if args.run_json is not None else None)
 
 
 if __name__ == '__main__':

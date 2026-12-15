@@ -109,8 +109,10 @@ class PositiveOptionsTest(unittest.TestCase):
                 with patch('lamagoet_qt.curved_job.subprocess.run',return_value=help_result('--positive-adp')):
                     with self.assertRaisesRegex(ValueError,'validated joint'):prepare(p)
                 self.assertFalse((root/'curved-refinement').exists())
+                self.assertFalse((root/'1.tonto_cycle.my_job').exists())
                 with patch('lamagoet_qt.curved_job.subprocess.run',return_value=help_result('--positive-adp positive_adp_joint_targets_v1')):
                     out,rec=prepare(p)
+                self.assertEqual(out,root/'1.tonto_cycle.my_job')
                 self.assertEqual([t['target'] for t in rec['angular_targets']],['C1','C2'])
                 self.assertIn("target_labels(2)='C2'",(out/'positive.nml').read_text())
                 self.assertEqual((root/'data.hkl').read_text(),'1 2 3 -4 2\n')

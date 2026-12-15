@@ -270,6 +270,19 @@ def _check_start_tags(tags, value_for):
                          "the shape contribution. Choose the original harmonic CIF for a new fit.")
 
 
+def standalone_directory(o):
+    """Use an ordinary one-cycle archive unless a standalone job names its own."""
+    output = o.get("CURVED_OUTPUT")
+    if not output or output == "curved-refinement":
+        job = o["JOBNAME"]
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", job):
+            raise ValueError("Use a simple job name for the Tonto cycle folder")
+        return f"1.tonto_cycle.{job}"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", output):
+        raise ValueError("Standalone output must be a new simple subdirectory name")
+    return output
+
+
 def validate_options(o):
     """Validate scientific scope before writing any calculation files."""
     if o.get("CURVED_MODEL", "off") == "off":
@@ -297,9 +310,8 @@ def validate_options(o):
     for key, upper in (("CURVED_MAX_CYCLES", 10000), ("CURVED_TIME_LIMIT", 86400), ("CURVED_JOB_TIMEOUT", 604800)):
         if not 1 <= int(o[key]) <= upper:
             raise ValueError(f"{key} must be between 1 and {upper}")
-    output = o["CURVED_OUTPUT"]
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", output) or output in {".", ".."}:
-        raise ValueError("Multi-harmonic angular output must be a new simple subdirectory name")
+    if o.get("CURVED_ELECTRONIC_SOURCE") != "current_har":
+        standalone_directory(o)
     if o.get("TONTO_REFINEMENT_TARGET") == "f":
         if o.get("TONTO_WEIGHTING_SCHEME") != "sigma":
             raise ValueError("Refinement against F requires sigma(F) weights")
@@ -608,7 +620,7 @@ def prepare(option_path):
         basis = basis if basis.is_absolute() else root / basis
         if not basis.is_dir():
             raise ValueError("Missing Tonto basis library")
-    out = root / o["CURVED_OUTPUT"]
+    out = root / standalone_directory(o)
     out.mkdir()  # exclusive creation; never replace a previous fit
     shutil.copy2(cif, out / "geometry.cif")
     if reflections is None:

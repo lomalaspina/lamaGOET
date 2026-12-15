@@ -317,8 +317,9 @@ The runner verifies `--positive-adp` in the executable's help before creating
 the result directory. Missing capability is an error, never a fallback to
 ordinary ADPs. Jobs retain the chosen reflection, merging, dispersion and H
 settings. Standalone fits use one thread and a 10 GiB address-space limit.
-Choose a new result directory. The native solver is independent of the
-ordinary solver widget.
+Standalone fits default to `1.tonto_cycle.JOBNAME`. Choose a different
+standalone folder or job name to keep multiple trials. The native solver
+is independent of the ordinary solver widget.
 
 (positive-amplitudes)=
 ### Refinement against F or F² with extinction
@@ -465,17 +466,18 @@ refined mean positions. The next fit restores **local U** and shape from
 the exact restart. The display CIF contains **total U**; using it as the
 local tensor would count part of the motion twice.
 
-In the selected results directory, each `fit-N` contains the model-aware
-`positive.fcf`, `positive.cif`, cloud manifest, uncertainty and restart
-files. Use `positive.model.json` in the cloud viewer. N counts accepted
-fits from this launch, not earlier archived SCFs. Each `accepted.json`
-identifies the actual density and Tonto cycles. The archived fractional
-input is geometry for the next cycle, not the final reporting CIF.
+Open `positive.model.json` in `J.tonto_cycle.JOBNAME` with the cloud
+viewer. The same folder contains `positive.fcf`, `positive.cif`, the
+individual target files, uncertainties and exact restart data. Each
+`accepted.json` identifies both the density cycle and Tonto cycle J.
+The archived fractional input is geometry for the next cycle, not the
+final reporting CIF. There is no separate ADP refinement after Tonto's
+joint structural fit.
 
 An inner fit alone does not establish HAR convergence. The runner requires
 at least two fitted densities, unchanged working observations and sigmas,
 and both the maximum parameter shift/ESD and the absolute SCF energy change
-within the job thresholds. Look for `converged.json` at the result root.
+within the job thresholds. Look for `converged.json` in the final Tonto cycle.
 A change of symmetry boundary always requires another density before a
 shift test can establish convergence. On the same boundary, shifts use
 the conditional tangent covariance. A failed or rank-deficient tangent

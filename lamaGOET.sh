@@ -4755,7 +4755,7 @@ SCF_TO_TONTO(){
 		_lamagoet_factor_path || exit 2
 	fi
 	if [[ "${_joint_positive_har:-false}" == true ]]; then
-		_lamagoet_joint_har fit --step "$_joint_step" --cycle "$J" --density "$I"
+		_lamagoet_joint_har fit --run-json "$_joint_run" --step "$_joint_step" --cycle "$J" --density "$I"
 		return $?
 	fi
         if [[ "$NUMPROCTONTO" != "1" ]]; then
@@ -7127,9 +7127,17 @@ run_script(){
 				for (( _joint_step=1; _joint_step<=MAXCYCLE; _joint_step++ )); do
 					TONTO_TO_CRYSTAL || exit 1
 					SCF_TO_TONTO || exit 1
-					if [[ -s "$CURVED_OUTPUT/converged.json" && -s "$CURVED_OUTPUT/fit-$_joint_step/accepted.json" ]] &&
-					   cmp -s "$CURVED_OUTPUT/converged.json" "$CURVED_OUTPUT/fit-$_joint_step/accepted.json"; then
-						echo "Joint positive HAR converged. Model-aware FCF, CIF and clouds: $CURVED_OUTPUT/fit-$_joint_step" | tee -a "$JOBNAME.lst"
+					_joint_cycle="$J.tonto_cycle.$JOBNAME"
+					if [[ ! -s "$_joint_cycle/accepted.json" ]]; then
+						echo "ERROR: No accepted Tonto result in $_joint_cycle; stopping HAR." >&2
+						exit 1
+					fi
+					if [[ -e "$_joint_cycle/converged.json" ]]; then
+						cmp -s "$_joint_cycle/converged.json" "$_joint_cycle/accepted.json" || {
+							echo "ERROR: HAR convergence record does not match $_joint_cycle/accepted.json" >&2
+							exit 1
+						}
+						echo "Joint positive HAR converged. Model-aware FCF, CIF and clouds: $_joint_cycle" | tee -a "$JOBNAME.lst"
 						exit 0
 					fi
 				done
@@ -7852,7 +7860,9 @@ _lamagoet_joint_har() {
 		--options "${LAMAGOET_BATCH_OPTIONS:-./job_options.txt}" --tonto "$TONTO" "$@"
 }
 if [[ "${CURVED_MODEL:-off}" != "off" && "${CURVED_ELECTRONIC_SOURCE:-}" == current_har ]]; then
-	_lamagoet_joint_har begin || exit 2
+	_joint_run=$(_lamagoet_joint_har begin) || exit 2
+	[[ -n "$_joint_run" ]] || exit 2
+	echo "Joint HAR: current CRYSTAL density for every fit. Results in numbered Tonto cycle folders."
 	_joint_positive_har=true
 elif [[ "${CURVED_MODEL:-off}" != "off" ]]; then
     exec python3 "$_lamagoet_env_dir/curved_refinement.py" --job-options "${LAMAGOET_BATCH_OPTIONS:-./job_options.txt}"

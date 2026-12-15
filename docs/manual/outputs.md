@@ -17,6 +17,7 @@ value entered as **Job name** and `J` is a one-based outer-cycle number.
 | `JOBNAME.cartesian.cif` | Refined structure expressed in Cartesian coordinates | Geometry inspection; not a replacement for the archive CIF |
 | `JOBNAME.archive.fcf` | Observed and calculated reflection data from the final model | Difference maps and independent reflection-level checks |
 | `J.JOBNAME.tsf.gz` | Static atomic scattering factors saved in `J.tonto_cycle.JOBNAME` when enabled | Try another structural refinement with the same electronic partition and no new SCF |
+| `positive.model.json` or `curved.model.json` | Displacement-cloud manifest in the corresponding Tonto cycle | Open in the cloud viewer; keep the individual target files alongside it |
 | `JOBNAME.archive.fco` | Tonto reflection output used by compatible downstream workflows | Retain with the calculation; format support varies between programs |
 | `JOBNAME.residual_density,cell.cube` | Final residual density on a unit-cell grid, when requested | Three-dimensional inspection of model deficiencies |
 
@@ -30,6 +31,28 @@ Molecular and periodic HAR calculations create directories such as
 wavefunction-cycle directories. They retain the `stdin`, `stdout`, geometry,
 reflection, and density artifacts belonging to that outer cycle. XCW uses
 analogous `J.XCW_cycle.JOBNAME` directories.
+
+### Finding a non-Gaussian ADP result
+
+In periodic HAR, Tonto refines shape, local Gaussian U and the other free
+structural parameters **together**, using the same density and reflections.
+For example, if you reuse SCF 7 and the first Tonto cycle is 8, open
+`8.tonto_cycle.JOBNAME/positive.model.json` for a shared-U mixture or
+independent overtone. For a target-only multi-harmonic model, open
+`8.tonto_cycle.JOBNAME/curved.model.json`. The file name identifies the
+model family, not another refinement. Keep the whole cycle folder:
+the display CIF contains total U, not the local U needed for continuation.
+
+For these periodic fits, check `accepted.json` before using a cycle.
+Only the final converged HAR cycle also has a matching `converged.json`.
+If the fit stopped, check `process.log` and the model's `.summary` file,
+if written. A folder alone is not evidence of convergence. Older runs
+may still have their model files in `curved-refinement/fit-N`; consult
+`accepted.json` there for the corresponding Tonto cycle number.
+
+Standalone model fits default to `1.tonto_cycle.JOBNAME`. Check
+`run.json` and the model summary for their status. Saved-factor replay
+keeps its own uniquely named result folder, separate from the source cycle.
 
 ### Saved atomic scattering factors (.tsf)
 

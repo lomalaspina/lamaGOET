@@ -84,7 +84,7 @@ The ordinary workflow is unchanged when `CURVED_MODEL=off`.
 | `CURVED_MAX_CYCLES` | `100` | native angular ADP refinement iteration bound, 1–10000 |
 | `CURVED_TIME_LIMIT` | `3600` | native angular ADP refinement time limit, seconds, 1–86400 |
 | `CURVED_JOB_TIMEOUT` | `86400` | whole-job time bound including SCF/capture, seconds, 1–604800 |
-| `CURVED_OUTPUT` | `curved-refinement` | new result subdirectory; existing directories are refused |
+| `CURVED_OUTPUT` | blank | Optional standalone override for `1.tonto_cycle.JOBNAME`. Periodic HAR always uses the numbered Tonto cycle folder. Existing results are never overwritten. |
 
 ### Completed QC archive lookup
 

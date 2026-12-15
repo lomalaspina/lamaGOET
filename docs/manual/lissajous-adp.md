@@ -534,7 +534,8 @@ site/data identifiability is checked.
    periodic/outer iterative HAR workflow.
 5. Choose F with sigma or F² with sigma or SHELXL weights. Either target
    allows one refined Zachariasen extinction coefficient. Set
-   time/cycle bounds and a new result subdirectory. The native experimental
+   time/cycle bounds. The default result folder is `1.tonto_cycle.JOBNAME`;
+   use a new job name or standalone override for another fit. The native experimental
    solver controls convergence; the ordinary Gauss–Newton/LM widgets do not
    switch this solver.
 

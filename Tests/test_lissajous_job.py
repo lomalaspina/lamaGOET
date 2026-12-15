@@ -40,8 +40,10 @@ class LissajousJobTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'does not provide --lissajous-adp'):
                 prepare(p)
             self.assertFalse((root/'curved-refinement').exists())
+            self.assertFalse((root/'1.tonto_cycle.my_job').exists())
             with patch('lamagoet_qt.curved_job.subprocess.run',return_value=subprocess.CompletedProcess([],0,'--lissajous-adp','')):
                 out,rec=prepare(p)
+                self.assertEqual(out,root/'1.tonto_cycle.my_job')
                 self.assertEqual(rec['command'],['/bin/true','--lissajous-adp','lissajous.nml'])
                 self.assertEqual(rec['result_prefix'],'lissajous')
                 self.assertEqual(rec['lissajous_configuration']['dimensions'],2)

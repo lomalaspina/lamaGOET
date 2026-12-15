@@ -72,7 +72,7 @@ OPTION_DEFAULTS: dict[str, str] = {
     "CURVED_MAX_CYCLES": "100",
     "CURVED_TIME_LIMIT": "3600",
     "CURVED_JOB_TIMEOUT": "86400",
-    "CURVED_OUTPUT": "curved-refinement",
+    "CURVED_OUTPUT": "",
     "COMPLETESTRUCT": "false",
     "CONVTOL": "0.01",
     "CONVTOLE": "0.00001",

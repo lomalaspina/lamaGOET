@@ -67,9 +67,10 @@ class CurvedControls(QGroupBox):
                            ("CURVED_MEAN_LENGTH", "Starting mean radial length (Å; refined, not a bond length)"),
                            ("CURVED_REFERENCE", "Cartesian reference direction (x y z)"),
                            ("CURVED_PIVOT_SHIFT", "Pivot image translation (Cartesian Å)"),
-                           ("CURVED_OUTPUT", "New result subdirectory")):
+                           ("CURVED_OUTPUT", "Standalone folder override (optional)")):
             self.fields[key] = QLineEdit()
             inner.addRow(label, self.fields[key])
+        self.fields['CURVED_OUTPUT'].setPlaceholderText('1.tonto_cycle.JOBNAME')
         choose=QPushButton("Choose target atom and bonded neighbour…")
         self.choose_button=choose
         choose.clicked.connect(lambda: self.choose_bond())
@@ -288,6 +289,7 @@ class CurvedControls(QGroupBox):
             self.positive.set_model(self.model.currentData(), periodic=self._positive_source() == 'current_har')
         self.details.setVisible(self.model.currentData() != 'off')
         automatic_source = self._positive_source()
+        self.inner_form.setRowVisible(self.fields['CURVED_OUTPUT'], automatic_source != 'current_har')
         self.inner_form.setRowVisible(self.source, automatic_source is None)
         self.inner_form.setRowVisible(self.local, not getattr(self, 'saved_partition', False))
         self.inner_form.setRowVisible(self.molecule, automatic_source is None)
@@ -301,7 +303,8 @@ class CurvedControls(QGroupBox):
         if standalone:
             self.auto_geometry.setVisible(False)
             for key, field in self.fields.items():
-                self.inner_form.setRowVisible(field, key == 'CURVED_OUTPUT')
+                if key != 'CURVED_OUTPUT':
+                    self.inner_form.setRowVisible(field, False)
             self.starts_note.setVisible(False)
             self.scope_note.setText(
                 'Runs the separate Tonto --lissajous-adp command with F/sigma or F² with sigma/SHELXL and optional Zachariasen extinction, '
@@ -331,7 +334,8 @@ class CurvedControls(QGroupBox):
                     'Only full-rank interior fits can continue.'
                 )
                 self.scope_note.setText(
-                    'CRYSTAL23 periodic HAR: the current GRED density supplies the scattering factors at every cycle. '
+                    'CRYSTAL23 periodic HAR: each numbered Tonto cycle folder includes the model and cloud. '
+                    'The current GRED density supplies the scattering factors at every cycle. '
                     'Enter each independent atom once. Positions, local U and shape parameters refine jointly '
                     'with one scale. Use periodic stockholder weights. Choose F with sigma or F² with sigma/SHELXL. Both allow scalar Zachariasen extinction. '
                     'The native joint solver is used. No riding H, simultaneous Gram–Charlier or '
@@ -407,7 +411,8 @@ class CurvedControls(QGroupBox):
         self.starts_note.setVisible(show_advanced)
         if automatic_source == 'current_har':
             self.scope_note.setText(
-                'CRYSTAL23 periodic HAR: each cycle uses the current GRED density. Choose target-only '
+                'CRYSTAL23 periodic HAR: each numbered Tonto cycle folder includes the model and cloud. '
+                'Each cycle uses the current GRED density. Choose target-only '
                 'for every independent target. All shapes, local U and structural parameters refine jointly. '
                 'Use periodic stockholder weights, F with sigma or F² with sigma/SHELXL, optionally with '
                 'Zachariasen extinction. No riding H, Gram–Charlier or residual cubes. Only converged, '
@@ -433,7 +438,8 @@ class CurvedControls(QGroupBox):
         for widget, key in ((self.model, "CURVED_MODEL"), (self.source, "CURVED_ELECTRONIC_SOURCE")):
             widget.setCurrentIndex(max(0, widget.findData(o[key])))
         for key, widget in self.fields.items():
-            widget.setText(str(o[key]))
+            value = str(o[key])
+            widget.setText('' if key == 'CURVED_OUTPUT' and value == 'curved-refinement' else value)
         for key, widget in self.bounds.items():
             widget.setValue(int(o[key]))
         self.molecule.setChecked(enabled(o["CURVED_MOLECULE_CONFIRMED"]))

@@ -831,8 +831,9 @@ it cannot be combined with the multi-harmonic angular model in this GUI route.
    Gaussian U to the next input. The accepted shape coefficients, rotation
    and length are the next starting values. The archived display CIF contains
    **total** U; adding the angular contribution to it again would broaden
-   the distribution twice. Keep the complete `fit-N` directory, including
-   the model, covariance, `curved.har_geometry` and `accepted.json`.
+   the distribution twice. Keep the complete `J.tonto_cycle.JOBNAME`
+   directory, including `curved.model.json`, its target files, the
+   covariance, `curved.har_geometry` and `accepted.json`.
    An accepted inner fit alone is not HAR convergence. At least two cycles
    are required, with both the energy change and maximum shift/ESD within
    the chosen HAR tolerances. A failed fit cannot advance to another SCF.
@@ -874,10 +875,12 @@ it cannot be combined with the multi-harmonic angular model in this GUI route.
    restart. For successive periodic target-only HAR cycles, the runner carries
    forward the checked local tensors and angular parameters automatically.
    Each target must have an anisotropic starting tensor. Turn off isotropic H
-   treatment when selecting a hydrogen target. Use a fresh output
-   subdirectory name and set both the refinement and whole-job time bounds.
-5. Run locally or submit through the usual runner. lamaGOET creates the new
-   subdirectory, copies the CIF/reflections, saves the options snapshot,
+   treatment when selecting a hydrogen target. Set both the refinement and
+   whole-job time bounds.
+5. Run locally or submit through the usual runner. For periodic HAR, use
+   the numbered Tonto folders described above. For standalone fits,
+   lamaGOET creates `1.tonto_cycle.JOBNAME` by default (or the specified
+   override), copies the CIF/reflections, saves the options snapshot,
    generates `stdin` and `curved.nml`, and invokes `tonto --curved-adp`.
    `run.json` records input/executable hashes, limits and completion status.
    Previous output directories are refused. A zero process exit code is not
