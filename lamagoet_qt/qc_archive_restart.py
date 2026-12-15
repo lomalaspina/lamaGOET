@@ -1,8 +1,8 @@
 """Discover exact-input CRYSTAL archives after writing/ordering the new input.
 
 Completed-density reuse is distinct from a previous-density initial SCF guess.
-No geometry tolerance or changed-basis shortcut is used. The sole input
-equivalence is the sign of exact zero in an atomic coordinate field.
+No geometry tolerance or changed-basis shortcut is used. The job title and
+the sign of exact zero in an atomic coordinate field are not scientific differences.
 Other electronic backends require their own validated artifact adapters.
 """
 from __future__ import annotations
@@ -114,7 +114,7 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
     for path in files.values():
         if path.is_symlink() or not path.is_file() or not path.stat().st_size:
             raise ValueError('Missing/nonregular archive artifact: '+str(path))
-    # No numerical tolerance: only exact signed coordinate zero is equivalent.
+    # Compare the scientific deck, but still hash the archived bytes unmodified.
     from .qc_crystal_input_match import input_match
     match_kind=input_match(files['d12'],input_path)
     deck = Path(input_path).read_text()
@@ -126,6 +126,7 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
         re.search(r'ERROR\s*\*|SIGSEGV|SIGABRT|\bNaN\b', output, re.I)):
         raise ValueError('Archived SCF did not finish successfully')
     order = json.loads(files['atom-order.json'].read_text())
+    if not isinstance(order,dict): raise ValueError('Malformed atom-order record')
     _, identities, _ = identify(input_path, cif_path)
     if order.get('ordered_input_sha256') != sha(files['d12']):
         from .qc_revalidated_mapping import read_revalidated_mapping
@@ -144,18 +145,25 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
             raise ValueError('Raw and compressed '+ext+' archives disagree; no automatic choice')
         # Prefer compressed evidence when both verified representations exist.
         path=present[0];files[ext+('.gz' if path.suffix=='.gz' else '')]=path
-    return dict(cycle=cycle, archive=str(archive.resolve()), files=files,input_match=match_kind,
+    return dict(cycle=cycle, source_job=job, archive=str(archive.resolve()), files=files,input_match=match_kind,
                 hashes={k:sha(v) for k,v in files.items()}, identities=identities,label_aliases=aliases)
 
 
 def discover(root, job, input_path, cif_path, interface='gred'):
+    safe_job(job)
     candidates = []; rejected = []
     for folder in Path(root).iterdir():
-        if not re.fullmatch(r'\d+\.Crystal14\.cycle\.'+re.escape(job),folder.name): continue
-        try: candidates.append(inspect_archive(folder,job,input_path,cif_path,interface))
+        match = re.fullmatch(r'([1-9][0-9]*)\.Crystal14\.cycle\.([A-Za-z0-9][A-Za-z0-9_.+-]*)',folder.name)
+        if not match: continue
+        try: candidates.append(inspect_archive(folder,match[2],input_path,cif_path,interface))
         except (OSError,ValueError,EOFError,KeyError) as exc:
             rejected.append(dict(folder=folder.name, reason=str(exc)))
-    return sorted(candidates,key=lambda x:x['cycle'],reverse=True), rejected
+    # Prefer the current series; offer a different name only as a fallback.
+    return sorted(candidates,key=lambda x:(x['source_job']!=job,-x['cycle'],x['archive'])), rejected
+
+
+def resume_number(root, job, candidate):
+    return max(candidate['cycle']+1, next_cycle(root,job))
 
 
 def question(candidate, next_number):
@@ -185,8 +193,10 @@ def question(candidate, next_number):
         text += '\n\nUnique-element label aliases verified: '+', '.join(old+' -> '+new for old,new in aliases.items())+'. Your current CIF labels are retained.'
     if 'atom-order-revalidated.json' in candidate.get('files',{}):
         text += '\n\nThis older archive has a separate, validated atom-mapping audit. Its original uncertified record is retained; this does not certify a future SCF guess.'
-    if candidate.get('input_match')=='coordinate_signed_zero_only':
-        text += '\nThe inputs differ only in the sign of exact zero in coordinate fields (-0 and 0); no nonzero coordinate or method setting differs.'
+    if candidate.get('input_match') in ('title_only','title_and_coordinate_signed_zero'):
+        text += '\nThe CRYSTAL title differs. Results will use the current job name.'
+    if candidate.get('input_match') in ('coordinate_signed_zero_only','title_and_coordinate_signed_zero'):
+        text += '\nThe sign of exact coordinate zero differs (-0 and 0); no nonzero coordinate or method setting differs.'
     return QMessageBox.question(None,'Matching successful SCF found',text,
             QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
@@ -200,9 +210,12 @@ def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
     products; their previous values are backed up inside the new evidence folder.
     """
     root = Path(root)
-    checked = inspect_archive(candidate['archive'],job,input_path,cif_path,interface)
+    safe_job(job)
+    if Path(candidate['archive']).parent != root.resolve():
+        raise ValueError('Archive must be in the current working directory')
+    checked = inspect_archive(candidate['archive'],candidate['source_job'],input_path,cif_path,interface)
     if checked['hashes'] != candidate['hashes']: raise ValueError('Archive changed while awaiting the answer')
-    if next_cycle(root,job) != number: raise ValueError('A new cycle appeared while awaiting the answer')
+    if resume_number(root,job,checked) != number: raise ValueError('A new cycle appeared while awaiting the answer')
     # Do NOT create a numbered SCF archive for a calculation that was not run.
     # That number belongs to the new SCF after the first resumed Tonto fit.
     evidence=root/'.lamagoet_qc_reuse'
@@ -256,6 +269,7 @@ def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
             source = temporary/(f'{job}.{ext}' if ext in ('GRED','KRED','XML') else f'{number}.{job}.{ext}')
             if source.exists(): restored_hashes[ext] = sha(source)
         record = dict(status='reused_completed_SCF_no_new_SCF_or_properties',source=checked['archive'],
+            source_job=checked['source_job'], destination_job=job,
             source_cycle=checked['cycle'], new_cycle=number, source_hashes=checked['hashes'],
             current_scf_counter=number-1,first_tonto_cycle=number,next_new_scf_cycle=number,
             evidence_directory=str(dest.resolve()),
@@ -263,7 +277,7 @@ def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
             generated_input_sha256=sha(input_path), generated_cif_sha256=sha(cif_path),
             source_label_to_current_label=checked['label_aliases'],
             input_match=checked['input_match'],
-            policy='Exact input bytes except signed coordinate zero; labelled geometry; user consent; no GUESSP certification')
+            policy='Exact input bytes except CRYSTAL title and signed coordinate zero; labelled geometry; user consent; no GUESSP certification')
         (temporary/'REUSE_TRANSACTION_PENDING').write_text('Working artifacts not yet restored.\n')
         # mkdir, not rename over a potentially raced directory.
         evidence.mkdir(exist_ok=True)
@@ -331,7 +345,7 @@ def main():
     a=p.parse_args()
     try:
         candidates, rejected = discover(a.root,a.job,a.input,a.cif,a.interface)
-        number=next_cycle(a.root,a.job)
+        number=resume_number(a.root,a.job,candidates[0]) if candidates else next_cycle(a.root,a.job)
         audit=Path(a.root)/'.lamagoet_qc_discovery';audit.mkdir(exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=audit,prefix=a.job+'.',suffix='.json',mode='w',delete=False) as f:
             json.dump(dict(input_sha256=sha(a.input),candidates=[c['archive'] for c in candidates],

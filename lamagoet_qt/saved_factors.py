@@ -1,6 +1,7 @@
 """Replay a static atomic partition. No job scripts or paths are read from the file."""
 import argparse
 from fractions import Fraction
+import gzip
 import math
 from pathlib import Path
 import re
@@ -46,6 +47,29 @@ def expected_size(header):
             or count > 100000 or ns != ops * 16):
         raise ValueError('Invalid or incompatible Tonto atomic factor file')
     return _HEADER.size + 4 + count * _ATOM.size + ns * 8 + (24 + 16 * count) * n
+
+
+def reference_labels(path):
+    """Read just the ASU records for preflight, not the large factor array.
+
+    This is not an integrity check. Restore/geometry still verify the complete
+    table before use, and Tonto checks the reference again.
+    """
+    opener = gzip.open if Path(path).suffix.lower() == '.gz' else open
+    try:
+        with opener(path, 'rb') as stream:
+            header = stream.read(_HEADER.size)
+            expected_size(header)
+            count = _HEADER.unpack(header)[2]
+            labels = []
+            for _ in range(count):
+                record = stream.read(_ATOM.size)
+                if len(record) != _ATOM.size:
+                    raise ValueError('Incomplete atomic factor site records')
+                labels.append(_ATOM.unpack(record)[0].decode('ascii').strip())
+            return labels
+    except (EOFError, zlib.error, gzip.BadGzipFile) as exc:
+        raise ValueError('Cannot read compressed atomic factor site records') from exc
 
 
 def geometry(path):

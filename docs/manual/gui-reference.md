@@ -627,16 +627,21 @@ structure viewer. These actions do not change the grid or chosen isovalue.
 
 The GUI now discovers matching **Crystal23 cycle archives automatically**, after
 writing and ordering the first actual `.d12` input. There is no folder-selection
-field and no reuse prompt merely on opening a CIF. The runner examines only
-`I.Crystal14.cycle.JOBNAME` directories inside the working directory. The
-generated input must be **byte-identical**, including its title, to an archived
-input with successful SCF termination and complete labelled atom-order evidence.
+field and no reuse prompt merely on opening a CIF. The runner examines
+`I.Crystal14.cycle.JOBNAME` directories inside the working directory. It
+prefers the most recent valid match under the current job name, then checks
+other job names. The generated and archived CRYSTAL inputs must match exactly
+except for the first-line title and the sign of an exactly zero atomic
+coordinate. No tolerance is applied to nonzero coordinates or method settings.
+The archived SCF must have terminated successfully, with complete labelled
+atom-order evidence. Changing the new job name does not require editing
+the archived input: its original checksum is still checked.
 Required restart files and the selected GRED or legacy XML archive must exist,
 either uncompressed or gzip-compressed. Leave `.GRED.gz`, `.KRED.gz` and `.XML.gz`
 compressed: lamaGOET restores their contents automatically after consent and
 checks the gzip CRC/trailer. If both raw and compressed copies exist, they must
 contain identical data. A unique element's `Ni`/`Ni1`-style label alias is
-accepted only with identical ordered input bytes and an unambiguous current
+accepted only with matching ordered inputs and an unambiguous current
 geometry mapping; arbitrary label changes and atom permutations are rejected.
 Your current CIF labels are not changed by archive reuse.
 

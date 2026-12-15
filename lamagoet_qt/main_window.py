@@ -78,7 +78,7 @@ from .job_options import cp2k_basis_names, load_job_options, save_job_options
 from .viewer import StructureView
 from .curved_controls import CurvedControls
 from .gc_controls import GCGroupControls
-from .gc_groups import groups_from_options
+from .gc_groups import groups_from_options, validate_targets as validate_gc_targets
 from .curved_job import harmonic_start_block, validate_options as validate_curved_options
 
 
@@ -1298,6 +1298,10 @@ class MainWindow(QMainWindow):
         )
         self.refine_anharmonic.toggled.connect(self._refinement_controls_changed)
         self.anharmonic_atoms = QLineEdit()
+        self.anharmonic_atoms.setToolTip(
+            "Use exact asymmetric-unit labels from the input CIF, or the saved "
+            "TSF when replaying. Separate multiple labels with spaces."
+        )
         self.third_order = QCheckBox("3rd order")
         self.fourth_order = QCheckBox("4th order")
         anharmonic_layout.addWidget(self.refine_anharmonic)
@@ -1307,6 +1311,7 @@ class MainWindow(QMainWindow):
         anharmonic_layout.addWidget(self.fourth_order)
         refinement_form.addRow(anharmonic_row)
         self.gc_groups = GCGroupControls()
+        self.gc_groups.setToolTip(self.anharmonic_atoms.toolTip())
         refinement_form.addRow(self.gc_groups)
         self.curved_controls = CurvedControls()
         self.curved_controls.structure_loader = self._angular_input_structure
@@ -4511,9 +4516,6 @@ class MainWindow(QMainWindow):
     def _current_values(self) -> dict[str, object]:
         program = self.program.currentData() or "Gaussian"
         extra_gc = self.gc_groups.dump()
-        if self.refine_anharmonic.isChecked() and extra_gc:
-            groups_from_options(self.anharmonic_atoms.text(), self.third_order.isChecked(),
-                                self.fourth_order.isChecked(), extra_gc)
         if self.output_anharmonic_pdf_cubes.isChecked() and not any(
             (
                 self.anharmonic_pdf_second_order.isChecked(),
@@ -5180,6 +5182,15 @@ class MainWindow(QMainWindow):
             from .saved_factors import validate
             validate(result)
         validate_curved_options(result)
+        if result["REFANHARM"] == "true" and (result["ANHARMATOMS"] or extra_gc):
+            groups = groups_from_options(result["ANHARMATOMS"], result["THIRDORD"] == "true",
+                                         result["FOURTHORD"] == "true", extra_gc)
+            if result["FACTOR_MODE"] == "replay":
+                source = self.option_path.parent / Path(result["FACTOR_FILE"]).expanduser()
+                validate_gc_targets(groups, tsf=source)
+            elif result["CIF"]:
+                source = self.option_path.parent / Path(result["CIF"]).expanduser()
+                validate_gc_targets(groups, cif=source)
         if result["CURVED_MODEL"] != "off" and result["FACTOR_MODE"] != "replay" and result.get("CIF"):
             start = self.option_path.parent / Path(result["CIF"]).expanduser()
             if start.is_file():

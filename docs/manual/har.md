@@ -474,7 +474,15 @@ the existing runner; retain the generated `stdin` as the authoritative record.
 
 Hydrogen positions and ADPs are separately selectable; **H atoms isotropic**
 uses isotropic hydrogen displacement parameters. An anharmonic model can be
-requested for named atoms at third and/or fourth order Gram-Charlier coefficients.
+requested for named atoms using third- and/or fourth-order Gram–Charlier coefficients.
+Use the **exact asymmetric-unit labels** in the input CIF, not the labels
+of symmetry copies in a grown view or the CRYSTAL atom listing. For example,
+if the CIF lists `V` and `Ni`, select `V` with third order only and put
+`Ni` with fourth order only in a separate row. Do not change these to
+`V1` and `Ni1` unless those are the actual site labels. For a saved-factor
+replay the reference is the **TSF**, even if another CIF is displayed.
+lamaGOET checks the main entry and the additional rows before running;
+it reports unknown or ambiguous labels without renaming atoms.
 The number of parameters grows quickly, so verify data resolution, parameter
 correlations, positive density/probability behavior, and significance.
 Anisotropic H ADPs are supported in an aspherical HAR model.  They are usually

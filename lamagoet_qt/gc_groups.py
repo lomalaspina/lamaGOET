@@ -1,9 +1,16 @@
 """Per-atom Gram–Charlier selections shared by GUI and both shell runners."""
 from __future__ import annotations
 import argparse
+from collections import Counter
 import json
+from pathlib import Path
 import re
 import sys
+
+if __name__ == '__main__' and not __package__:
+    # The two runners invoke this script by absolute path outside the repo.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    __package__ = 'lamagoet_qt'
 
 def groups_from_options(atoms: str, third: bool, fourth: bool, extra: str) -> list[dict]:
     rows = json.loads(extra or '[]')
@@ -34,6 +41,47 @@ def groups_from_options(atoms: str, third: bool, fourth: bool, extra: str) -> li
         raise ValueError('Select at least one Gram–Charlier atom and order.')
     return result
 
+def _input_labels(path: Path) -> list[str]:
+    from .crystal import CifError, CrystalStructure, _parse
+    try:
+        structure = CrystalStructure.from_cif(path)
+    except CifError as exc:
+        # Tonto can resolve a space group without explicit operations. In
+        # that case check membership only; never infer symmetry or aliases.
+        if 'no explicit symmetry operations' in str(exc):
+            _, loops = _parse(path.read_text(encoding='utf-8', errors='replace'))
+            for tags, rows in loops:
+                for key in ('_atom_site_label', '_atom_site_cartn_label'):
+                    if key in tags:
+                        return [row[tags.index(key)] for row in rows]
+        raise ValueError(f'Cannot check Gram–Charlier labels in {path.name}: {exc}') from exc
+    return [atom.label for atom in structure.asymmetric_unit()]
+
+
+def validate_targets(groups: list[dict], *, cif=None, tsf=None) -> None:
+    """Check the input used by the fit, not a grown/latest image in the viewer."""
+    if tsf is not None:
+        from .saved_factors import reference_labels
+        source = 'saved TSF'
+        labels = reference_labels(tsf)
+    else:
+        path = Path(cif)
+        if path.suffix.lower() == '.pdb':
+            return  # The ELMO/PDB route has no CIF label loop.
+        source = 'input CIF'
+        labels = _input_labels(path)
+    counts = Counter(labels)
+    invalid = [label for group in groups for label in group['atoms'].split()
+               if counts[label] != 1]
+    if invalid:
+        available = [label for label, n in counts.items() if n == 1]
+        examples = ', '.join(available[:32]) + (' …' if len(available) > 32 else '')
+        raise ValueError(
+            f'Unknown or ambiguous Gram–Charlier labels in the {source}: '
+            f'{", ".join(invalid)}. Use exact asymmetric-unit labels, not '
+            f'numbered symmetry copies. Available labels: {examples or "none"}.')
+
+
 def keywords(groups: list[dict]) -> str:
     selectors = {(True,False):'refine_3rd_order_for_atoms',
                  (False,True):'refine_4th_order_only_for_atoms',
@@ -51,11 +99,16 @@ def main() -> int:
     parser.add_argument('--fourth',choices=['true','false'],default='false')
     parser.add_argument('--extra',default='[]')
     parser.add_argument('--validate',action='store_true')
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--cif')
+    source.add_argument('--tsf')
     args=parser.parse_args()
     try:
         groups=groups_from_options(args.atoms,args.third=='true',args.fourth=='true',args.extra)
+        if args.cif is not None or args.tsf is not None:
+            validate_targets(groups, cif=args.cif, tsf=args.tsf)
         if not args.validate: print(keywords(groups),end='')
-    except (ValueError,TypeError) as exc:
+    except (ValueError,TypeError,OSError) as exc:
         print(f'lamaGOET Gram–Charlier selection error: {exc}',file=sys.stderr)
         return 2
     return 0

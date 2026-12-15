@@ -363,7 +363,13 @@ echo "" >> stdin
 echo "   name= $JOBNAME" >> stdin
 echo "" >> stdin
 COMPLETECIFBLOCK
-echo "   put" >> stdin 
+if [[ "$SCFCALCPROG" == "Crystal14" ]]; then
+    # List the cell and coordinates without dumping connectivity-group files.
+    echo "   put_atom_coordinates" >> stdin
+    echo "   put_crystal" >> stdin
+else
+    echo "   put" >> stdin
+fi
 echo "" >> stdin
 if [[ "$SCFCALCPROG" != "Crystal14" ]]; then
         if [[ "$COMPLETESTRUCT" == "true" || "$EXPLICITMOL" == "true" ]]; then
@@ -1687,7 +1693,9 @@ CHARGE_MULT(){
 }
 
 WRITE_GC_GROUP_OPTIONS(){
-    python3 "$_lamagoet_env_dir/lamagoet_qt/gc_groups.py" \
+    local python=python3
+    if [[ -x "$_lamagoet_env_dir/.venv-qt/bin/python" ]]; then python="$_lamagoet_env_dir/.venv-qt/bin/python"; fi
+    "$python" "$_lamagoet_env_dir/lamagoet_qt/gc_groups.py" \
         --atoms "${ANHARMATOMS:-}" --third "${THIRDORD:-false}" \
         --fourth "${FOURTHORD:-false}" --extra "${ANHARMONIC_GROUPS_JSON:-}" "$@"
 }
@@ -2887,32 +2895,32 @@ TONTO_TO_CRYSTAL(){
 		_lamagoet_record_crystal_restart "$JOBNAME" "${SCFCALC_BIN}|${NUMPROC}" || \
 			echo "WARNING: this Crystal23 SCF could not be certified for restart reuse" | tee -a "$JOBNAME.lst" >&2
 	fi
-        if [[ ! -f GenerateXML.d3  ]]; then
-                echo "CRYAPI_OUT"  > GenerateXML.d3
+        if [[ ! -f "$JOBNAME.d3"  ]]; then
+                echo "CRYAPI_OUT"  > "$JOBNAME.d3" || exit 1
 	fi
 	# Never accept a properties result left by the preceding HAR cycle.
-	rm -f "${JOBNAME}.GRED" "${JOBNAME}.KRED" "${JOBNAME}.XML" GenerateXML_dat.GRED GenerateXML_dat.KRED GenerateXML.XML
+	rm -f "${JOBNAME}.GRED" "${JOBNAME}.KRED" "${JOBNAME}.XML" || exit 1
         echo "Running Crystal properties, cycle number $I" 
         if [[ "$NUMPROC" != "1" ]]; then
 		crystal_parallel_properties_ok=true
 		_lamagoet_run_crystal23_properties "$SCFCALC_BIN" "$NUMPROC" \
-			GenerateXML "$JOBNAME" "$JOBNAME" || crystal_parallel_properties_ok=false
+			"$JOBNAME" "$JOBNAME" "$JOBNAME" || crystal_parallel_properties_ok=false
 		if [[ "$crystal_parallel_properties_ok" != "true" ]] || ! CRYSTAL_DENSITY_ARTIFACT_READY; then
 			echo "WARNING: parallel Crystal23 properties failed; retrying properties with one CPU" | tee -a "$JOBNAME.lst" >&2
-			rm -f "${JOBNAME}.GRED" "${JOBNAME}.KRED" "${JOBNAME}.XML" GenerateXML_dat.GRED GenerateXML_dat.KRED GenerateXML.XML
+			rm -f "${JOBNAME}.GRED" "${JOBNAME}.KRED" "${JOBNAME}.XML" || exit 1
 			_lamagoet_run_crystal23_properties "$SCFCALC_BIN" 1 \
-				GenerateXML "$JOBNAME" "$JOBNAME"
+				"$JOBNAME" "$JOBNAME" "$JOBNAME" || exit 1
 		fi
         else
 		_lamagoet_run_crystal23_properties "$SCFCALC_BIN" 1 \
-			GenerateXML "$JOBNAME" "$JOBNAME"
+			"$JOBNAME" "$JOBNAME" "$JOBNAME" || exit 1
         fi
 	echo "Crystal properties, cycle number $I ended" 
 	if ! CRYSTAL_DENSITY_ARTIFACT_READY; then
 		if CRYSTAL_GRED_IMPORT_SUPPORTED; then
-			echo "ERROR: Crystal23 did not produce ${JOBNAME}.GRED; check .lamagoet_crystal_mpi/GenerateXML.properties-wrapper.log (CRYAPI_OUT is required)." | tee -a "$JOBNAME.lst" >&2
+			echo "ERROR: Crystal23 did not produce ${JOBNAME}.GRED; check .lamagoet_crystal_mpi/$JOBNAME.properties-wrapper.log (CRYAPI_OUT is required)." | tee -a "$JOBNAME.lst" >&2
 		else
-			echo "ERROR: Crystal23 did not produce ${JOBNAME}.XML for the legacy XML density interface; check .lamagoet_crystal_mpi/GenerateXML.properties-wrapper.log." | tee -a "$JOBNAME.lst" >&2
+			echo "ERROR: Crystal23 did not produce ${JOBNAME}.XML for the legacy XML density interface; check .lamagoet_crystal_mpi/$JOBNAME.properties-wrapper.log." | tee -a "$JOBNAME.lst" >&2
 		fi
 		exit 1
 	fi
@@ -3578,8 +3586,8 @@ PERIODIC_XCW_PREPARE_INPUT_GEOMETRY(){
 		echo "   process_CIF"
 		# TONTO_TO_CRYSTAL reads the crystallographic cell and setting from
 		# stdout.  process_CIF alone is intentionally quiet in current Tonto;
-		# put emits that information without changing the structure.
-		echo "   put"
+		# put_crystal reports the cell without writing connectivity groups.
+		echo "   put_crystal"
 		echo "   name= $JOBNAME"
 		echo "   write_xtal23_xyz_file"
 		echo "}"
@@ -3749,7 +3757,7 @@ PERIODIC_XCW_PREPARE_CRYSTAL_REFERENCE(){
 		echo "1 0"
 		echo "CRYAPI_OUT"
 		echo "END"
-	} > GenerateXML.d3
+	} > "$JOBNAME.d3" || return 1
 	TONTO_TO_CRYSTAL || return 1
 	[[ -s ${JOBNAME}.GRED ]] || {
 		echo "ERROR: Crystal23 did not produce ${JOBNAME}.GRED for periodic XCW." | tee -a "$JOBNAME.lst" >&2
@@ -3926,7 +3934,7 @@ PERIODIC_XCW(){
 	mkdir -p "$archive_dir"
 	cp stdin "$archive_dir/stdin"
 	cp stdout "$archive_dir/stdout"
-	cp GenerateXML.d3 "$archive_dir/GenerateXML.d3"
+	cp "$JOBNAME.d3" "$archive_dir/$JOBNAME.d3" || return 1
 	_lamagoet_gzip_verified ${JOBNAME}.GRED "$archive_dir/${JOBNAME}.GRED.gz" || return 1
 	_lamagoet_gzip_verified ${JOBNAME}.KRED "$archive_dir/${JOBNAME}.KRED.gz" || return 1
 	if [[ -s ${JOBNAME}.XML ]]; then
@@ -4246,7 +4254,13 @@ COMPLETECIFBLOCK(){
 		echo "   name= $JOBNAME" >> stdin		
 		echo "" >> stdin
                 if [[ "$EXPLICITMOL" == "true" && "$DOUBLEGROW" == "true" ]]; then
-		        echo "   put" >> stdin
+		        if [[ "$SCFCALCPROG" == "Crystal14" ]]; then
+		            # List the cell and coordinates without dumping connectivity-group files.
+		            echo "   put_atom_coordinates" >> stdin
+		            echo "   put_crystal" >> stdin
+		        else
+		            echo "   put" >> stdin
+		        fi
         		echo "   put_cif" >> stdin
         		echo "   put_grown_cif" >> stdin
         		echo "" >> stdin
@@ -4327,7 +4341,13 @@ COMPLETECIFBLOCK(){
 		echo "   name= $JOBNAME" >> stdin		
 		echo "" >> stdin
                 if [[ "$EXPLICITMOL" == "true" && "$DOUBLEGROW" == "true" ]]; then
-		        echo "   put" >> stdin
+		        if [[ "$SCFCALCPROG" == "Crystal14" ]]; then
+		            # List the cell and coordinates without dumping connectivity-group files.
+		            echo "   put_atom_coordinates" >> stdin
+		            echo "   put_crystal" >> stdin
+		        else
+		            echo "   put" >> stdin
+		        fi
         		echo "   put_cif" >> stdin
         		echo "   put_grown_cif" >> stdin
         		echo "" >> stdin
@@ -4677,7 +4697,13 @@ run_script(){
 #               if [[ "$SCFCALCPROG" == "Crystal14" ]]; then
 #               fi
 		COMPLETECIFBLOCK
-		echo "   put" >> stdin 
+		if [[ "$SCFCALCPROG" == "Crystal14" ]]; then
+		    # List the cell and coordinates without dumping connectivity-group files.
+		    echo "   put_atom_coordinates" >> stdin
+		    echo "   put_crystal" >> stdin
+		else
+		    echo "   put" >> stdin
+		fi
 		echo "" >> stdin
                 if [[ "$SCFCALCPROG" != "Crystal14" ]]; then
                         if [[ "$COMPLETESTRUCT" == "true" || "$EXPLICITMOL" == "true" ]]; then
@@ -5280,6 +5306,11 @@ run_script(){
 	fi
 }
 
+if [[ "${REFANHARM:-false}" == true ]]; then
+    # Replay and CP2K were delegated to the local runner at entry.
+    WRITE_GC_GROUP_OPTIONS --validate --cif "${CIF:-}" || exit 2
+fi
+
 if [[ "$SCFCALCPROG" == "elmodb" && "$EXIT" == "OK" ]]; then
 	if [[ ! -f "$( echo $CIF | awk -F "/" '{print $NF}' )" ]]; then
 		cp $CIF .
@@ -5370,9 +5401,6 @@ fi
 RESOLVE_H_POSITION_MODEL || exit 2
 VALIDATE_OBSERVED_DENSITY_MOTION_MODEL || exit 2
 NORMALISE_ANHARMONIC_SOLVER_OPTIONS || exit 2
-if [[ "${REFANHARM:-false}" == true && -n "${ANHARMONIC_GROUPS_JSON:-}" ]]; then
-    WRITE_GC_GROUP_OPTIONS --validate || exit 2
-fi
 PREPARE_DISPERSION_COEFFICIENTS || exit 2
 
 

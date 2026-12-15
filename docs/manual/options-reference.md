@@ -96,8 +96,10 @@ The ordinary workflow is unchanged when `CURVED_MODEL=off`.
 | `FACTOR_FILE` | *(empty)* | Tonto static atomic scattering factors (`.tsf.gz` or `.tsf`) for replay |
 
 `QC_ARCHIVE_DISCOVERY` defaults to `true`. After writing the first CRYSTAL
-input, offer Yes/No reuse of a byte-identical successful cycle archive in the
-working directory. Only a validated match and an explicit **Yes** advance the
+input, offer Yes/No reuse of a successful cycle archive in the working
+directory. The CRYSTAL input comparison ignores only its title line and
+the sign of exactly zero coordinates. The archived job name can differ.
+Only a validated match and an explicit **Yes** advance the
 cycle counters to the next unused number and run Tonto immediately with the
 reused density. The following new SCF has the same number as that first Tonto
 fit (source SCF 1 -> Tonto 2 -> new SCF 2 -> Tonto 3). The reuse receipt lives

@@ -60,13 +60,12 @@ prediction exactly; the 46-AO Diamond periodic-XCW lambda-zero control also
 reproduced every reported R factor, goodness of fit, scale and extinction
 value exactly. Therefore lamaGOET now uses GRED for Crystal23 periodic HAR and
 GRED+KRED for periodic XCW. KRED alone remains scientifically insufficient.
-The legacy XML reader remains available in Tonto. lamaGOET also falls back to
-that path for unrestricted Crystal23 HAR jobs, which are outside the current
-native GRED reader contract; `LAMAGOET_CRYSTAL_DENSITY_INTERFACE=xml` provides
-an explicit compatibility override. The Qt Crystal23 panel exposes the same
+The legacy XML reader remains available in Tonto. For restricted and
+unrestricted Crystal23 HAR, lamaGOET uses the selected interface without
+automatic fallback. `LAMAGOET_CRYSTAL_DENSITY_INTERFACE=xml` requests XML explicitly. The Qt Crystal23 panel exposes the same
 choice as **Crystal23 density interface** with **Native GRED (recommended)**
 and **Legacy XML** entries. The runner validates the selected artifact, so the
-legacy path requires a fresh `GenerateXML.XML` instead of being rejected merely
+legacy path requires a fresh `JOBNAME.XML` instead of being rejected merely
 because a GRED file is absent. CP2K HAR has a separate
 [native MO_KP/CSR interface](CP2K_NATIVE_INTERFACE.md), with its original XML
 bridge retained as an explicit legacy option.

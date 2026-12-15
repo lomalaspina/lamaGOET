@@ -867,8 +867,8 @@ _lamagoet_crystal_properties_runner() {
 
 # Run CRYSTAL23 properties.  The parallel driver has the same leading NPROC
 # convention as runPcry23; the serial driver has no processor-count argument.
-# Publish current properties outputs under the job identity. The vendor still
-# uses a separate properties prefix so its .out/.f9 cannot replace the SCF ones.
+# Publish only the current attempt's density; the source prefix can include
+# the isolated properties directory, the destination is the SCF job name.
 _lamagoet_publish_crystal_density() {
     local prefix=$1 job=$2 ext source destination
     case "$job" in ""|*[!A-Za-z0-9_.+-]*) echo "Invalid CRYSTAL job name" >&2; return 2 ;; esac
@@ -908,24 +908,53 @@ _lamagoet_run_crystal23_properties() {
     esac
     if [ "$nproc" -eq 1 ]; then
         runner=$(_lamagoet_crystal_properties_runner "$configured" false) || return $?
-        _lamagoet_run_crystal_driver_quietly \
-            ".lamagoet_crystal_mpi/$input_name.properties-wrapper.log" \
-            "$runner" "$input_name" "$wavefunction_name"
-        local result=$?
-        [ "$result" -eq 0 ] || return "$result"
-        [ -z "$density_job" ] || _lamagoet_publish_crystal_density "$input_name" "$density_job" || return $?
-        return 0
+        set -- "$input_name" "$wavefunction_name"
+    else
+        parallel_runner=$(_lamagoet_crystal_parallel_runner "$configured") || return $?
+        _lamagoet_prepare_crystal_machinefile "$parallel_runner" "$nproc" || return $?
+        runner=$(_lamagoet_crystal_properties_runner "$parallel_runner" true) || return $?
+        set -- "$nproc" "$input_name" "$wavefunction_name"
     fi
 
-    parallel_runner=$(_lamagoet_crystal_parallel_runner "$configured") || return $?
-    _lamagoet_prepare_crystal_machinefile "$parallel_runner" "$nproc" || return $?
-    runner=$(_lamagoet_crystal_properties_runner "$parallel_runner" true) || return $?
-    _lamagoet_run_crystal_driver_quietly \
-        ".lamagoet_crystal_mpi/$input_name.properties-wrapper.log" \
-        "$runner" "$nproc" "$input_name" "$wavefunction_name"
-    local result=$?
-    [ "$result" -eq 0 ] || return "$result"
-    [ -z "$density_job" ] || _lamagoet_publish_crystal_density "$input_name" "$density_job" || return $?
+    local log=".lamagoet_crystal_mpi/$input_name.properties-wrapper.log"
+    if [ -z "$density_job" ]; then
+        _lamagoet_run_crystal_driver_quietly "$log" "$runner" "$@"
+        return $?
+    fi
+    # Both vendor drivers may also write <input>.f98. Keep the *outputs*
+    # away from the SCF restart and read its inputs via CRY23_INP. A new
+    # directory on retry also prevents a partial MPI result being reused.
+    local work status=0 file dest ext
+    case "$input_name" in ""|.|..|*[!A-Za-z0-9_.+-]*) return 2 ;; esac
+    case "$runner" in /*) ;; *) runner=$PWD/$runner ;; esac
+    mkdir -p .lamagoet_crystal_mpi || return 2
+    work=$(mktemp -d "$PWD/.lamagoet_crystal_mpi/$input_name.properties.XXXXXX") || return 2
+    log=$PWD/$log
+    (
+        export CRY23_INP="$PWD"
+        unset OUTFILE
+        cd "$work" || exit 2
+        _lamagoet_run_crystal_driver_quietly "$log" "$runner" "$@"
+    ) || status=$?
+    if [ "$status" -ne 0 ]; then
+        printf 'Crystal23 properties attempt retained in %s\n' "$work" >&2
+        return "$status"
+    fi
+    for ext in outp f13 f98; do
+        file=$work/$input_name.$ext
+        dest=.lamagoet_crystal_mpi/$input_name.properties.$ext
+        [ "$ext" != outp ] || dest=$input_name.outp
+        if [ -e "$file" ] || [ -L "$file" ]; then
+            if [ -L "$file" ] || [ ! -f "$file" ] || [ -L "$dest" ] || [ -d "$dest" ]; then
+                printf 'Invalid properties output or destination: %s\n' "$dest" >&2
+                return 2
+            fi
+            mv -- "$file" "$dest" || return 2
+        fi
+    done
+    _lamagoet_publish_crystal_density "$work/$input_name" "$density_job" || return $?
+    # Keep any additional vendor artifacts; never recursively clean a job.
+    rmdir "$work" 2>/dev/null || printf 'Additional Crystal23 files retained in %s\n' "$work" >&2
     return 0
 }
 
@@ -962,7 +991,7 @@ export -f _upper _lower _lamagoet_gaussian_method_keyword \
     _lamagoet_command_path _lamagoet_crystal_parallel_runner \
     _lamagoet_prepare_crystal_machinefile \
     _lamagoet_run_crystal_driver_quietly _lamagoet_run_crystal23 \
-    _lamagoet_crystal_properties_runner _lamagoet_run_crystal23_properties \
+    _lamagoet_crystal_properties_runner _lamagoet_publish_crystal_density _lamagoet_run_crystal23_properties \
     _lamagoet_report_crystal_energy
 
 LAMAGOET_SHELL_ENV_LOADED=1

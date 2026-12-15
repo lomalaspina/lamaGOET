@@ -893,7 +893,8 @@ class RunnerRegressionTest(unittest.TestCase):
             with self.subTest(runner=name):
                 geometry = function_body(text, "PERIODIC_XCW_PREPARE_INPUT_GEOMETRY")
                 self.assertIn('echo "   process_CIF"', geometry)
-                self.assertIn('echo "   put"', geometry)
+                self.assertIn('echo "   put_crystal"', geometry)
+                self.assertNotIn('echo "   put"', geometry)
                 self.assertIn('echo "   write_xtal23_xyz_file"', geometry)
                 reference = function_body(
                     text, "PERIODIC_XCW_PREPARE_CRYSTAL_REFERENCE"

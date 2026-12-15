@@ -22,12 +22,35 @@ class ArchiveRestartTest(unittest.TestCase):
         self.assertEqual(len(candidates),1);self.assertFalse(rejected)
         original=self.input.read_text()
         for altered in [original.replace('POB','other'),original.replace('1 0 0 0','1 .01 0 0'),
-                        original.replace('old\n','different title\n',1)]:
+                        original.replace('2 2','2 3')]:
             self.input.write_text(altered)
             self.assertFalse(self.candidates()[0])
         self.input.write_text(original)
         (self.archive/'1.old.out').write_text('SCF failed')
         self.assertFalse(self.candidates()[0])
+
+    def test_other_job_archive_and_destination_counter(self):
+        self.input.write_text(self.input.read_text().replace('old\n','new\n',1))
+        c=restart.discover(self.source,'new',self.input,self.cif)[0][0]
+        self.assertEqual(c['source_job'],'old')
+        self.assertEqual(c['input_match'],'title_only')
+        self.assertEqual(restart.resume_number(self.source,'new',c),2)
+        (self.source/'6.tonto_cycle.new').mkdir()
+        (self.source/'99.tonto_cycle.unrelated').mkdir()
+        with self.assertRaisesRegex(ValueError,'new cycle'):
+            restart.stage(c,self.source,'new',self.input,self.cif,2)
+        self.assertEqual(restart.resume_number(self.source,'new',c),7)
+        record=restart.stage(c,self.source,'new',self.input,self.cif,7)
+        self.assertEqual(record['source_job'],'old')
+        self.assertEqual(record['destination_job'],'new')
+        self.assertEqual((self.source/'new.GRED').read_bytes(),self.gred)
+        self.assertFalse((self.source/'old.GRED').exists())
+        self.assertEqual(record['first_tonto_cycle'],7)
+        self.assertEqual(record['next_new_scf_cycle'],7)
+        (self.archive/'1.old.d12').write_bytes(self.input.read_bytes())
+        good,bad=restart.discover(self.source,'new',self.input,self.cif)
+        self.assertFalse(good)
+        self.assertIn('hash',bad[0]['reason'])
 
     def test_labels_and_corrupt_density_refused(self):
         self.order['output_order'][0]['label']='H2';self.orderfile.write_text(json.dumps(self.order))

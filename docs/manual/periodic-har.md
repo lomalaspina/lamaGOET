@@ -47,9 +47,18 @@ own import contracts; neither publication by itself validates these readers.
 
 Both runners publish the current interchange files as `JOBNAME.GRED`,
 `JOBNAME.KRED` and `JOBNAME.XML`. Tonto inputs and subsequent archive operations
-use those names. The isolated CRYSTAL properties launcher may still use a
-`GenerateXML` scratch prefix internally; it is not the density filename handed
-to Tonto and does not replace the SCF's `JOBNAME.out` or restart files.
+use those names. The CRYSTAL properties input is `JOBNAME.d3`. For a custom
+properties deck from an older run, copy it to that name before starting HAR.
+Otherwise lamaGOET creates a deck containing `CRYAPI_OUT`. Periodic XCW writes
+its own `NEWK` and `CRYAPI_OUT` deck and archives it as `JOBNAME.d3`.
+
+Each properties attempt runs in its own directory under
+`.lamagoet_crystal_mpi/`. On success the runner publishes `JOBNAME.outp` in
+the working directory. The launcher log is
+`.lamagoet_crystal_mpi/JOBNAME.properties-wrapper.log`. Properties outputs
+cannot replace the SCF's `JOBNAME.out`, `JOBNAME.f9` or `JOBNAME.f98`.
+If an attempt fails, check the directory reported in the terminal. Older
+files are not renamed or removed.
 
 Each cycle retains verified compressed `I.JOBNAME.GRED.gz`,
 `I.JOBNAME.KRED.gz` and/or `I.JOBNAME.XML.gz`, according to what was produced.

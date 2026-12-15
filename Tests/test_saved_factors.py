@@ -1,5 +1,6 @@
 """Source selection, reference geometry, checksum and cycle archive handling."""
 from pathlib import Path
+import gzip
 import os
 import subprocess
 import tempfile
@@ -10,13 +11,46 @@ import struct
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtWidgets import QApplication
 from lamagoet_qt.main_window import MainWindow
-from lamagoet_qt.saved_factors import geometry, validate, _HEADER, _ATOM
+from lamagoet_qt.saved_factors import geometry, validate, reference_labels, _HEADER, _ATOM
 from lamagoet_qt.job_options import save_job_options
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class SavedFactors(unittest.TestCase):
+    def test_gc_preview_reads_the_selected_table(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as td:
+            folder = Path(td)
+            # Only header and site records, no reflection payload. Preview
+            # is bounded; it must NOT replace geometry's integrity check.
+            table = _HEADER.pack(b'TONTO_ATOMIC_FF_V1_BOHR'.ljust(32), 20, 1, 1, 16,
+                                 b'p 1'.ljust(128), b'oc-hirshfeld'.ljust(128), *([1.]*9))
+            table += _ATOM.pack(b'S'.ljust(128), 16, 1, *([1.]*13))
+            gui = MainWindow(folder/'job_options.txt')
+            try:
+                gui.cif_path.setText('unrelated.cif')
+                gui.replay_factors.setChecked(True)
+                gui.refine_anharmonic.setChecked(True)
+                gui.third_order.setChecked(True)
+                for name in ('test.tsf', 'test.tsf.gz'):
+                    path = folder/name
+                    compress = gzip.compress if name.endswith('.gz') else bytes
+                    path.write_bytes(compress(table))
+                    gui.factor_file.setText(name)
+                    gui.anharmonic_atoms.setText('S1')
+                    with self.assertRaisesRegex(ValueError, 'saved TSF: S1'):
+                        gui._current_values()
+                    gui.anharmonic_atoms.setText('S')
+                    self.assertEqual(gui._current_values()['FACTOR_FILE'],name)
+                    with self.assertRaises(ValueError):
+                        geometry(path)
+                    path.write_bytes(compress(table[:-1]))
+                    with self.assertRaisesRegex(ValueError,'site records'):
+                        reference_labels(path)
+            finally:
+                gui.close()
+
     def test_reference_and_damage(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td)/'model.tsf'

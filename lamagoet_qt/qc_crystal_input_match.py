@@ -1,4 +1,4 @@
-"""Exact CRYSTAL deck matching except the sign of exact coordinate zero."""
+"""Exact CRYSTAL deck matching apart from the title and exact signed coordinate zeros."""
 from decimal import Decimal,InvalidOperation
 from pathlib import Path
 import re
@@ -20,6 +20,16 @@ def coordinate_zero_canonical(path):
     return ''.join(rows)
 
 def input_match(saved,current):
-    if Path(saved).read_bytes()==Path(current).read_bytes():return 'byte_exact'
-    if coordinate_zero_canonical(saved)==coordinate_zero_canonical(current):return 'coordinate_signed_zero_only'
-    raise ValueError('Generated input is not byte-identical (apart from the sign of exact coordinate zero)')
+    old, new = Path(saved).read_bytes(), Path(current).read_bytes()
+    if old == new:
+        return 'byte_exact'
+    # Parse both before discarding the first record: this rule is specific
+    # to the title of a CRYSTAL deck, not arbitrary text or another backend.
+    a, b = coordinate_zero_canonical(saved), coordinate_zero_canonical(current)
+    if a == b:
+        return 'coordinate_signed_zero_only'
+    if a.partition('\n')[2] == b.partition('\n')[2]:
+        if old.partition(b'\n')[2] == new.partition(b'\n')[2]:
+            return 'title_only'
+        return 'title_and_coordinate_signed_zero'
+    raise ValueError('Generated input is not byte-identical apart from the CRYSTAL title and exact signed coordinate zero')

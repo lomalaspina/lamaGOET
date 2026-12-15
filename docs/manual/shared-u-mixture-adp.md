@@ -377,8 +377,23 @@ The complex calculated factor includes dispersion when selected; apply
 extinction only once, after summing all atomic contributions.
 
 Zero refined extinction or a vanishing overtone fundamental is not an
-ordinary interior estimate. A constrained mixture solution on a fourfold
-site may have no ordinary ESDs and cannot continue an outer HAR cycle.
+ordinary interior estimate. For shared-U fits on **F with sigma weights**,
+the fourfold-site solver includes the optional λ/2 contribution with or
+without extinction. The same contamination fraction applies to all atoms.
+Tonto tests whether moving away from the symmetry axis could lower the
+residual, even when the first derivatives in those directions are zero.
+At a 4/m site with equal populations on the axis, it also checks fourth-order
+changes in the loss as the separation and populations vary together.
+
+Check `positive.summary` before starting another cycle. The status
+`constrained_converged` means the fit converged for the **current density**
+at a symmetry boundary. You can inspect the cloud and calculated factors,
+but Tonto does not write ordinary ESDs or `positive.har_geometry` for this
+case. lamaGOET stops before another SCF. Restarting the same HAR from the
+display CIF does not remove that limitation: it contains total U, not the
+local Gaussian U. An outer HAR requires an interior `converged` result
+with its joint uncertainty and geometry files.
+
 There is no automatic switch to another target or to a fit with extinction
 disabled. Becker–Coppens extinction, SHELXL weights on F, fixed evaluation
 on F and fixed evaluation with extinction are not supported by this solver.
