@@ -325,12 +325,17 @@ class CurvedControls(QGroupBox):
                     'This experimental selector does not guarantee convergence or physical interpretation. '
                     'One CPU thread, 10 GiB address limit; existing results are never overwritten.')
             if automatic_source == 'current_har':
+                continuation = (
+                    'A certified fourfold boundary on F can continue with conditional uncertainties, including with λ/2.'
+                    if self.model.currentData() == 'shared_u_mixture' else
+                    'Only full-rank interior fits can continue.'
+                )
                 self.scope_note.setText(
                     'CRYSTAL23 periodic HAR: the current GRED density supplies the scattering factors at every cycle. '
                     'Enter each independent atom once. Positions, local U and shape parameters refine jointly '
                     'with one scale. Use periodic stockholder weights. Choose F with sigma or F² with sigma/SHELXL. Both allow scalar Zachariasen extinction. '
                     'The native joint solver is used. No riding H, simultaneous Gram–Charlier or '
-                    'residual cube output. Only full-rank interior fits can continue. '
+                    f'residual cube output. {continuation} '
                     'For IAM instead, select Only perform Tonto IAM.')
             elif automatic_source == 'iam':
                 self.scope_note.setText('Tonto IAM only: all listed atoms refine jointly using spherical scattering factors. '
