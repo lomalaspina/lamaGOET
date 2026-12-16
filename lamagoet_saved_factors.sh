@@ -44,7 +44,7 @@ _lamagoet_factor_replay() (
         source="$result/.replay.tsf"
         sha256sum -- "$source" > unpacked.sha256 || exit 2
     fi
-    PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" "$python" -m lamagoet_qt.saved_factors "$options" "$source" || exit 2
+    PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" "$python" -m lamagoet_qt.saved_factors job_options.snapshot.txt "$source" || exit 2
     RESOLVE_H_POSITION_MODEL || exit 2
     NORMALISE_ANHARMONIC_SOLVER_OPTIONS || exit 2
     if [[ "$ISFCF" != true ]]; then _lamagoet_prepare_tonto_hkl || exit 2; fi
@@ -55,32 +55,28 @@ _lamagoet_factor_replay() (
     printf '{\n name= %s\n CIF= { file_name= reference.cif }\n process_cif\n' "$JOBNAME" > stdin
     if [[ "$DISP" == yes ]]; then DISPERSION_COEF || exit 2; fi
     CRYSTAL_BLOCK || exit 2
-    case "${CURVED_MODEL:-off}" in
-        off)
-            echo ' fit_saved_factors' >> stdin
-            if [[ "${RESDENS:-false}" == true || "${SHELXL_RESIDUAL_MAP:-false}" == true ]]; then
-                RESIDUAL_DENSITY_GRID
-                echo ' put_minmax_residual_density' >> stdin
-                APPEND_SHELXL_RESIDUAL_MAP >> stdin
-            fi
-            WRITE_ANHARMONIC_PDF_OPTIONS || exit 2 ;;
-        shared_u_mixture|independent_overtone) flags=(--positive-adp model.nml) ;;
-        lissajous) flags=(--lissajous-adp model.nml) ;;
-        *) flags=(--curved-adp model.nml) ;;
-    esac
+    local mode="${CURVED_MODEL:-off}"
+    if [[ "$mode" != off ]]; then
+        mode=normal
+        flags=(--ha-adp model.nml)
+    fi
+    echo ' fit_saved_factors' >> stdin
+    if [[ "${RESDENS:-false}" == true || "${SHELXL_RESIDUAL_MAP:-false}" == true ]]; then
+        RESIDUAL_DENSITY_GRID
+        echo ' put_minmax_residual_density' >> stdin
+        APPEND_SHELXL_RESIDUAL_MAP >> stdin
+    fi
+    WRITE_ANHARMONIC_PDF_OPTIONS || exit 2
     echo '}' >> stdin
     export TONTO_READ_FACTORS="$source" OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
     if [[ "${LAMBDA_HALF:-false}" =~ ^(true|yes|on|1)$ ]]; then
         echo 'λ/2 replay uses calculated h and 2h factors from the TSF and one measured reflection file.'
     fi
     "$exe" "${flags[@]}" || exit 1
-    if [[ ${#flags[@]} == 0 ]]; then
-        grep -q 'Saved-factor structural fit converged' stdout && [[ -s "$JOBNAME.archive.fcf" ]] || exit 1
+    if [[ "$mode" == normal ]]; then
+        PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" "$python" -m lamagoet_qt.normal_cycle || exit 1
     else
-        grep -Eq '^status +converged *$' ./*.summary || {
-            echo 'No converged native model certificate. Check the retained summary.' >&2
-            exit 1
-        }
+        grep -q 'Saved-factor structural fit converged' stdout && [[ -s "$JOBNAME.archive.fcf" ]] || exit 1
     fi
     echo "Completed one fixed-partition refinement: $result"
 )
@@ -89,6 +85,11 @@ unset TONTO_READ_FACTORS TONTO_SAVE_FACTORS
 case "${FACTOR_MODE:-off}" in
     off) ;;
     save|replay)
+        if [[ "${CURVED_MODEL:-off}" != off ]] &&
+                ! "$TONTO" --help 2>&1 | grep 'capability: ha_adp_v2 ' >/dev/null; then
+            echo 'Selected normal ha_fit needs a build with ha_adp_v2; no fallback.' >&2
+            exit 2
+        fi
         if ! "$TONTO" --help 2>&1 | grep 'atomic_factors_v1' >/dev/null; then
             echo 'This Tonto executable lacks saved atomic factors support.' >&2
             exit 2

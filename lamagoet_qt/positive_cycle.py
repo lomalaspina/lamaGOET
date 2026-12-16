@@ -53,7 +53,8 @@ class PositiveCycle:
             'fractional asymmetric unit' if crystal else 'Cartesian fragment, angstrom')]
         for a in atoms:
             point = np.linalg.solve(self.direct, a.xyz) if crystal else a.xyz
-            rows.append(str(a.z) + ' ' + ' '.join(f'{v:.15f}' for v in point))
+            symbol = str(a.z) if crystal else a.element
+            rows.append(symbol + ' ' + ' '.join(f'{v:.15f}' for v in point))
         return '\n'.join(rows) + '\n'
 
 
@@ -107,7 +108,7 @@ def _geometry(path):
     return direct, asu, fragment, reps
 
 
-def _local_cif(source, display, direct, asu, crystal23):
+def _local_cif(source, display, direct, asu, crystal23, *, cp2k=False):
     """Retain the cell setting and anomalous coefficients, not old statistics."""
     doc = gemmi.cif.Document()
     block = doc.add_new_block('positive_HAR_local_input')
@@ -120,14 +121,21 @@ def _local_cif(source, display, direct, asu, crystal23):
     native = np.linalg.cholesky(direct.T @ direct).T
     shown = gemmi.UnitCell(*(gemmi.cif.as_number(display.find_value('_cell_' + k)) for k in keys))
     _same(np.array(shown.orth.mat), native, 'Display and native cell differ')
-    expected = native * (CRYSTAL23_BOHR / BOHR) if crystal23 else native
-    _same(np.array(cell.orth.mat), expected, 'HAR CIF and native cell differ')
+    if cp2k:
+        from .cp2k_ha import CP2K_BOHR
+        _same(np.array(cell.orth.mat), native * (CP2K_BOHR / BOHR),
+              'CP2K input cell is inconsistent with the HAR CIF')
+    else:
+        expected = native * (CRYSTAL23_BOHR / BOHR) if crystal23 else native
+        _same(np.array(cell.orth.mat), expected, 'HAR CIF and native cell differ')
     block.set_pair('_tonto_positive_covariance_role', 'local_Gaussian_not_total')
-    block.set_pair('_symmetry_Int_Tables_number', display.find_value('_space_group_IT_number'))
+    block.set_pair('_symmetry_Int_Tables_number', display.find_value('_space_group_IT_number')
+                   or display.find_value('_symmetry_Int_Tables_number'))
     hm = source.find_value('_symmetry_space_group_name_H-M') or source.find_value('_space_group_name_H-M_alt')
     if hm:
         block.set_pair('_symmetry_space_group_name_H-M', hm)
-    ops = list(display.find_values('_space_group_symop_operation_xyz'))
+    ops = (list(display.find_values('_space_group_symop_operation_xyz'))
+           or list(display.find_values('_symmetry_equiv_pos_as_xyz')))
     if not ops:
         raise ValueError('Missing HAR symmetry operations')
     sym = block.init_loop('_symmetry_', ['equiv_pos_as_xyz'])

@@ -985,6 +985,17 @@ _lamagoet_report_crystal_energy() {
     ' "$1"
 }
 
+# Keep minimal batch jobs consistent with complete_job_options and the Qt controls.
+_lamagoet_default_adp_source() {
+    if [[ "${CURVED_MODEL:-off}" != off && -z "${CURVED_ELECTRONIC_SOURCE:-}" ]]; then
+        CURVED_ELECTRONIC_SOURCE=current_har
+        if [[ "${FACTOR_MODE:-off}" != replay && "$(_lower "${IAMTONTO:-false}")" == true &&
+              "$(_lower "${ONLYIAMTONTO:-false}")" == true ]]; then
+            CURVED_ELECTRONIC_SOURCE=iam
+        fi
+    fi
+}
+
 export -f _upper _lower _lamagoet_gaussian_method_keyword \
     _lamagoet_crystal_tolinteg _lamagoet_write_crystal_toldee _lamagoet_write_crystal_ldremo \
     _lamagoet_write_crystal_size _lamagoet_write_crystal_hamiltonian \

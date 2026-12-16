@@ -1318,6 +1318,8 @@ class MainWindow(QMainWindow):
         refinement_form.addRow(self.curved_controls)
         self.save_factors.toggled.connect(self._factor_mode_changed)
         self.replay_factors.toggled.connect(self._factor_mode_changed)
+        self.replay_factors.toggled.connect(self._update_dispersion_summary)
+        self.factor_file.textChanged.connect(self._update_dispersion_summary)
         self._factor_mode_changed()
         self.anharmonic_h_warning = QLabel(
             "IAM warning: anisotropic H ADPs are normally poorly determined "
@@ -3924,6 +3926,13 @@ class MainWindow(QMainWindow):
         self.program.hidePopup()
 
     def _dispersion_elements(self) -> list[str]:
+        if self.replay_factors.isChecked():
+            from .saved_factors import reference_sites
+            source = self.option_path.parent / Path(self.factor_file.text().strip()).expanduser()
+            try:
+                return sorted({element for _, element in reference_sites(source)}, key=str.casefold)
+            except (OSError, ValueError) as exc:
+                raise DispersionError(f"Select a readable saved factor table: {exc}") from exc
         if self.structure is None:
             return []
         return sorted(
@@ -3976,7 +3985,7 @@ class MainWindow(QMainWindow):
                 "Dispersion correction is disabled; Tonto will use f′ = f″ = 0."
             )
             return
-        if self.structure is None:
+        if self.structure is None and not self.replay_factors.isChecked():
             self.dispersion_summary.setText(
                 "Open the job CIF to resolve one f′/f″ pair per element."
             )
@@ -3998,7 +4007,7 @@ class MainWindow(QMainWindow):
         )
 
     def edit_dispersion_coefficients(self) -> None:
-        if self.structure is None:
+        if self.structure is None and not self.replay_factors.isChecked():
             QMessageBox.information(
                 self,
                 "Open a CIF first",
@@ -4006,6 +4015,7 @@ class MainWindow(QMainWindow):
             )
             return
         try:
+            self._dispersion_elements()
             wavelength = self._dispersion_wavelength()
         except DispersionError as exc:
             QMessageBox.critical(self, "Dispersion coefficients", str(exc))

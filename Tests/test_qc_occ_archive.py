@@ -153,7 +153,8 @@ LAMAGOET_ZERO_DIRECTORY=0.tonto_cycle.test
                         self.assertEqual((dest/'next-scf').read_text().strip(),'2 2')
                         receipts=list((dest/'.lamagoet_qc_reuse').glob('*/qc-reuse.json'));self.assertEqual(len(receipts),1)
                         receipt=json.loads(receipts[0].read_text());stdin=(dest/'stdin').read_text()
-                        self.assertIn('read_g09_fchk_file '+receipt['wavefunction'],stdin)
+                        self.assertIn('read_occ_fchk_file '+receipt['wavefunction'],stdin)
+                        self.assertNotIn('read_g09_fchk_file',stdin)
                         self.assertIn('0.tonto_cycle.test/0.test.fractional.cif1',stdin)
                         self.assertNotIn('Running OCC',p.stdout)
                     else:

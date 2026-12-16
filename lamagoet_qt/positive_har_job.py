@@ -1,11 +1,12 @@
-"""Execute one certified joint positive fit using a normal CRYSTAL23 HAR input.
+"""Execute one joint ha_fit on the ordinary runner's numbered HAR input.
 
-The shell owns SCF generation and numbering. The fit never runs an SCF,
-rebuilds IAM factors, or invokes the ordinary harmonic residual calculation.
+Periodic jobs import the current density. Molecular Tonto performs its SCF
+in the same invocation. Neither path substitutes a harmonic fit or IAM.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -20,18 +21,13 @@ import time
 import gemmi
 import numpy as np
 
-from .curved_job import (enabled, validate_options, angular_targets, harmonic_start_block,
-                         make_namelist as angular_namelist)
-from .angular_periodic import read_periodic_angular
+from functools import partial
+
+from .curved_job import enabled, validate_options, harmonic_start_block
 from .job_options import load_job_options
-from .positive_cycle import _digest, cycle_shift, read_accepted_cycle, stage_restart
-from .positive_options import make_namelist, site_start_enabled, target_labels as positive_labels
-
-
-def target_labels(opts):
-    if opts.get('CURVED_MODEL') == 'free_surface':
-        return [row['target'] for row in angular_targets(opts)]
-    return positive_labels(opts)
+from .positive_cycle import _digest, cycle_shift
+from .normal_ha import labels as target_labels, make_namelist
+from .normal_cycle import read_cycle
 
 
 def _save(path, data):
@@ -70,14 +66,56 @@ def _check_start(opts):
             raise ValueError('Hydrogen targets require free anisotropic hydrogen ADPs')
 
 
-def _stage_input(folder, job):
+def _cp2k_density(text, job, density, cycle):
+    """Bind this input to one restricted native density, not scratch from another cycle."""
+    from .qc_cp2k_archive import artifact_files, converged_energy
+
+    def path(key):
+        fields = re.findall(r'(?im)^\s*'+key+r'\s*=\s*(\S+)\s*$', text)
+        if len(fields) != 1 or not Path(fields[0]).is_absolute():
+            raise ValueError('Missing or ambiguous CP2K input: '+key)
+        return Path(fields[0])
+
+    output = path('cp2k_output_file_name')
+    base = output.parent
+    mokp = path('cp2k_mokp_file_name')
+    if (base.is_symlink() or base.resolve() != base or output.name != f'{density}.{job}.cp2k.out'
+            or mokp != base/(job+'.mokp') or path('cp2k_csr_prefix') != base/'native-'
+            or path('basis_directory') != base):
+        raise ValueError('CP2K native input does not reference one matching density')
+    receipt = None
+    if base != Path.cwd()/f'{density}.CP2K.cycle.{job}':
+        if not base.is_relative_to(Path.cwd()/'.lamagoet_qc_reuse'):
+            raise ValueError('Wrong CP2K density directory')
+        receipt = json.loads((base/'qc-reuse.json').read_text())
+        if (receipt['status'] != 'reused_completed_SCF_no_new_SCF'
+                or receipt['cycle'] != density or receipt['first_tonto_cycle'] != cycle
+                or receipt['evidence_directory'] != str(base)
+                or (base/'REUSE_TRANSACTION_PENDING').exists()):
+            raise ValueError('Wrong completed CP2K density receipt')
+    files = artifact_files(output, mokp)
+    hashes = {name:_digest(p) for name,p in files.items()}
+    if receipt and any(receipt['hashes'].get(k) != v for k,v in hashes.items()):
+        raise ValueError('Reused CP2K density changed')
+    return converged_energy(output.read_text()), hashes, mokp
+
+
+def _stage_input(folder, job, *, molecular=False, cp2k=False, external=None):
     """Use the ordinary runner's input, changing only file references."""
     text = Path('stdin').read_text()
-    if (not re.search(r'(?im)^\s*process_cif_and_c23_gred\s*$', text)
-            or not re.search(r'(?im)^\s*partition_model\s*=\s*oc-crystal23\s*$', text)
-            or not re.search(r'(?im)^\s*stockholder_model\s*=\s*periodic\s*$', text)
-            or re.search(r'(?im)^\s*(?:ha_fit|fit_hirshfeld_atoms|write_xtal23_xyz_file|process_cif_and_c23_xml)\b', text)):
-        raise ValueError('Expected periodic GRED import without a separate harmonic fit')
+    wave = {'Orca':'read_molden_file','OCC':'read_occ_fchk_file'}.get(external,'read_g09_fchk_file')
+    required = ((r'process_cif',r'partition_model\s*=\s*oc-hirshfeld',r'scf') if molecular else
+                (r'process_cif_and_cp2k_native' if cp2k else r'process_cif_and_c23_gred',
+                 r'partition_model\s*=\s*oc-crystal23',
+                 r'stockholder_model\s*=\s*periodic',r'phar_defragment'))
+    if external:
+        required = (r'process_cif',r'partition_model\s*=\s*oc-hirshfeld')
+        if re.search(r'(?im)^\s*(?:scf|phar_defragment)\s*$',text):
+            raise ValueError('An imported molecular density cannot be replaced by a new SCF')
+    if (not all(re.search(r'(?im)^\s*'+key+r'\s*$',text) for key in required)
+            or len(re.findall(r'(?im)^\s*ha_fit\b', text)) != 1
+            or re.search(r'(?im)^\s*(?:refine_hirshfeld_atoms|fit_hirshfeld_atoms|write_xtal23_xyz_file|process_cif_and_c23_xml)\b', text)):
+        raise ValueError('Expected the selected density and exactly one joint ha_fit')
     def replace(key, new_name):
         nonlocal text
         pattern = r'(?im)^([ \t]*(?:' + key + r')[ \t]+)(\S+)[ \t]*$'
@@ -85,26 +123,55 @@ def _stage_input(folder, job):
         if len(matches) != 1:
             raise ValueError('Missing or ambiguous native input: ' + key)
         match = matches[0]
-        source = Path(match[2].strip('"\'')).expanduser().resolve(strict=True)
+        source = Path(match[2].strip('"\'')).expanduser().absolute()
+        if external and key == wave and source.resolve(strict=True) != source:
+            raise ValueError('Ambiguous or indirect wavefunction: '+key)
         text = text[:match.start(2)] + new_name + text[match.end(2):]
-        return source
+        return source.resolve(strict=True)
     cif = replace(r'file_name\s*=', 'input.cif')
-    gred = replace(r'c23_gred_file_name\s*=', 'density.GRED')
+    density = None
+    if external:
+        from .molecular_ha import EXTENSIONS
+        density = replace(wave, 'density.'+EXTENSIONS[external][1])
+    gred = None if molecular or cp2k else replace(r'c23_gred_file_name\s*=', 'density.GRED')
     reflections = replace(r'redirect|read_fcf_file', 'reflections')
-    if gred != Path(job+'.GRED').resolve(strict=True):
+    if gred is not None and gred != Path(job+'.GRED').resolve(strict=True):
         raise ValueError('Wrong current density file')
     shutil.copy2(cif, folder/'input.cif')
     shutil.copy2(reflections, folder/'reflections')
     (folder/'stdin').write_text(text)
     return {'cif': _digest(folder/'input.cif'), 'reflections': _digest(folder/'reflections'),
-            'density': _digest(gred), 'stdin': _digest(folder/'stdin')}
+            'density': None if gred is None else _digest(gred), 'stdin': _digest(folder/'stdin')}, density
 
 
-def _previous(folder, reader=read_accepted_cycle):
+def _next_density(info):
+    """After reuse, number the next new SCF after existing results, not the old density."""
+    source, cycle = info['density_cycle'], info['cycle']
+    if source < 1 or source > cycle or (info['step'] != 1 and cycle-source > 1):
+        raise ValueError('Unexpected previous HAR density sequence')
+    return cycle if source < cycle else cycle+1
+
+
+def _previous(folder, reader, crystal23):
     accepted = json.loads((folder/'accepted.json').read_text())
-    state = reader(folder, folder/'input.cif', crystal23=True)
+    state = reader(folder, folder/'input.cif', crystal23=crystal23)
     if state.provenance != accepted['result']:
         raise ValueError('The previous accepted positive HAR state changed')
+    staged = json.loads((folder/'inputs.json').read_text())
+    files = {'cif':'input.cif', 'reflections':'reflections', 'stdin':'stdin', 'namelist':'cycle.nml'}
+    if 'geometry_from_input' in staged['inputs']:
+        files['geometry_from_input'] = 'geometry-from-input.mokp'
+    if 'wave_file' in staged['inputs']:
+        name = staged['inputs']['wave_file']
+        if name not in ('density.fchk','density.molden.input'):
+            raise ValueError('Invalid previous wavefunction filename')
+        files['density'] = name
+    if (any(staged[key] != accepted[key] for key in ('inputs','cycle','density_cycle'))
+            or any(_digest(folder/name) != staged['inputs'][key] for key, name in files.items())
+            or accepted['energy'] != (staged['energy'] if staged['energy'] is not None
+                                      else state.provenance['scf_energy_hartree'])
+            or accepted['local_cif_sha256'] != hashlib.sha256(state.local_cif.encode()).hexdigest()):
+        raise ValueError('The previous joint HAR inputs, handoff or energy changed')
     return accepted, state
 
 
@@ -115,6 +182,13 @@ def _fit_failure(folder, model, cycle, exc):
     detail = ('time limit exceeded' if isinstance(exc, subprocess.TimeoutExpired)
               else f'Tonto exit status {exc.returncode}')
     try:
+        if diagnostic.is_file() and not diagnostic.is_symlink():
+            with diagnostic.open('rb') as stream:
+                stream.seek(max(0, diagnostic.stat().st_size-65536))
+                tail = stream.read().decode(errors='replace')
+            errors = re.findall(r'(?im)^\s*(?:ERROR STOP|FATAL ERROR)\s*:?\s*([^\n]+)', tail)
+            if errors and errors[-1].isprintable():
+                detail += ': '+errors[-1][:320]
         if summary.is_file() and not summary.is_symlink() and summary.stat().st_size <= 65536:
             fields = {}
             for line in summary.read_text(errors='replace').splitlines():
@@ -138,108 +212,146 @@ def _fit_failure(folder, model, cycle, exc):
             f'No next SCF was started. See {diagnostic.resolve()}')
 
 
-def _run_native(folder, exe, limit, gred, option='--positive-adp', *, save=False):
+def _run_native(folder, exe, limit, gred, option, *, save=False):
     env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
+    for key in ('TONTO_SAVE_FACTORS','TONTO_READ_FACTORS'):
+        env.pop(key, None)
     if save:
         env['TONTO_SAVE_FACTORS'] = str((folder/'atomic.tsf').resolve())
     with (folder/'process.log').open('xb') as log:
         # The ordinary runner archives GRED as gzip. A persistent link to
         # scratch would silently point to the following cycle's density.
-        (folder/'density.GRED').symlink_to(gred.resolve(strict=True))
+        if gred is not None:
+            (folder/'density.GRED').symlink_to(gred.resolve(strict=True))
         try:
             subprocess.run([str(exe), option, 'cycle.nml'], cwd=folder,
                            env=env,
                            stdout=log, stderr=subprocess.STDOUT, timeout=limit, check=True)
         finally:
             link = folder/'density.GRED'
-            if link.is_symlink():
+            if gred is not None and link.is_symlink():
                 link.unlink()
 
 
-def fit(opts, exe, root, step, cycle, density, remaining, *, run=None):
-    # A pre-upgrade shell may still request fit-N. Never switch a live
-    # calculation to a different restart layout in the middle of its HAR.
-    numbered = run is not None
+def _restored_crystal_source(receipt, job, cycle, inputs):
+    """The archived SCF and the safe destination counter can be many cycles apart."""
+    base = receipt.parent
+    if (receipt.name != 'qc-reuse.json' or receipt.resolve(strict=True) != receipt
+            or base.parent != Path.cwd()/'.lamagoet_qc_reuse'
+            or (base/'REUSE_TRANSACTION_PENDING').exists()
+            or (base/'FAILED_REUSE_TRANSACTION').exists()):
+        raise ValueError('Invalid CRYSTAL reuse evidence')
+    record = json.loads(receipt.read_text())
+    source = record['source_cycle']
+    hashes = record['restored_working_hashes']
+    if (record['status'] != 'reused_completed_SCF_no_new_SCF_or_properties'
+            or record['destination_job'] != job or record['first_tonto_cycle'] != cycle
+            or record['evidence_directory'] != str(base)
+            or not isinstance(source, int) or not 0 < source < cycle
+            or record['generated_cif_sha256'] != inputs['cif']
+            or hashes['GRED'] != inputs['density'] or hashes['out'] != _digest(Path(job+'.out'))):
+        raise ValueError('CRYSTAL reuse receipt does not match current density, geometry or cycle')
+    return source
+
+
+def fit(opts, exe, step, cycle, density, remaining, *, run, crystal_receipt=None):
+    if not run:
+        raise ValueError('Missing HAR launch receipt')
     job = opts['JOBNAME']
-    angular = opts['CURVED_MODEL'] == 'free_surface'
-    reader = read_periodic_angular if angular else read_accepted_cycle
-    model = 'curved' if angular else 'positive'
+    program = opts['SCFCALCPROG']
+    crystal23, cp2k = program == 'Crystal14', program == 'CP2K'
+    from .molecular_ha import EXTENSIONS, verified_wave
+    external = program if program in EXTENSIONS else None
+    if not (crystal23 or cp2k or program == 'Tonto' or external):
+        raise ValueError('Unsupported HAR density source')
+    reader = partial(read_cycle, opts=opts)
     archive = Path(f'{cycle}.tonto_cycle.{job}')
     if archive.exists() or archive.is_symlink():
         raise ValueError(f'Existing Tonto cycle preserved: {archive}')
     previous = None
     if step > 1:
-        prior = Path(f'{cycle-1}.tonto_cycle.{job}') if numbered else root/f'fit-{step-1}'
-        if prior.is_symlink() or (numbered and json.loads((prior/'run.json').read_text()) != run):
+        prior = Path(f'{cycle-1}.tonto_cycle.{job}')
+        if prior.is_symlink() or json.loads((prior/'run.json').read_text()) != run:
             raise ValueError('Previous Tonto cycle belongs to another run')
-        info, previous = _previous(prior, reader)
+        info, previous = _previous(prior, reader, crystal23)
         if (info['converged'] or step != info['step']+1 or cycle != info['cycle']+1
-                or density != info['density_cycle']+1):
+                or density != _next_density(info)):
             raise ValueError('Unexpected HAR cycle sequence')
-    folder = archive if numbered else root/f'fit-{step}'
+    folder = archive
     folder.mkdir()  # exclusive; an interrupted fit has no accepted.json
-    if numbered:
-        _save(folder/'run.json', run)
-    energy = _energy(Path(job+'.out'))
-    inputs = _stage_input(folder, job)
+    _save(folder/'run.json', run)
+    energy = _energy(Path(job+'.out')) if crystal23 else None
+    gred = Path(job+'.GRED') if crystal23 else None
+    inputs, path = _stage_input(folder, job, molecular=program=='Tonto' or bool(external), cp2k=cp2k, external=external)
+    if crystal_receipt is not None:
+        if not crystal23 or step != 1 or density != cycle-1:
+            raise ValueError('Unexpected CRYSTAL archive receipt')
+        density = _restored_crystal_source(crystal_receipt, job, cycle, inputs)
+    if external:
+        inputs['wave_file'] = 'density.'+EXTENSIONS[program][1]
+        energy, inputs['density'] = verified_wave(folder,job,program,density,cycle,path)
+    if cp2k:
+        from .cp2k_ha import stage_geometry
+        original = (folder/'stdin').read_text()
+        energy, inputs['density'], mokp = _cp2k_density(original, job, density, cycle)
+        precise = stage_geometry(folder, mokp, density, job)
+        inputs['geometry_from_input'] = _digest(precise)
+        (folder/'stdin').rename(folder/'cp2k-source.stdin')
+        (folder/'stdin').write_text(original.replace(str(mokp),str(precise)))
+        inputs['stdin'] = _digest(folder/'stdin')
     if previous is not None:
         if info['local_cif_sha256'] != inputs['cif'] or info['inputs']['reflections'] != inputs['reflections']:
             raise ValueError('Changed HAR local-U input or reflection file')
-        if not angular:
-            stage_restart(previous, folder)
-    if angular:
-        # Geometry and local U come from the checked CIF. Only the first
-        # cycle uses GUI shape seeds; never restart from the display tensor.
-        rows = previous.provenance['angular_restart'] if previous else angular_targets(opts)
-        if [r['target'] for r in rows] != target_labels(opts):
-            raise ValueError('Angular restart target order changed')
-        namelist = angular_namelist(opts, rows)
+        restart = (prior/'ha_adp.restart').read_bytes()
+        if hashlib.sha256(restart).hexdigest() != previous.provenance['sha256']['ha_adp.restart']:
+            raise ValueError('Previous restart changed while staging')
+        (folder/'cycle.nml').write_bytes(restart)
     else:
-        namelist = make_namelist(opts, har_cycle=True, resume=previous is not None)
-    (folder/'cycle.nml').write_text(namelist)
+        (folder/'cycle.nml').write_text(make_namelist(opts, folder/'input.cif'))
     inputs['namelist'] = _digest(folder/'cycle.nml')
     _save(folder/'inputs.json', dict(inputs=inputs, density_cycle=density, cycle=cycle, energy=energy))
     extra = {'save': True} if opts.get('FACTOR_MODE') == 'save' else {}
     try:
-        _run_native(folder, exe, remaining, Path(job+'.GRED'), '--'+model+'-adp', **extra)
+        _run_native(folder, exe, remaining, gred, '--ha-adp', **extra)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        message = _fit_failure(folder, model, cycle, exc)
+        message = _fit_failure(folder, 'ha_adp', cycle, exc)
         try:
             with Path(job+'.lst').open('a') as stream:
                 stream.write(message+'\n')
         except OSError:
             pass
         raise RuntimeError(message) from exc
-    if inputs['density'] != _digest(Path(job+'.GRED')):
+    if crystal23 and inputs['density'] != _digest(gred):
         raise ValueError('Current GRED changed during the fit')
-    state = reader(folder, folder/'input.cif', crystal23=True)
-    if (state.provenance.get('least_squares_target', 'f2') != opts['TONTO_REFINEMENT_TARGET']
-            or state.provenance.get('refine_extinction', False) != enabled(opts.get('EXTI'))
-            or state.provenance.get('refine_lambda_half', False) != enabled(opts.get('LAMBDA_HALF'))):
-        raise ValueError('Tonto did not apply the selected target, extinction or λ/2 option')
+    if external and inputs['density'] != _digest(folder/('density.'+EXTENSIONS[program][1])):
+        raise ValueError('External wavefunction changed during the fit')
+    if cp2k and ((energy,inputs['density'],mokp) != _cp2k_density(original, job, density, cycle)
+                 or _digest(precise) != inputs['geometry_from_input']):
+        raise ValueError('Current CP2K density changed during the fit')
+    state = reader(folder, folder/'input.cif', crystal23=crystal23)
+    if program == 'Tonto':
+        energy = state.provenance['scf_energy_hartree']
     if [row[0] for row in state.targets] != target_labels(opts):
         raise ValueError('Selected positive target order differs from Tonto')
     shift = delta = None
     converged = False
     if previous is not None:
-        a, b = (np.loadtxt(f/(model+'.factors'), usecols=(0,1,2,3,4))
-                for f in (prior, folder))
-        if not np.array_equal(a, b):
+        key = 'ha_adp.observations'
+        if previous.provenance['sha256'][key] != state.provenance['sha256'][key]:
             raise ValueError('Working reflections, observations or sigmas changed between HAR cycles')
         shift = cycle_shift(previous, state)
         delta = abs(energy-info['energy'])
         converged = (not shift.get('face_changed') and
                      shift['max_shift_over_esd'] <= float(opts['CONVTOL']) and delta <= float(opts['CONVTOLE']))
-    if not numbered:
-        archive.mkdir()
     prefix = archive/f'{cycle}.{job}'
     # Only the next fit receives local U; the normal result CIF carries total U.
     local = Path(str(prefix)+'.fractional.cif1')
     local.write_text(state.local_cif)
-    xyz = state.xyz(crystal=True)
+    xyz = state.xyz(crystal=crystal23)
     Path(str(prefix)+'.xyz').write_text(xyz)
-    for original, name in [(model+'.cif', f'{cycle}.{job}.archive.cif'),
-                           (model+'.fcf', f'{cycle}.{job}.archive.fcf'),
+    result_prefix = job+'.archive'
+    for original, name in [(result_prefix+'.cif', f'{cycle}.{job}.archive.cif'),
+                           (result_prefix+'.fcf', f'{cycle}.{job}.archive.fcf'),
                            ('stdout', f'{cycle}.stdout'), ('stdin', f'{cycle}.stdin')]:
         shutil.copy2(folder/original, archive/name)
     if opts.get('FACTOR_MODE') == 'save':
@@ -254,14 +366,12 @@ def fit(opts, exe, root, step, cycle, density, remaining, *, run=None):
                   local_cif_sha256=_digest(local))
     _save(folder/'accepted.json', result)
     if converged:
-        _save((folder if numbered else root)/'converged.json', result)
+        _save(folder/'converged.json', result)
     detail = ('first density; another cycle required' if shift is None else
               'symmetry boundary changed; another cycle required' if shift.get('face_changed') else
               f"max shift/esd={shift['max_shift_over_esd']:.8g}, |delta E|={delta:.8g} Eh")
-    if state.provenance.get('uncertainty') == 'conditional_fourfold_tangent':
-        detail += '; conditional fourfold tangent only (no ESDs normal to boundary)'
-    family = 'multi-harmonic' if angular else 'positive'
-    line = f'Joint {family} HAR {cycle} using CRYSTAL density {density}: {detail}. Results: {folder}'
+    source = 'CRYSTAL' if crystal23 else 'molecular Tonto' if program=='Tonto' else program
+    line = f'Joint normal ha_fit HAR {cycle} using {source} density {density}: {detail}. Results: {folder}'
     print(line)
     with Path(job+'.lst').open('a') as stream:
         stream.write(line+'\n')
@@ -270,12 +380,14 @@ def fit(opts, exe, root, step, cycle, density, remaining, *, run=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=('begin', 'fit'))
+    parser.add_argument('action', choices=('begin', 'complete', 'check-growth', 'fit'))
+    parser.add_argument('--initial', type=Path)
     parser.add_argument('--options', type=Path, required=True)
     parser.add_argument('--tonto', required=True)
     parser.add_argument('--step', type=int)
     parser.add_argument('--cycle', type=int)
     parser.add_argument('--density', type=int)
+    parser.add_argument('--crystal-receipt', type=Path)
     parser.add_argument('--run-json', help='Launch receipt from begin, held by the HAR shell')
     args = parser.parse_args()
     opts = load_job_options(args.options)
@@ -283,54 +395,54 @@ def main():
     if opts.get('CURVED_ELECTRONIC_SOURCE') != 'current_har' or opts.get('CURVED_MODEL') == 'off':
         raise ValueError('No joint current HAR job selected')
     exe = Path(shutil.which(args.tonto) or args.tonto).resolve(strict=True)
-    legacy_name = opts.get('CURVED_OUTPUT') or 'curved-refinement'
-    root = Path(legacy_name)
     binding = dict(job=opts['JOBNAME'], executable=str(exe), binary=_digest(exe), options=_digest(args.options))
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', binding['job']):
-        raise ValueError('Use a simple job name for periodic positive HAR')
+        raise ValueError('Use a simple job name for joint HAR')
     if args.action == 'begin':
         _check_start(opts)
         with tempfile.TemporaryDirectory() as probe:
             result = subprocess.run([str(exe), '--help'], cwd=probe, capture_output=True, text=True,
                                     timeout=30, check=True)
-        angular = opts['CURVED_MODEL'] == 'free_surface'
-        if enabled(opts.get('LAMBDA_HALF')) and 'adp_lambda_half_v1' not in result.stdout:
-            raise ValueError('Update Tonto for joint HAR with λ/2 contamination')
-        if angular and ('angular_har_geometry_v1' not in result.stdout or 'adp_observations_v1' not in result.stdout):
-            raise ValueError('Update Tonto for periodic multi-harmonic HAR')
-        if not angular and 'positive_adp_har_geometry_v1' not in result.stdout:
-            raise ValueError('Tonto does not support joint positive HAR handoff')
-        if not angular and opts['TONTO_REFINEMENT_TARGET'] == 'f' and 'positive_adp_f_zachariasen_v1' not in result.stdout:
-            raise ValueError('Update Tonto to support joint positive HAR against F with optional Zachariasen extinction')
-        if (opts['TONTO_REFINEMENT_TARGET'] == 'f2' and enabled(opts.get('EXTI'))
-                and 'adp_observations_v1' not in result.stdout):
-            raise ValueError('Update Tonto to support joint positive HAR against F² with extinction')
-        if not angular and site_start_enabled(opts) and 'positive_adp_site_start_v1' not in result.stdout:
-            raise ValueError('Update Tonto to support symmetry-aware positive HAR starting values')
+        if 'capability: ha_adp_v2 ' not in result.stdout:
+            raise ValueError('Normal ha_fit requires a Tonto build with ha_adp_v2')
+        make_namelist(opts, opts['CIF'])
         # The first Tonto number isn't known until QC archive discovery.
         # Retain the binding in the shell until then, not in a second tree.
         print(json.dumps(dict(binding=binding, started=time.time()), allow_nan=False))
         return
-    if None in (args.step, args.cycle, args.density):
-        raise ValueError('Need the HAR step, Tonto cycle and density number')
     if args.run_json is None:
-        # Existing shells launched before the numbered layout only.
-        if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', legacy_name)
-                or root.is_symlink() or (root/'run.json').is_symlink()):
-            raise ValueError('Missing HAR launch receipt')
-        run = json.loads((root/'run.json').read_text())
-    else:
-        run = json.loads(args.run_json)
+        raise ValueError('Missing HAR launch receipt')
+    run = json.loads(args.run_json)
     if (not isinstance(run, dict) or not isinstance(run.get('started'), (int, float))
             or not 0 < run['started'] <= time.time()):
         raise ValueError('Invalid HAR launch receipt')
-    if run['binding'] != binding or not 1 <= args.step <= int(opts['MAXCYCLE']) or min(args.cycle, args.density) < 1:
-        raise ValueError('Job configuration, executable or run bounds changed')
+    if run['binding'] != binding:
+        raise ValueError('Job configuration or executable changed')
     remaining = int(opts['CURVED_JOB_TIMEOUT']) - (time.time()-run['started'])
     if remaining <= 0:
         raise ValueError('Joint HAR time limit reached; not converged')
-    fit(opts, exe, root, args.step, args.cycle, args.density, remaining,
-        run=run if args.run_json is not None else None)
+    if args.action in ('complete', 'check-growth'):
+        from .molecular_ha import complete_before_radius, check_fragment_labels
+        complete, radius = enabled(opts['COMPLETESTRUCT']), enabled(opts['EXPLICITMOL'])
+        if not (complete or radius) or args.initial is None or args.initial.is_symlink():
+            raise ValueError('Invalid initial molecular growth directory')
+        source = Path(opts['CIF']).expanduser()
+        if args.action == 'complete':
+            if not (complete and radius):
+                raise ValueError('Expected completion followed by radius growth')
+            print(complete_before_radius(args.initial/'completion', source, exe, remaining))
+        else:
+            grown = args.initial/('0.' + opts['JOBNAME'] + '.fractional.cif1')
+            check_fragment_labels(source, grown)
+            if complete and radius:
+                check_fragment_labels(args.initial/'completion/complete.fractional.cif1', grown)
+        return
+    if None in (args.step, args.cycle, args.density):
+        raise ValueError('Need the HAR step, Tonto cycle and density number')
+    if not 1 <= args.step <= int(opts['MAXCYCLE']) or min(args.cycle, args.density) < 1:
+        raise ValueError('Invalid HAR cycle bounds')
+    fit(opts, exe, args.step, args.cycle, args.density, remaining, run=run,
+        crystal_receipt=args.crystal_receipt)
 
 
 if __name__ == '__main__':

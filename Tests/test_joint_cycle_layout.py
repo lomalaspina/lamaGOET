@@ -23,7 +23,7 @@ class JointCycleLayout(unittest.TestCase):
         os.chdir(tmp)
         self.run_info = dict(binding={'job': 'test'}, started=1)
         self.opts = complete_job_options(dict(
-            JOBNAME='test', CURVED_MODEL='shared_u_mixture', POSITIVE_TARGETS='["Cl1"]',
+            JOBNAME='test', SCFCALCPROG='Crystal14', CURVED_MODEL='shared_u_mixture', POSITIVE_TARGETS='["Cl1"]',
             CURVED_ELECTRONIC_SOURCE='current_har', TONTO_REFINEMENT_TARGET='f2',
             CURVED_TARGET='Cl1', CURVED_OUTPUT='curved-refinement'))
         Path('test.GRED').write_text('density')
@@ -31,39 +31,37 @@ class JointCycleLayout(unittest.TestCase):
         Path('source.cif').write_text('initial')
         Path('obs').write_text('observations')
         Path('stdin').write_text('process_cif_and_c23_gred\npartition_model= oc-crystal23\n'
-            'stockholder_model= periodic\nfile_name= source.cif\nc23_gred_file_name= test.GRED\nredirect obs\n')
+            'stockholder_model= periodic\nfile_name= source.cif\nc23_gred_file_name= test.GRED\nredirect obs\nphar_defragment\nha_fit\n')
         self.native = stack.enter_context(patch.object(job, '_run_native', side_effect=self.stub))
-        for name in ('read_accepted_cycle', 'read_periodic_angular'):
-            stack.enter_context(patch.object(job, name, side_effect=self.state))
+        stack.enter_context(patch.object(job, 'read_cycle', side_effect=self.state))
+        stack.enter_context(patch.object(job, 'make_namelist', return_value='synthetic'))
         stack.enter_context(patch.object(job, 'cycle_shift', return_value={'max_shift_over_esd': 0.0}))
 
     @staticmethod
     def stub(folder, exe, remaining, density, option):
-        prefix = 'curved' if option == '--curved-adp' else 'positive'
-        for ext in ('cif', 'fcf', 'restart', 'model.json'):
-            (folder/(prefix+'.'+ext)).write_text('simulated '+ext)
-        (folder/(prefix+'.factors')).write_text('1 0 0 1 1\n0 1 0 1 1\n')
+        assert option=='--ha-adp'
+        for ext in ('cif', 'fcf'):
+            (folder/('test.archive.'+ext)).write_text('simulated '+ext)
+        (folder/'ha_adp.restart').write_text('simulated restart')
+        (folder/'ha_adp.observations').write_text('1 0 0 1 1\n0 1 0 1 1\n')
         (folder/'stdout').write_text('simulated')
 
     @staticmethod
-    def state(folder, source, crystal23):
-        prefix = 'curved' if (folder/'curved.restart').exists() else 'positive'
-        name = prefix+'.restart'
-        prov = dict(source_directory=str(folder.resolve()), sha256={name:job._digest(folder/name)})
-        if prefix == 'curved':
-            prov['angular_restart'] = job.angular_targets(dict(
-                complete_job_options({}), CURVED_MODEL='free_surface', CURVED_TARGET='Cl1'))
+    def state(folder, source, crystal23, *, opts):
+        prov = dict(source_directory=str(folder.resolve()),
+                    sha256={name:job._digest(folder/name) for name in ('ha_adp.restart','ha_adp.observations')})
         return SimpleNamespace(local_cif='local', xyz=lambda crystal: 'xyz',
                                targets=[('Cl1',)], provenance=prov)
 
     def fit(self, step, **kwargs):
-        return job.fit(self.opts, 'tonto', Path('curved-refinement'), step, step+7, step+6,
+        return job.fit(self.opts, 'tonto', step, step+7, step+6,
                        100, run=kwargs.get('run', self.run_info))
 
     def test_reused_seven_then_eight(self):
-        for model in ('shared_u_mixture', 'independent_overtone', 'free_surface'):
+        for model in ('shared_u_mixture', 'independent_overtone', 'free_surface', 'lissajous'):
             with self.subTest(model=model):
                 self.opts['CURVED_MODEL'] = model
+                self.opts['LISSAJOUS_TARGETS'] = '["Cl1"]'
                 Path(model).mkdir()
                 for name in ('source.cif','test.GRED','test.out','obs','stdin'):
                     Path(model,name).write_bytes(Path(name).read_bytes())
@@ -75,47 +73,84 @@ class JointCycleLayout(unittest.TestCase):
                 self.assertEqual((first/'8.test.archive.cif').read_text(),'simulated cif')
                 Path('source.cif').write_bytes((first/'8.test.fractional.cif1').read_bytes())
                 self.assertTrue(self.fit(2))
-                prefix = 'curved' if model == 'free_surface' else 'positive'
-                if prefix == 'positive':
-                    self.assertEqual((second/'previous/positive.restart').read_text(),'simulated restart')
-                self.assertTrue((second/(prefix+'.model.json')).is_file())
+                self.assertEqual((second/'cycle.nml').read_bytes(),(first/'ha_adp.restart').read_bytes())
                 self.assertEqual((second/'accepted.json').read_bytes(),(second/'converged.json').read_bytes())
                 self.assertFalse(Path('curved-refinement').exists())
                 with self.assertRaisesRegex(ValueError,'preserved'):
                     self.fit(2)
                 os.chdir('..')
 
+    def test_older_verified_crystal_density_not_renumbered(self):
+        base = Path.cwd()/'.lamagoet_qc_reuse'/'8.tonto_cycle.test.attempt-1'
+        base.mkdir(parents=True)
+        receipt = base/'qc-reuse.json'
+        rec = dict(source_cycle=2, first_tonto_cycle=8, destination_job='test',
+                   evidence_directory=str(base),
+                   status='reused_completed_SCF_no_new_SCF_or_properties',
+                   generated_cif_sha256=job._digest(Path('source.cif')),
+                   restored_working_hashes={k:job._digest(Path('test.'+k)) for k in ['GRED','out']})
+        receipt.write_text(json.dumps(rec))
+        self.assertFalse(job.fit(self.opts,'tonto',1,8,7,100,run=self.run_info,crystal_receipt=receipt))
+        first = Path('8.tonto_cycle.test')
+        self.assertEqual(json.loads((first/'accepted.json').read_text())['density_cycle'],2)
+        Path('source.cif').write_bytes((first/'8.test.fractional.cif1').read_bytes())
+        self.assertTrue(self.fit(2))
+        second = Path('9.tonto_cycle.test')
+        self.assertEqual(json.loads((second/'accepted.json').read_text())['density_cycle'],8)
+
     def test_receipt_and_restart_must_match(self):
         self.fit(1)
         with self.assertRaisesRegex(ValueError,'another run'):
             self.fit(2, run=dict(self.run_info, started=2))
-        Path('8.tonto_cycle.test/positive.restart').write_text('tampered')
+        Path('8.tonto_cycle.test/ha_adp.restart').write_text('tampered')
         with self.assertRaisesRegex(ValueError,'state changed'):
             self.fit(2)
         self.assertFalse(Path('9.tonto_cycle.test').exists())
         self.assertEqual(self.native.call_count,1)
 
-    def test_no_cross_layout_or_false_acceptance(self):
-        root = Path('curved-refinement')
-        root.mkdir()
-        self.assertFalse(self.fit(1, run=None))
-        self.assertTrue((root/'fit-1/accepted.json').is_file())
-        with self.assertRaises(FileNotFoundError):
+    def test_edited_model_or_energy_stops_before_next_fit(self):
+        self.fit(1)
+        first = Path('8.tonto_cycle.test')
+        for name in ('cycle.nml','stdin','reflections','input.cif'):
+            original = (first/name).read_bytes()
+            (first/name).write_bytes(original+b' changed')
+            with self.assertRaisesRegex(ValueError, 'inputs'):
+                self.fit(2)
+            (first/name).write_bytes(original)
+        accepted = json.loads((first/'accepted.json').read_text())
+        accepted['energy'] += 1
+        (first/'accepted.json').write_text(json.dumps(accepted))
+        with self.assertRaisesRegex(ValueError, 'energy'):
             self.fit(2)
-        Path('source.cif').write_text('local')
-        self.assertTrue(self.fit(2, run=None))
-        self.assertTrue((root/'converged.json').is_file())
+        self.assertEqual(self.native.call_count, 1)
+        self.assertFalse(Path('9.tonto_cycle.test').exists())
+
+    def test_native_failure_before_summary(self):
+        def stop(folder, *args):
+            (folder/'process.log').write_text('ERROR STOP No certified molecular SCF\nBacktrace\n')
+            raise subprocess.CalledProcessError(1, 'tonto')
+        self.native.side_effect = stop
+        with self.assertRaisesRegex(RuntimeError, 'No certified molecular SCF'):
+            self.fit(1)
+        self.assertFalse(Path('8.tonto_cycle.test/accepted.json').exists())
+
+    def test_no_cross_layout_or_false_acceptance(self):
+        with self.assertRaisesRegex(ValueError, 'receipt'):
+            self.fit(1,run=None)
+        self.assertFalse(Path('curved-refinement').exists())
+        self.assertFalse(Path('8.tonto_cycle.test').exists())
+        self.native.assert_not_called()
 
     def test_failure_preserves_diagnostics_without_acceptance(self):
         def stop(folder, *args):
-            (folder/'positive.summary').write_text(
+            (folder/'ha_adp.summary').write_text(
                 'status not_converged\nreason Iteration limit\nundamped_metric 0.1177\nrelative_undamped_step 1657\n')
             raise subprocess.CalledProcessError(2, 'tonto')
         self.native.side_effect = stop
         with self.assertRaisesRegex(RuntimeError, 'Iteration limit') as exc:
             self.fit(1)
         self.assertIn('metric=0.1177', str(exc.exception))
-        self.assertIn('8.tonto_cycle.test/positive.summary', Path('test.lst').read_text())
+        self.assertIn('8.tonto_cycle.test/ha_adp.summary', Path('test.lst').read_text())
         self.assertFalse(Path('8.tonto_cycle.test/accepted.json').exists())
         self.assertFalse(Path('test.xyz').exists())
         with self.assertRaises(FileNotFoundError):

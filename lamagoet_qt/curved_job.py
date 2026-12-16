@@ -260,7 +260,8 @@ def _check_start_tags(tags, value_for):
                          'The displacement models cannot be combined.')
     markers = {tag for tag in tags if tag.startswith(('_tonto_curved_', '_tonto_angular_',
                                                        '_tonto_positive_', '_tonto_lissajous_'))}
-    if markers:
+    # Also catch normal HA archives exported before the explicit role tag.
+    if markers or 'Non-Gaussian targets: U is the total second moment.' in str(value_for('_refine_special_details')):
         if len(markers) == 1 and next(iter(markers)).endswith('_covariance_role'):
             value = value_for(next(iter(markers)))
             if value and value.casefold() == 'local_gaussian_not_total':
@@ -327,6 +328,11 @@ def validate_options(o):
             raise ValueError("Starting λ/2 fraction must be between zero and 0.5")
         if enabled(o.get("DISP")):
             _paired_dispersion(o)
+    from . import normal_ha
+    if normal_ha.selected(o):
+        normal_ha.validate(o)
+        _validate_reflections(o)
+        return
     if o.get("H_POSITION_MODEL", "refine") not in {"refine", "free", "fixed"}:
         raise ValueError("Multi-harmonic angular refinement does not yet support riding H atoms")
     for key in ("REFANHARM", "REFNOTHING", "REFUISO", "POSONLY", "ADPSONLY", "XWR", "XCW",
@@ -336,38 +342,8 @@ def validate_options(o):
                 "OUTPUT_HIRSHFELD_ATOM_CUBES", "SHELXL_RESIDUAL_MAP", "RESDENS", "PLOT_TONTO"):
         if enabled(o.get(key)):
             raise ValueError(f"Multi-harmonic angular job does not support {key}; disable it explicitly")
-    if int(o.get("MERGCODE", 2)) not in {0, 1, 2, 3, 4}:
-        raise ValueError("Unsupported reflection merging code")
-    parse_omit_reflections(o.get("OMIT_REFLECTIONS", ""))
-    if number(o["WAVE"]) <= 0:
-        raise ValueError("Wavelength must be positive")
-    number(o.get("FCUT", 0))
-    if o["TONTO_WEIGHTING_SCHEME"] == "shelxl":
-        for suffix in "ABCDEF":
-            number(o[f"SHELXL_WEIGHT_{suffix}"])
+    _validate_reflections(o)
     source = o.get("CURVED_ELECTRONIC_SOURCE", "iam")
-    if o.get('FACTOR_MODE') == 'replay':
-        if source != 'current_har':
-            raise ValueError('Saved factors require the native static HAR adapter')
-        return
-    if source == 'current_har':
-        if not is_positive and (o['CURVED_MODEL'] != 'free_surface' or
-                                any(row['model'] != 'free_surface' for row in angular_targets(o))):
-            raise ValueError('Periodic angular HAR requires target-only models for every target')
-        if o.get('SCFCALCPROG') != 'Crystal14' or o.get('LAMAGOET_CRYSTAL_DENSITY_INTERFACE', 'gred') != 'gred':
-            raise ValueError('Current-density joint positive HAR requires CRYSTAL23 GRED')
-        if str(o.get('NUMPROCTONTO', 1)) != '1':
-            raise ValueError('Joint HAR uses one Tonto process; the CRYSTAL process count is separate')
-        for key in ('IAMTONTO', 'ONLYIAMTONTO', 'XHALONG', 'SCCHARGES', 'DOUBLE_SCF', 'FREQ', 'HARMONIC_ONLY'):
-            if enabled(o.get(key)):
-                raise ValueError(f'Joint periodic HAR does not support {key}')
-        if o.get('STOCKHOLDER_MODEL') != 'periodic':
-            raise ValueError('Select periodic stockholder weights for CRYSTAL23 positive HAR')
-        if not o.get('JOBNAME') or not o.get('CIF') or not o.get('HKL'):
-            raise ValueError('Select the job name, CIF and reflection file for periodic positive HAR')
-        if not (2 <= int(o['MAXCYCLE']) <= 10000 and number(o['CONVTOL']) > 0 and number(o['CONVTOLE']) > 0):
-            raise ValueError('Specify at least two HAR cycles and positive energy and shift tolerances')
-        return
     if source not in {"iam", "molecular_hirshfeld"}:
         raise ValueError("Choose IAM or single-density native molecular HAR")
     if source == "molecular_hirshfeld":
@@ -387,6 +363,18 @@ def validate_options(o):
             raise ValueError("Custom overlap cutoffs/grid pruning require the audited native command route")
         if o.get("ACCURACY", "high") not in {"very_low", "sg-1", "low", "medium", "high", "very_high", "extreme", "best"}:
             raise ValueError("Unsupported Becke-grid accuracy")
+
+
+def _validate_reflections(o):
+    if int(o.get("MERGCODE", 2)) not in {0, 1, 2, 3, 4}:
+        raise ValueError("Unsupported reflection merging code")
+    parse_omit_reflections(o.get("OMIT_REFLECTIONS", ""))
+    if number(o["WAVE"]) <= 0:
+        raise ValueError("Wavelength must be positive")
+    number(o.get("FCUT", 0))
+    if o["TONTO_WEIGHTING_SCHEME"] == "shelxl":
+        for suffix in "ABCDEF":
+            number(o[f"SHELXL_WEIGHT_{suffix}"])
 
 
 def reflection_text(path, on_f=False):

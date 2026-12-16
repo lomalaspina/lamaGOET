@@ -49,7 +49,7 @@ def expected_size(header):
     return _HEADER.size + 4 + count * _ATOM.size + ns * 8 + (24 + 16 * count) * n
 
 
-def reference_labels(path):
+def reference_sites(path):
     """Read just the ASU records for preflight, not the large factor array.
 
     This is not an integrity check. Restore/geometry still verify the complete
@@ -61,15 +61,22 @@ def reference_labels(path):
             header = stream.read(_HEADER.size)
             expected_size(header)
             count = _HEADER.unpack(header)[2]
-            labels = []
+            sites = []
             for _ in range(count):
                 record = stream.read(_ATOM.size)
                 if len(record) != _ATOM.size:
                     raise ValueError('Incomplete atomic factor site records')
-                labels.append(_ATOM.unpack(record)[0].decode('ascii').strip())
-            return labels
+                label, z, *_ = _ATOM.unpack(record)
+                if not 0 < z < len(ELEMENTS):
+                    raise ValueError('Invalid atomic number in saved factor site records')
+                sites.append((label.decode('ascii').strip(), ELEMENTS[z]))
+            return sites
     except (EOFError, zlib.error, gzip.BadGzipFile) as exc:
         raise ValueError('Cannot read compressed atomic factor site records') from exc
+
+
+def reference_labels(path):
+    return [label for label, _ in reference_sites(path)]
 
 
 def geometry(path):
@@ -165,8 +172,7 @@ def validate(options):
 
 def prepare(options, source):
     """Build only trusted data, never executable input supplied by an archive."""
-    from .curved_job import validate_options, make_namelist, resolve_angular_geometry
-    from .crystal import CrystalStructure
+    from .curved_job import validate_options
     options = dict(options, CURVED_ELECTRONIC_SOURCE='current_har')
     validate(options)
     validate_options(options)
@@ -176,11 +182,10 @@ def prepare(options, source):
     model = options['CURVED_MODEL']
     if model == 'off':
         return
-    targets = None
-    if model not in ('lissajous', 'shared_u_mixture', 'independent_overtone'):
-        targets = resolve_angular_geometry(options, CrystalStructure.from_cif(cif))
+    from . import normal_ha
+    start = normal_ha.make_namelist(options, cif)
     with Path('model.nml').open('x') as stream:
-        stream.write(make_namelist(options, targets))
+        stream.write(start)
 
 
 if __name__ == '__main__':

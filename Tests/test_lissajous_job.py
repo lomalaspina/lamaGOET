@@ -14,7 +14,7 @@ from lamagoet_qt.options_schema import complete_job_options
 
 class LissajousJobTest(unittest.TestCase):
     def options(self, **kwargs):
-        return complete_job_options(dict(CURVED_MODEL='lissajous', LISSAJOUS_TARGET='C1',
+        return complete_job_options(dict(CURVED_MODEL='lissajous', CURVED_ELECTRONIC_SOURCE='iam', LISSAJOUS_TARGET='C1',
             CURVED_LOCAL_U_CONFIRMED='true', TONTO_REFINEMENT_TARGET='f2', FCUT='0',
             CIF=str(Path(__file__).parent/'inputs/calc.cif'), HKL='data.hkl', TONTO='/bin/true') | kwargs)
 

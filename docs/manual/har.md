@@ -81,10 +81,9 @@ and dispersion. An FCF contains summed structure factors and cannot replace
 this file. The ordinary fit uses the structural settings, including
 hydrogen treatment, fixed atoms, harmonic or Gram–Charlier ADPs, target,
 weights, solver, extinction and dispersion, subject to their normal
-compatibility rules. Multi-harmonic angular, Lissajous, shared-U mixture
-and independent overtone fits use their own native joint solvers and
-restrictions. Choosing a table does not make an unsupported combination
-valid or turn these fits into conventional Gram–Charlier refinements.
+compatibility rules. With a new displacement model, replay uses the
+same joint design as the normal HAR structural step described below.
+There is no electronic calculation and no claim of outer HAR convergence.
 
 Use a matching Tonto build and a conventional in-memory HAR partition.
 This is not a wavefunction or a real-space density: it cannot replace a
@@ -292,6 +291,63 @@ the unit cell or change an existing result. A model with a separate local
 Gaussian displacement tensor must continue from its matching local tensor
 and model state, not from the total displacement tensor in a reporting CIF.
 
+(normal-ha-distributions)=
+## Refining a displacement distribution in HAR
+
+Choose the electronic program and the usual HAR settings, then choose a
+displacement model and list the independent target labels from the input
+CIF. No extra solver or scattering-source switch is needed. **Off** keeps
+the ordinary harmonic model. **Only perform Tonto IAM** is a separate
+spherical-atom control, not an alternative source of HAR factors.
+
+The joint route requires a build advertising `ha_adp_v2` and one Tonto
+process. Each cycle runs one normal `ha_fit` using the current density.
+The QC calculation supplies the electronic scattering factors; the
+least-squares step fits coordinates, local Gaussian U and shape together.
+Select one family: [multi-harmonic angular](curved-adp.md),
+[shared-phase Lissajous or independent overtones](lissajous-adp.md), or
+[shared-U mixture](shared-u-mixture-adp.md). Targets must have free
+anisotropic local U. Other atoms can use the ordinary H position, riding,
+isotropic or fixed-atom settings. Do not select symmetry-generated copies.
+
+* **Molecular:** use a restricted singlet, no embedding and conventional
+  molecular Hirshfeld partitioning. Use Tonto, Gaussian, ORCA or OCC.
+  Choose molecular completion, a radius selection, or both. With both
+  enabled, Tonto first completes the molecule in the initial folder's
+  `completion/` subdirectory. The radius step reads that completed
+  fractional CIF. Both steps run only during setup. A missing or duplicated
+  label stops preparation before the electronic calculation.
+  The next cycle keeps every atom, image, label and local tensor in the
+  ordered fragment. Do not use a reporting archive to rebuild the cluster.
+* **Periodic:** use CRYSTAL23 GRED or restricted native CP2K with periodic
+  stockholder weights. Carry the original asymmetric-unit representatives
+  forward, not the molecular image nearest some chosen centre.
+* **Saved factors:** select the TSF and matching reflections for a single
+  structural fit. No new SCF is performed. A table without calculated
+  doubled-index factors cannot be used for the half-wavelength correction.
+
+Choose Gauss–Newton or Levenberg–Marquardt in the ordinary refinement
+controls. SHELXL-style fixed damping is a Gauss–Newton variant, independent
+of the reflection weighting scheme. Use F with sigma weights, or F² with
+sigma or SHELXL weights. Scalar Zachariasen extinction, dispersion and a
+refined half-wavelength fraction are optional. Simultaneous Gram–Charlier
+terms, multiple scales, Becker–Coppens extinction, XCW and the separate
+active-boundary solvers are not available in this path.
+
+The ordinary stopping checks still apply. The additional undamped metric
+and relative parameter step must each be below $10^{-9}$, and the relative
+weight change below $10^{-8}$. A small damped step is insufficient.
+A rank loss or uncertified boundary stops the calculation. These checks
+test numerical convergence, not whether the data uniquely determine a
+physical motion. In an outer HAR, at least two accepted fits are needed;
+both the energy change and maximum shift/ESD must meet the chosen limits.
+
+Keep the [complete numbered cycle folder](outputs.md#finding-a-non-gaussian-adp-result).
+For the optional nominal SHELXL FMAP 2 comparison, the two cell cubes are
+computed before leaving the same fit, using its final complex factors,
+working reflection set and grid. Omitted observations are not restored.
+Do not reconstruct the maps by applying a Gaussian to the reporting CIF.
+
 ## Preparing a meaningful fragment
 
 If the asymmetric unit cuts through a molecule, select **Complete molecule(s)
@@ -392,7 +448,11 @@ Gaussian jobs, including `gen` jobs produced from BSE, explicitly request
 Cartesian import path. OCC's generated MolSSI JSON declares `gto_spherical`,
 so OCC is invoked with the staged JSON path, charge, multiplicity, and
 `--spherical`. Tonto retains the resulting 5D/7F representation and converts
-only at an output boundary that requires Cartesian primitives. ELMOdb does
+only at an output boundary that requires Cartesian primitives. The OCC
+reader (`read_occ_fchk_file`) checks the producer marker and requires
+a finite SCF energy. A separate total energy, if present, must agree.
+Do not remove Gaussian checkpoint lines starting with `#`: they can
+belong to the route array rather than being comments. ELMOdb does
 not expose BSE; its formatted checkpoints use the Cartesian reader path through
 `read_elmo_fchk_file`. A transferred ELMO density need not contain a total
 energy: Tonto explicitly records this as unavailable, while ordinary Gaussian
@@ -631,13 +691,13 @@ with the structural and shape parameters, profiling the common scale.
 The ordinary convergence and rank tests still apply. These opt-in fits
 require an interior solution for a conventional covariance: zero fraction,
 an unresolved shape boundary or rank loss does not certify a usable
-uncertainty. A [certified fourfold shared-U boundary](shared-u-mixture-adp.md#continuing-har-at-a-fourfold-symmetry-boundary)
-on F can use conditional tangent uncertainties with both wavelengths;
-this is not an ordinary full-parameter covariance. This option does not enable XCW,
+uncertainty. The [fourfold shared-U boundary study](shared-u-mixture-adp.md#continuing-har-at-a-fourfold-symmetry-boundary)
+used a separate solver with conditional tangent uncertainties. It is not
+an acceptance rule in normal `ha_fit`. This option does not enable XCW,
 XWR, Flack estimation or fixed-parameter evaluation with a refined fraction.
 
-Read `lambda_half_fraction` in the model summary and its uncertainty
-in the joint uncertainty file after a successful fit. The model LIST 6
+For normal HAR, check `lambda_half_fraction` in `ha_adp.summary` and
+the joint `ha_adp.covariance`. For the standalone model command the LIST 6
 FCF subtracts the calculated $\lambda/2$ intensity and removes the
 primary scale and attenuation for the map. It keeps the primary phase,
 and records the complex partner separately. The observation sigma there

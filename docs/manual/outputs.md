@@ -34,25 +34,42 @@ analogous `J.XCW_cycle.JOBNAME` directories.
 
 ### Finding a non-Gaussian ADP result
 
-In periodic HAR, Tonto refines shape, local Gaussian U and the other free
+In [normal HAR](har.md#refining-a-displacement-distribution-in-har),
+Tonto refines shape, local Gaussian U and the other free
 structural parameters **together**, using the same density and reflections.
 For example, if you reuse SCF 7 and the first Tonto cycle is 8, open
 `8.tonto_cycle.JOBNAME/positive.model.json` for a shared-U mixture or
-independent overtone. For a target-only multi-harmonic model, open
-`8.tonto_cycle.JOBNAME/curved.model.json`. The file name identifies the
+independent overtone. Open `8.tonto_cycle.JOBNAME/curved.model.json` for
+angular models or `8.tonto_cycle.JOBNAME/lissajous.model.json` for the
+shared-phase model. The file name identifies the
 model family, not another refinement. Keep the whole cycle folder:
 the display CIF contains total U, not the local U needed for continuation.
 
-For these periodic fits, check `accepted.json` before using a cycle.
-Only the final converged HAR cycle also has a matching `converged.json`.
-If the fit stopped, check `process.log` and the model's `.summary` file,
-if written. A folder alone is not evidence of convergence. Older runs
-may still have their model files in `curved-refinement/fit-N`; consult
-`accepted.json` there for the corresponding Tonto cycle number.
+Check `status converged` in `ha_adp.summary` for the **structural fit**.
+`accepted.json` records the input hashes, source density number, energy
+and cycle status. Only the final converged HAR cycle has a matching
+`converged.json`. An interrupted folder is not proof of success.
+See `process.log` and `stdout` if the step failed.
+
+* `J.JOBNAME.archive.cif` reports the total second moment.
+  `J.JOBNAME.archive.fcf` uses the fitted model, not its Gaussian equivalent.
+* `ha_adp.geometry`, `ha_adp.covariance` and `ha_adp.observations` record
+  the geometry, joint parameter covariance and actual working reflections.
+* `ha_adp.restart` belongs with the exact local Gaussian tensors and
+  geometry: use the molecular fragment (`ha_adp.fragment.cif1`) or the
+  periodic asymmetric unit (`ha_adp.local.cif`) as appropriate. The runner
+  prepares the next input automatically. Do not interchange these files.
+* When requested, `JOBNAME.residual_density,cell.cube` and the comparison
+  `JOBNAME.shelxl_residual_density,cell.cube` are in the same folder.
 
 Standalone model fits default to `1.tonto_cycle.JOBNAME`. Check
 `run.json` and the model summary for their status. Saved-factor replay
 keeps its own uniquely named result folder, separate from the source cycle.
+For a joint distribution replay, `verified-fit.json` records the selected
+solver, objective, fitted nuisance terms, rank and output hashes after
+checking the certificate and covariance. This confirms **one structural
+fit**, not self-consistency of an outer HAR. A failed verification does
+not produce this receipt.
 
 ### Saved atomic scattering factors (.tsf)
 

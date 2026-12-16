@@ -65,8 +65,8 @@ The ordinary workflow is unchanged when `CURVED_MODEL=off`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CURVED_MODEL` | `off` | `off`, target-only `free_surface`, compact `harmonic_surface`, `planar` or bond-anchored two-direction `surface` |
-| `CURVED_ELECTRONIC_SOURCE` | `iam` | `iam` or single-density `molecular_hirshfeld` |
+| `CURVED_MODEL` | `off` | `off`, `free_surface`, `harmonic_surface`, `planar`, `surface`, `lissajous`, `shared_u_mixture` or `independent_overtone` |
+| `CURVED_ELECTRONIC_SOURCE` | automatic for active models | `current_har` for HAR or TSF replay, `iam` for IAM only. The GUI derives this from the job. |
 | `CURVED_TARGET` | *(empty)* | exact anisotropic target atom label |
 | `CURVED_PIVOT` | *(empty)* | distinct pivot atom for anchored models; unused/omitted for `free_surface` |
 | `CURVED_AUTO_GEOMETRY` | `true` for new jobs | infer an unambiguous or explicitly selected bonded neighbour's image and numerical frame, for terminal or multiply bonded atoms; legacy active jobs remain manual |
@@ -84,7 +84,7 @@ The ordinary workflow is unchanged when `CURVED_MODEL=off`.
 | `CURVED_MAX_CYCLES` | `100` | native angular ADP refinement iteration bound, 1–10000 |
 | `CURVED_TIME_LIMIT` | `3600` | native angular ADP refinement time limit, seconds, 1–86400 |
 | `CURVED_JOB_TIMEOUT` | `86400` | whole-job time bound including SCF/capture, seconds, 1–604800 |
-| `CURVED_OUTPUT` | blank | Optional standalone override for `1.tonto_cycle.JOBNAME`. Periodic HAR always uses the numbered Tonto cycle folder. Existing results are never overwritten. |
+| `CURVED_OUTPUT` | blank | Optional standalone override for `1.tonto_cycle.JOBNAME`. HAR uses the numbered Tonto cycle folder. Existing results are never overwritten. |
 
 ### Completed QC archive lookup
 

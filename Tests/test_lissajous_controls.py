@@ -33,7 +33,7 @@ class LissajousOptionsTest(unittest.TestCase):
         for dim in ('2','3'):
             with self.assertRaisesRegex(ValueError,'target atom'):
                 validate_options(complete_job_options({'CURVED_MODEL':'lissajous','LISSAJOUS_DIMENSIONS':dim}))
-            o=complete_job_options(dict(CURVED_MODEL='lissajous',LISSAJOUS_DIMENSIONS=dim,
+            o=complete_job_options(dict(CURVED_MODEL='lissajous',CURVED_ELECTRONIC_SOURCE='iam',LISSAJOUS_DIMENSIONS=dim,
                 LISSAJOUS_TARGET='Cl1',CURVED_LOCAL_U_CONFIRMED='true',TONTO_REFINEMENT_TARGET='f2'))
             validate_options(o)
             validate_options(o|{'CURVED_LOCAL_U_CONFIRMED':'false'})
@@ -78,11 +78,12 @@ class LissajousOptionsTest(unittest.TestCase):
         self.assertEqual(w.lissajous.configuration()['target_label'],'Cl1')
         self.assertEqual(w.lissajous.configuration()['amplitudes_A'],[.12,.13,.14])
         self.assertFalse(w.details.isHidden());self.assertFalse(w.lissajous.isHidden())
-        self.assertFalse(w.source.isHidden());self.assertFalse(w.local.isHidden())
-        self.assertFalse(w.fields['CURVED_OUTPUT'].isHidden())
+        self.assertTrue(w.source.isHidden());self.assertFalse(w.local.isHidden())
+        self.assertTrue(w.fields['CURVED_OUTPUT'].isHidden())
+        self.assertEqual(w.values()['CURVED_ELECTRONIC_SOURCE'],'current_har')
         self.assertTrue(w.fields['CURVED_PIVOT'].isHidden())
         self.assertTrue(w.additional.isHidden())
-        self.assertFalse(w.bounds['CURVED_TIME_LIMIT'].isHidden())
+        self.assertTrue(w.bounds['CURVED_TIME_LIMIT'].isHidden())
         self.assertTrue(w.lissajous.fields['LISSAJOUS_PHASES_2D'].isHidden())
         w.lissajous.dimensions.setCurrentIndex(0)
         self.assertEqual(w.lissajous.configuration()['shape_parameter_count'],6)

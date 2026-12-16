@@ -317,14 +317,20 @@ def complete_job_options(values: Mapping[str, object]) -> "OrderedDict[str, obje
 
     merged: dict[str, object] = dict(OPTION_DEFAULTS)
     merged.update(supplied)
-    # Never reinterpret an existing active angular job's explicit geometry.
-    # New jobs use the simpler automatic frame; old saved jobs remain manual.
-    if str(supplied.get("CURVED_MODEL", "off")) != "off" and "CURVED_AUTO_GEOMETRY" not in supplied:
-        merged["CURVED_AUTO_GEOMETRY"] = "false"
-    # Before separate starting-value controls, automatic geometry also selected
-    # the starts. Preserve both that behavior and older manual coefficients.
-    if "CURVED_DEFAULT_STARTS" not in supplied and str(supplied.get("CURVED_MODEL", "off")) != "off":
-        merged["CURVED_DEFAULT_STARTS"] = merged["CURVED_AUTO_GEOMETRY"]
+    # Match the GUI for minimal batch inputs. An explicit IAM job never starts an SCF.
+    if merged["CURVED_MODEL"] != "off" and not supplied.get("CURVED_ELECTRONIC_SOURCE"):
+        iam_only = all(str(merged[k]).lower() == "true" for k in ("IAMTONTO", "ONLYIAMTONTO"))
+        merged["CURVED_ELECTRONIC_SOURCE"] = (
+            "iam" if iam_only and merged["FACTOR_MODE"] != "replay" else "current_har")
+    # Never discard explicit frame choices or coefficients in a minimal input.
+    if merged["CURVED_MODEL"] in {"surface", "planar", "harmonic_surface"}:
+        if "CURVED_AUTO_GEOMETRY" not in supplied and any(
+                supplied.get(k) for k in ("CURVED_PIVOT", "CURVED_REFERENCE", "CURVED_PIVOT_SHIFT")):
+            merged["CURVED_AUTO_GEOMETRY"] = "false"
+        if "CURVED_DEFAULT_STARTS" not in supplied and (
+                str(merged["CURVED_AUTO_GEOMETRY"]).lower() == "false" or
+                any(k in supplied for k in ("CURVED_TRANSVERSE_1", "CURVED_TRANSVERSE_2", "CURVED_PLANE_ANGLE"))):
+            merged["CURVED_DEFAULT_STARTS"] = "false"
 
     # H_POSITION_MODEL is the authoritative three-state control.  Older
     # job_options files only contain REFHPOS, so migrate that boolean while

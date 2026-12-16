@@ -85,8 +85,12 @@ plot types and have stronger regression coverage. Use a cube viewer and verify
 units:
 
 - constrained Hirshfeld-atom cubes are written in electrons/bohr³;
-- retained residual-density cubes are normally interpreted in
-  electrons/Å³.
+- for the Tonto unit-cell maps labelled `residual_density` or
+  `shelxl_residual_density`, choose **e / Å³** for the scalar values.
+  The atom and grid coordinates are in bohr, but Tonto converts these
+  densities to electrons/Å³ before writing them. Applying the conversion
+  twice makes the extrema about 6.75 times too large. This convention
+  should not be inferred for a cube from another program.
 
 The standard file is `JOBNAME.residual_density,cell.cube`. Enabling
 **Also calculate the nominal SHELXL FMAP 2 coefficient comparison**

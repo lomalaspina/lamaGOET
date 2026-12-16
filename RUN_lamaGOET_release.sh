@@ -100,11 +100,11 @@ _lamagoet_archive_anharmonic_pdf_cubes() {
     fi
 }
 
-# The periodic CP2K implementation is maintained in the monolithic launcher.
-# A cluster-side RUN_lamaGOET invocation delegates only CP2K jobs to it, while
-# all legacy backends continue through this runner unchanged.
+# Share the main launcher's normal joint HAR, saved-factor and periodic CP2K
+# implementations. Other jobs continue through this runner.
 if [[ -f job_options.txt ]]; then
 	source ./job_options.txt
+	_lamagoet_default_adp_source
 	if [[ "${FACTOR_MODE:-off}" == replay || ( "${CURVED_MODEL:-off}" != "off" && "${CURVED_ELECTRONIC_SOURCE:-}" == current_har ) ]]; then
 		exec bash "${LAMAGOET_MONOLITHIC:-$_lamagoet_env_dir/lamaGOET.sh}" --run-job-options "$PWD/job_options.txt"
 	elif [[ "${CURVED_MODEL:-off}" != "off" ]]; then
@@ -259,7 +259,6 @@ echo "" >> $JOBNAME.com
 echo "Updating wave at gas phase" 
 $SCFCALC_BIN $JOBNAME.com
 cp Test.FChk $JOBNAME.fchk
-sed -i '/^#/d' $JOBNAME.fchk
 echo "Updating wave at gas phase done" 
 #echo "Gaussian cycle number $I ended"
 if ! grep -q 'Normal termination of Gaussian' "$JOBNAME.log"; then
@@ -843,14 +842,16 @@ READ_ELMO_FCHK(){
 }
 
 READ_GAUSSIAN_FCHK(){
+        local reader=read_g09_fchk_file
+        if [[ "$SCFCALCPROG" == OCC ]]; then reader=read_occ_fchk_file; fi
         echo "   name= $JOBNAME" >> stdin 
         echo "" >> stdin
         if [[ -n "${LAMAGOET_FIRST_FIT_FCHK:-}" ]]; then
-                echo "   read_g09_fchk_file $LAMAGOET_FIRST_FIT_FCHK" >> stdin
+                echo "   $reader $LAMAGOET_FIRST_FIT_FCHK" >> stdin
         elif [[ "$POWDER_HAR" == "false" || ( "$POWDER_HAR" == "true" && "$SCFCALCPROG" == "Tonto") ]]; then
-	        echo "   read_g09_fchk_file $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk" >> stdin
+	        echo "   $reader $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk" >> stdin
         else
-	        echo "   read_g09_fchk_file $JOBNAME.fchk" >> stdin
+	        echo "   $reader $JOBNAME.fchk" >> stdin
         fi
         echo "" >> stdin
 }
@@ -2686,7 +2687,6 @@ TONTO_TO_GAUSSIAN(){
 	echo "Running Gaussian, cycle number $I"
 	$SCFCALC_BIN $JOBNAME.com
         cp Test.FChk $JOBNAME.fchk 
-        sed -i '/^#/d' $JOBNAME.fchk
 	echo "Gaussian cycle number $I ended"
 	if ! grep -q 'Normal termination of Gaussian' "$JOBNAME.log"; then
 		echo "ERROR: Gaussian job finished with error, please check the $I.th log file for more details" | tee -a $JOBNAME.lst
@@ -2705,7 +2705,6 @@ TONTO_TO_GAUSSIAN(){
         fi
 	cp $JOBNAME.com  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.com
 	cp Test.FChk $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
-        sed -i '/^#/d' $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk 
 	cp $JOBNAME.log  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.log
 	if [[ "$USENOSPHERA2" == "true" ]]; then
 		cp $JOBNAME.wfn $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.wfn
@@ -3031,7 +3030,6 @@ GET_FREQ(){
 	echo "Running Gaussian, cycle number $I"
 	$SCFCALC_BIN $JOBNAME.com
         cp Test.FChk $JOBNAME.fchk 
-        sed -i '/^#/d' $JOBNAME.fchk
 	echo "Gaussian cycle number $I ended"
 	if ! grep -q 'Normal termination of Gaussian' "$JOBNAME.log"; then
 		echo "ERROR: Gaussian job finished with error, please check the $I.th log file for more details" | tee -a $JOBNAME.lst
@@ -3050,7 +3048,6 @@ GET_FREQ(){
         fi
 	cp $JOBNAME.com  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.com
 	cp Test.FChk $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
-        sed -i '/^#/d' $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk 
 	cp $JOBNAME.log  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.log
 	if [[ "$USENOSPHERA2" == "true" ]]; then
 		cp $JOBNAME.wfn  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.wfn
@@ -4851,7 +4848,6 @@ run_script(){
 			echo "Running Gaussian, cycle number $I" 
 			$SCFCALC_BIN $JOBNAME.com
 	                cp Test.FChk $JOBNAME.fchk
-                        sed -i '/^#/d' $JOBNAME.fchk
 			echo "Gaussian cycle number $I ended"
 			if ! grep -q 'Normal termination of Gaussian' "$JOBNAME.log"; then
 				echo "ERROR: Gaussian job finished with error, please check the $I.th log file for more details" | tee -a $JOBNAME.lst
@@ -4882,7 +4878,6 @@ run_script(){
                         fi
 			cp $JOBNAME.com  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.com
 			cp Test.FChk $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
-                        sed -i '/^#/d' $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk 
 			cp $JOBNAME.log  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.log
 			if [[ "$USENOSPHERA2" == "true" ]]; then
 				cp $JOBNAME.wfn  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.wfn

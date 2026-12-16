@@ -487,21 +487,14 @@ The common electronic/data controls and restrictions are the same as
 {doc}`shared-u-mixture-adp`: choose {ref}`F with sigma weights and optional
 Zachariasen extinction <positive-amplitudes>` or F² with sigma or SHELXL
 weights. Either target allows scalar Zachariasen extinction. Targets require local anisotropic
-U. Use IAM, one native restricted molecular density or
-{ref}`CRYSTAL23 periodic HAR <positive-periodic-har>`. With CRYSTAL23 the
-independent-phase overtone uses the current GRED each cycle, without a
-second scattering-model selector. F and fits with extinction require an
-interior solution. The constrained boundary solver described above applies
-only to F² without extinction.
-No XCW, riding H or simultaneous
-Gram–Charlier; strict convergence and actual weighted-rank checks apply. The
-runner requires `--positive-adp`, writes `positive.*` artifacts, and retains
-local-U restarts separately from total-U CIFs. All-zero or symmetry-redundant
-charts can fail rank checks; no parameters are silently removed to pass.
+U. In [normal HAR](har.md#refining-a-displacement-distribution-in-har),
+the program choice determines the source of the current scattering factors.
+There is no second scattering-model selector. The normal solver needs a
+full-rank interior solution. The constrained F² boundary solver described
+above belongs to the separate native model command, not this HAR route.
 Each target has its own shape block. A joint fit uses one scale and retains
-cross-target covariance; multiple rows require the
-`positive_adp_joint_targets_v1` executable capability. This table is for the
-independent-phase overtone model, not the legacy shared-phase Lissajous route
+cross-target covariance. This table is for the independent-phase overtone
+model, not the shared-phase Lissajous model
 described below. The latter has a {ref}`separate target table <joint-lissajous-targets>`.
 
 For native input, use `model_kind='independent_overtone'` in `/positive_adp/`,
@@ -528,25 +521,23 @@ site/data identifiability is checked.
    in its place. The GUI rejects CIFs tagged as model results. If an older
    job has extra angular targets, switch back to the angular model to clear
    them first. Those rows are not Lissajous targets.
-4. Choose IAM, which needs no SCF, or the supported single-density molecular
-   HAR option. The latter performs one converged restricted Tonto molecular
-   SCF and one fit against its retained Hirshfeld factors. It is not the
-   periodic/outer iterative HAR workflow.
+4. Choose [normal HAR or TSF replay](har.md#refining-a-displacement-distribution-in-har)
+   to fit the amplitudes, phases and orientation with the ordinary
+   Gauss–Newton or LM controls. Only the shared-phase model takes ratios.
+   Choose **Only perform Tonto IAM** for a standalone IAM fit instead.
 5. Choose F with sigma or F² with sigma or SHELXL weights. Either target
-   allows one refined Zachariasen extinction coefficient. Set
-   time/cycle bounds. The default result folder is `1.tonto_cycle.JOBNAME`;
-   use a new job name or standalone override for another fit. The native experimental
-   solver controls convergence; the ordinary Gauss–Newton/LM widgets do not
-   switch this solver.
+   allows scalar Zachariasen extinction. For HAR check the
+   [numbered cycle folder](outputs.md#finding-a-non-gaussian-adp-result)
+   and open `lissajous.model.json`.
 
-The runner checks that the executable advertises `--lissajous-adp` before
+For **standalone IAM**, the runner checks for `--lissajous-adp` before
 creating the result directory. An old executable is rejected; no ordinary
 ADP refinement is substituted. Signed intensities and input ordering are
 retained, with merging/cutoff applied by Tonto according to the chosen settings.
 Jobs use one CPU thread and a 10 GiB address-space limit. Previous results are
 never overwritten.
 
-Molecular HAR is currently restricted to complete, nonrelativistic, unembedded
+The separate native single-density command is restricted to complete, nonrelativistic, unembedded
 singlet fragments with native RHF/PBE/BLYP/B3LYP and conventional molecular
 Hirshfeld partitioning. Periodic HAR, riding H, simultaneous
 Gram–Charlier/angular models and XCW are not supported by this command.
@@ -563,7 +554,7 @@ Joint refinement uses one structure, one reflection
 set and one intensity scale. Statistical correlations between fitted
 parameters do not establish physically synchronized motion.
 
-For a native joint run, replace the single `target_label='Cl1'` with
+For the standalone command only, replace the single `target_label='Cl1'` with
 `target_labels='Cl1','C1'` in the same namelist. Use 2–64 independent
 labels in order. Multiple targets require a Tonto executable advertising
 `lissajous_joint_v1`. The runner stops before starting if support is missing.

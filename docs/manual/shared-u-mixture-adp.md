@@ -290,9 +290,9 @@ discard measured reflections.
    in the **Targets** table, one per row. No bond, pivot or reference direction
    is required. Use **Add target** and **Remove selected targets**; there is no
    second positive-model label field. Saved angular-model rows remain separate.
-   Multiple targets require a native build advertising
-   `positive_adp_joint_targets_v1`; an older executable is rejected before any
-   result directory is created, not allowed to silently drop another atom.
+   Normal HAR requires a build advertising `ha_adp_v2`; standalone joint
+   IAM uses `positive_adp_joint_targets_v1`. Missing capability stops the
+   job before the first fit.
 2. Keep the defaults or expand **Edit starting values** to change population,
    separation length, or the explicit Cartesian separation vector. Automatic
    direction uses the largest principal axis of local U only as a start.
@@ -307,13 +307,12 @@ discard measured reflections.
    Select F with sigma weights or F² with sigma or SHELXL weights. Either
    target allows Zachariasen extinction. Set finite time and
    iteration limits and a new output directory. Failed fits have no ESDs.
-4. With CRYSTAL23, follow the periodic instructions below. For a standalone
-   fit, choose IAM (no SCF) or the single-density molecular route. The latter
-   requires a complete nonrelativistic, unembedded singlet fragment and one
-   converged native restricted RHF/PBE/BLYP/B3LYP SCF. Riding H,
-   XCW and simultaneous Gram–Charlier are rejected.
+4. Choose [normal HAR or saved-factor replay](har.md#refining-a-displacement-distribution-in-har).
+   The ordinary solver refines local U, separation and population together
+   with the other free parameters. To run the standalone IAM control,
+   choose **Only perform Tonto IAM** instead.
 
-The runner verifies `--positive-adp` in the executable's help before creating
+For standalone IAM the runner verifies `--positive-adp` before creating
 the result directory. Missing capability is an error, never a fallback to
 ordinary ADPs. Jobs retain the chosen reflection, merging, dispersion and H
 settings. Standalone fits use one thread and a 10 GiB address-space limit.
@@ -438,7 +437,7 @@ exact CIF labels. There is no second electronic-model choice: every fit
 uses the current CRYSTAL density. For a spherical control instead, enable
 **Only perform Tonto IAM**. Do not combine a preliminary IAM with this HAR.
 
-The periodic route requires Tonto capability `positive_adp_har_geometry_v1`,
+The joint route requires Tonto capability `ha_adp_v2`,
 one Tonto process and an ordinary harmonic starting CIF. From the second fit
 onwards, lamaGOET checks the preceding accepted cycle and transfers its
 local-U CIF and exact shape restart automatically. The CIF intended for
@@ -452,12 +451,8 @@ refines a single fraction for all targets.
 Use {ref}`F with sigma weights and optional extinction <positive-amplitudes>`
 or F² with sigma or SHELXL weights and optional extinction. Use a separate job
 folder and match the target, weights and reflection set for comparisons.
-Residual cubes and simultaneous wavefunction export are not supported here.
-
-Start from a **harmonic CIF**, not a previous Gram–Charlier archive. Check the
-labels in that particular file. When an older job has a space-separated list
-in the former single-target field, lamaGOET opens it as separate rows. A
-saved target table takes precedence, even when empty.
+The optional nominal FMAP 2 comparison writes both cell cubes from the
+same fit. Simultaneous wavefunction export is not supported here.
 
 The SCF supplies static atomic scattering factors. Tonto fits displacement
 parameters in least squares, not in the SCF. It retains atom identities,
@@ -467,8 +462,8 @@ the exact restart. The display CIF contains **total U**; using it as the
 local tensor would count part of the motion twice.
 
 Open `positive.model.json` in `J.tonto_cycle.JOBNAME` with the cloud
-viewer. The same folder contains `positive.fcf`, `positive.cif`, the
-individual target files, uncertainties and exact restart data. Each
+viewer. The same folder contains the fitted archive FCF and CIF, the
+individual target files, `ha_adp.covariance` and `ha_adp.restart`.
 `accepted.json` identifies both the density cycle and Tonto cycle J.
 The archived fractional input is geometry for the next cycle, not the
 final reporting CIF. There is no separate ADP refinement after Tonto's
@@ -478,10 +473,9 @@ An inner fit alone does not establish HAR convergence. The runner requires
 at least two fitted densities, unchanged working observations and sigmas,
 and both the maximum parameter shift/ESD and the absolute SCF energy change
 within the job thresholds. Look for `converged.json` in the final Tonto cycle.
-A change of symmetry boundary always requires another density before a
-shift test can establish convergence. On the same boundary, shifts use
-the conditional tangent covariance. A failed or rank-deficient tangent
-fit stops the job. Small unrestricted H/He tests with synthetic intensities
+Normal HAR requires a full-rank interior solution. The separate
+boundary solver described above is not invoked automatically. Small
+H/He tests with synthetic intensities
 exercise the interface; they do not establish identifiability in a measured
 metal complex.
 
@@ -524,12 +518,11 @@ For native use, supply normal CIF/reflection setup in `stdin` and run
 For a joint fit, replace `target_label='Cl1'` with, for example,
 `target_labels='Co1','V1'`. Do not specify both forms. The joint
 `positive.model.json` is a manifest: the cloud viewer lets you select each
-target, while retaining the same refined structural context. The periodic
-runner uses `electronic_source='current_har'`, `har_cycle=.true.` and
-`target_labels` even with one target. It imports a new GRED before each
-fit and does not run an additional harmonic fit.
+target, while retaining the same refined structural context. For normal
+HAR, lamaGOET instead generates `cycle.nml` for `--ha-adp` and selects
+the current density. There is no additional harmonic fit.
 
-`positive.summary` is authoritative. A missing summary means the output is
+For **standalone** fits, `positive.summary` is authoritative. A missing summary means the output is
 incomplete, even if other files exist. `positive.model.json` supplies the cloud;
 `.factors` and `.fcf` contain model-aware factors/phases; `.cif` contains total
 second moments, not local U. Only certified full-rank fits write

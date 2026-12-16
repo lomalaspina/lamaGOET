@@ -22,7 +22,11 @@ _lamagoet_initial_archive_directory() {
     LAMAGOET_ZERO_DIRECTORY="0.tonto_cycle.$JOBNAME"
     # Other backends retain their existing cycle-zero readers until their
     # generated-input/artifact adapters are implemented and validated.
-    case "${SCFCALCPROG:-Crystal14}" in Crystal14|Gaussian|Orca|OCC|CP2K) ;; *) return 0 ;; esac
+    case "${SCFCALCPROG:-Crystal14}" in
+        Crystal14|Gaussian|Orca|OCC|CP2K) ;;
+        Tonto) [[ "${_joint_positive_har:-false}" == true ]] || return 0 ;;
+        *) return 0 ;;
+    esac
     if [ -e "$LAMAGOET_ZERO_DIRECTORY" ]; then
         mkdir -p .lamagoet_initial_inputs || return 2
         LAMAGOET_ZERO_DIRECTORY=$(mktemp -d ".lamagoet_initial_inputs/$JOBNAME.XXXXXX") || return 2
@@ -206,6 +210,7 @@ _lamagoet_try_completed_molecular() {
         ENERGIA=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["energy"])' "$record") || return 2
         RMSD='not_recalculated'
         I=$((number-1)); J=$((number-1))
+        LAMAGOET_MOLECULAR_SOURCE_CYCLE=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["cycle"])' "$record") || return 2
         if [ "$program" != Orca ]; then
             LAMAGOET_FIRST_FIT_FCHK=$("$python_command" -c 'import json,sys; print(json.load(open(sys.argv[1]))["wavefunction"])' "$record") || return 2
         else

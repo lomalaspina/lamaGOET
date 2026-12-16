@@ -810,33 +810,14 @@ it cannot be combined with the multi-harmonic angular model in this GUI route.
    intensities, ordering and duplicate observations are preserved before the
    selected native merging/cutoff operation. With SHELXL weights, all merged
    observations enter the fit; the reporting threshold does not prune them.
-2. Choose **IAM** for spherical atoms with no SCF, or **Single-density HAR**
-   for one converged native molecular SCF followed by the angular ADP fit. IAM
-   does not use the quantum-chemistry controls. For this HAR route select
-   **Tonto**, a restricted singlet RHF/PBE/BLYP/B3LYP calculation and its basis
-   library. Supply a complete molecule and confirm that no fragment is missing.
-   This route is nonrelativistic and unembedded; it does not import an arbitrary
-   Gaussian checkpoint, perform periodic partitioning or run an outer HAR loop.
-
-   **Periodic alternative (target-only).** Select CRYSTAL23 with GRED and
-   periodic stockholder weights, turn off the IAM-only option, and choose
-   **Target only** for every independent target. The scattering source is
-   then automatic. Each fit uses the atomic factors from that cycle's
-   CRYSTAL23 density. Use one Tonto process; the CRYSTAL process count is
-   separate. Use F with sigma weights or F² with sigma or SHELXL weights.
-   Scalar Zachariasen extinction and dispersion are optional.
-
-   Start from a harmonic CIF, not an earlier model's display CIF. During
-   cycling, the runner writes the asymmetric-unit coordinates and **local**
-   Gaussian U to the next input. The accepted shape coefficients, rotation
-   and length are the next starting values. The archived display CIF contains
-   **total** U; adding the angular contribution to it again would broaden
-   the distribution twice. Keep the complete `J.tonto_cycle.JOBNAME`
-   directory, including `curved.model.json`, its target files, the
-   covariance, `curved.har_geometry` and `accepted.json`.
-   An accepted inner fit alone is not HAR convergence. At least two cycles
-   are required, with both the energy change and maximum shift/ESD within
-   the chosen HAR tolerances. A failed fit cannot advance to another SCF.
+2. For [normal HAR](har.md#refining-a-displacement-distribution-in-har),
+   choose the electronic program in the usual place. There is no second
+   scattering-source selector. Tonto uses the current atomic factors in
+   every cycle and fits the angular parameters with the ordinary solver.
+   Select saved-factor replay for one structural fit without an SCF, or
+   **Only perform Tonto IAM** for the separate spherical-atom calculation.
+   Periodic cycles keep the selected asymmetric-unit representatives;
+   molecular cycles keep the full fragment.
 
 3. For **Target only**, enter the exact target label or use **Choose target
    atom…**. No pivot, bond direction, reference vector or image translation is
@@ -872,13 +853,12 @@ it cannot be combined with the multi-harmonic angular model in this GUI route.
    each target as the initial guess for its local Gaussian covariance. No
    separate local-U file or confirmation is needed. A result CIF reports
    the **total** second moment, including the angular motion; it is not a
-   restart. For successive periodic target-only HAR cycles, the runner carries
-   forward the checked local tensors and angular parameters automatically.
-   Each target must have an anisotropic starting tensor. Turn off isotropic H
-   treatment when selecting a hydrogen target. Set both the refinement and
-   whole-job time bounds.
-5. Run locally or submit through the usual runner. For periodic HAR, use
-   the numbered Tonto folders described above. For standalone fits,
+   restart. During HAR the runner carries the checked local tensors and
+   angular parameters forward automatically. Each target needs free
+   anisotropic U. Do not select isotropic treatment for a hydrogen target.
+5. Run locally or submit through the usual runner. For HAR see
+   [cycle files and status](outputs.md#finding-a-non-gaussian-adp-result).
+   For standalone IAM fits,
    lamaGOET creates `1.tonto_cycle.JOBNAME` by default (or the specified
    override), copies the CIF/reflections, saves the options snapshot,
    generates `stdin` and `curved.nml`, and invokes `tonto --curved-adp`.
@@ -886,7 +866,7 @@ it cannot be combined with the multi-harmonic angular model in this GUI route.
    Previous output directories are refused. A zero process exit code is not
    enough: the wrapper requires `status converged` in `curved.summary`.
 
-This GUI activation supports **1–64 independent targets, one scale and free/fixed
+The **standalone angular command** supports **1–64 independent targets, one scale and free/fixed
 hydrogen positions**. See {ref}`targets and extinction <positive-amplitudes>`.
 For F or refined extinction, check `scaled_profile_singular_ratio` in the
 summary. This is the smallest divided by the largest singular value of the
@@ -894,8 +874,7 @@ column-normalized, weighted design after profiling the scale. A small ratio
 can signal a weak combination of radius and angular amplitudes. A small
 change in the residual alone does not certify convergence. Unsupported
 combinations are rejected rather than silently ignored: riding H,
-simultaneous Gram-Charlier, atom-freezing/growth options, XCW, periodic HAR
-outside the CRYSTAL23 GRED target-only route,
+simultaneous Gram-Charlier, atom-freezing/growth options, XCW, periodic HAR,
 external basis definitions and the ordinary map/cube export checkboxes are
 not connected to this route. Use its model-aware `curved.fcf` for subsequent
 residual mapping and `curved.model.json` for the cloud viewer. For multiple

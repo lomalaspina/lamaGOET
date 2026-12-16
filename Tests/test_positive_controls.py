@@ -14,7 +14,8 @@ from lamagoet_qt.job_options import save_job_options,load_job_options
 
 class PositiveOptionsTest(unittest.TestCase):
     def options(self,model='shared_u_mixture',**kw):
-        return complete_job_options(dict(CURVED_MODEL=model,POSITIVE_TARGET='C1',CURVED_LOCAL_U_CONFIRMED='true',
+        return complete_job_options(dict(CURVED_MODEL=model,CURVED_ELECTRONIC_SOURCE='iam',
+            POSITIVE_TARGET='C1',CURVED_LOCAL_U_CONFIRMED='true',
             TONTO_REFINEMENT_TARGET='f2',FCUT='0',CIF=str(Path(__file__).parent/'inputs/calc.cif'),HKL='data.hkl',TONTO='/bin/true')|kw)
     def test_mapping_and_roundtrip(self):
         for model,dim,count in [('shared_u_mixture','3',4),('independent_overtone','2',6),('independent_overtone','3',7)]:
@@ -154,7 +155,8 @@ class PositiveOptionsTest(unittest.TestCase):
             w.load(self.options(model,MIXTURE_POPULATION='.41',MIXTURE_AUTO_DIRECTION='false',OVERTONE_COEFFICIENTS_3D='-.012 0 0'))
             self.assertFalse(w.positive.isHidden());self.assertTrue(w.lissajous.isHidden())
             self.assertTrue(w.fields['CURVED_PIVOT'].isHidden());self.assertTrue(w.additional.isHidden())
-            self.assertFalse(w.source.isHidden());self.assertFalse(w.fields['CURVED_OUTPUT'].isHidden())
+            self.assertTrue(w.source.isHidden());self.assertTrue(w.fields['CURVED_OUTPUT'].isHidden())
+            self.assertEqual(w.values()['CURVED_ELECTRONIC_SOURCE'],'current_har')
             w.positive.advanced.setChecked(True)
             o=w.values();w.load(o);self.assertEqual(w.values(),o)
             self.assertEqual(w.positive.fields['MIXTURE_POPULATION'].text(),'.41')
@@ -176,7 +178,9 @@ class PositiveOptionsTest(unittest.TestCase):
         self.assertEqual(json.loads(o['POSITIVE_TARGETS']),['C1','C2'])
         w.add_target();w.additional.item(0,0).setText('O1');w._changed()
         self.assertTrue(w.additional.isHidden());self.assertTrue(w.target_buttons.isHidden())
-        o=w.values();validate_options(self.options()|o);w.load(o)
+        o=w.values()
+        validate_options(self.options(SCFCALCPROG='Crystal14',STOCKHOLDER_MODEL='periodic')|o)
+        w.load(o)
         self.assertEqual(json.loads(w.values()['POSITIVE_TARGETS']),['C1','C2'])
         self.assertEqual(w.additional.item(0,0).text(),'O1')
         w.positive.targets.setCurrentCell(1,0);w.positive.remove_targets()

@@ -266,16 +266,17 @@ class CurvedControls(QGroupBox):
             self._job_program, self._job_iam_only = program, iam_only
             self._changed()
 
+    def _normal_ha(self):
+        """A property of the refinement path, never an extra user choice."""
+        return self.model.currentData() != 'off' and (
+            getattr(self, 'saved_partition', False) or
+            (bool(self._job_program) and not self._job_iam_only))
+
     def _positive_source(self):
-        if getattr(self, 'saved_partition', False):
+        if self._normal_ha():
             return 'current_har'
-        if self.model.currentData() == 'free_surface' and self._job_program == 'Crystal14':
-            return 'iam' if self._job_iam_only else 'current_har'
-        if self.model.currentData() in {'shared_u_mixture', 'independent_overtone'}:
-            if self._job_iam_only:
-                return 'iam'
-            if self._job_program == 'Crystal14':
-                return 'current_har'
+        if self._job_iam_only and self.model.currentData() != 'off':
+            return 'iam'
         return None
 
     def _changed(self):
@@ -327,25 +328,10 @@ class CurvedControls(QGroupBox):
                     'convergence are mandatory. Exported ESDs are local approximations, not calibrated global shape ranges. '
                     'This experimental selector does not guarantee convergence or physical interpretation. '
                     'One CPU thread, 10 GiB address limit; existing results are never overwritten.')
-            if automatic_source == 'current_har':
-                continuation = (
-                    'A certified fourfold boundary on F can continue with conditional uncertainties, including with λ/2.'
-                    if self.model.currentData() == 'shared_u_mixture' else
-                    'Only full-rank interior fits can continue.'
-                )
-                self.scope_note.setText(
-                    'CRYSTAL23 periodic HAR: each numbered Tonto cycle folder includes the model and cloud. '
-                    'The current GRED density supplies the scattering factors at every cycle. '
-                    'Enter each independent atom once. Positions, local U and shape parameters refine jointly '
-                    'with one scale. Use periodic stockholder weights. Choose F with sigma or F² with sigma/SHELXL. Both allow scalar Zachariasen extinction. '
-                    'The native joint solver is used. No riding H, simultaneous Gram–Charlier or '
-                    f'residual cube output. {continuation} '
-                    'For IAM instead, select Only perform Tonto IAM.')
-            elif automatic_source == 'iam':
+            if automatic_source == 'iam':
                 self.scope_note.setText('Tonto IAM only: all listed atoms refine jointly using spherical scattering factors. '
                                         'No SCF is run. Use F with sigma or F² with sigma/SHELXL. Both allow scalar Zachariasen extinction.')
-            if getattr(self, 'saved_partition', False):
-                self.scope_note.setText('Saved atomic factors: one joint structural fit with the native model solver; no new SCF.')
+            self._normal_scope()
             self.scope_note.setVisible(True)
             self.molecule.setEnabled(self.source.currentData() == 'molecular_hirshfeld')
             QTimer.singleShot(0,self._sync_height)
@@ -409,19 +395,27 @@ class CurvedControls(QGroupBox):
                 item.setFlags((item.flags() | Qt.ItemFlag.ItemIsEditable) if editable
                               else (item.flags() & ~Qt.ItemFlag.ItemIsEditable))
         self.starts_note.setVisible(show_advanced)
-        if automatic_source == 'current_har':
-            self.scope_note.setText(
-                'CRYSTAL23 periodic HAR: each numbered Tonto cycle folder includes the model and cloud. '
-                'Each cycle uses the current GRED density. Choose target-only '
-                'for every independent target. All shapes, local U and structural parameters refine jointly. '
-                'Use periodic stockholder weights, F with sigma or F² with sigma/SHELXL, optionally with '
-                'Zachariasen extinction. No riding H, Gram–Charlier or residual cubes. Only converged, '
-                'full-rank interior fits advance. Special-site shapes may not be identifiable.')
-        if getattr(self, 'saved_partition', False):
-            self.scope_note.setText('Saved atomic factors: one joint structural fit with the native model solver; no new SCF.')
         self.scope_note.setVisible(show_advanced or automatic_source == 'current_har')
+        self._normal_scope()
         self.molecule.setEnabled(self.source.currentData() == "molecular_hirshfeld")
         QTimer.singleShot(0,self._sync_height)
+
+    def _normal_scope(self):
+        active=self._normal_ha()
+        if active:
+            self.scope_note.setText(
+                "Normal ha_fit: coordinates, local U and shape refine together using the solver "
+                "and limits in Advanced HAR. " +
+                ("One saved-factor fit, no new SCF. " if getattr(self, 'saved_partition', False)
+                 else "Each numbered Tonto cycle uses its current molecular SCF and ordered fragment. "
+                 if self._job_program in {'Tonto','OCC','Gaussian','Orca'} else "Each numbered Tonto cycle uses its current CRYSTAL23 GRED. "
+                 if self._job_program=='Crystal14' else "Each numbered Tonto cycle uses its current native CP2K density. "
+                 if self._job_program=='CP2K' else "The selected QC program is not yet supported for this fit. ") +
+                "Only full-rank interior fits can continue. No simultaneous Gram–Charlier "
+                "or special boundary solver.")
+        for key,spin in self.bounds.items():
+            self.inner_form.setRowVisible(spin,not active or (
+                key=='CURVED_JOB_TIMEOUT' and not getattr(self,'saved_partition',False)))
 
     def load(self, options):
         from .options_schema import complete_job_options

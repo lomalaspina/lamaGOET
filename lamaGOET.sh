@@ -577,6 +577,15 @@ _cp2k_functional() {
 
 _cp2k_geometry_cif() {
     local candidate
+    if [[ "${_joint_positive_har:-false}" == true ]]; then
+        candidate=$CIF
+        if (( J > 0 )); then
+            candidate="$J.tonto_cycle.$JOBNAME/$J.$JOBNAME.fractional.cif1"
+        fi
+        _cp2k_require_file "$candidate" || return 1
+        printf '%s\n' "$candidate"
+        return 0
+    fi
     # Later CP2K cycles must use Tonto's refined archive CIF, never a grown
     # Cartesian cluster CIF.
     for candidate in \
@@ -1627,6 +1636,10 @@ CP2K_FINAL_RESIDUALS() {
 }
 
 CP2K_RUN_HAR() {
+    if [[ "${_joint_positive_har:-false}" == true ]]; then
+        _lamagoet_joint_cycles
+        return $?
+    fi
     local duration fit_wfn_cycle
     local final_density_current=false
     CP2K_FIT_ROW_PENDING=false
@@ -2498,7 +2511,6 @@ echo "" >> $JOBNAME.com
 echo "Updating wave at gas phase" 
 $SCFCALC_BIN $JOBNAME.com
 cp Test.FChk $JOBNAME.fchk
-sed -i '/^#/d' $JOBNAME.fchk
 echo "Updating wave at gas phase done" 
 #echo "Gaussian cycle number $I ended"
 if ! grep -q 'Normal termination of Gaussian' "$JOBNAME.log"; then
@@ -3082,14 +3094,16 @@ READ_ELMO_FCHK(){
 }
 
 READ_GAUSSIAN_FCHK(){
+        local reader=read_g09_fchk_file
+        if [[ "$SCFCALCPROG" == OCC ]]; then reader=read_occ_fchk_file; fi
         echo "   name= $JOBNAME" >> stdin 
         echo "" >> stdin
         if [[ -n "${LAMAGOET_FIRST_FIT_FCHK:-}" ]]; then
-                echo "   read_g09_fchk_file $LAMAGOET_FIRST_FIT_FCHK" >> stdin
+                echo "   $reader $LAMAGOET_FIRST_FIT_FCHK" >> stdin
         elif [[ "$POWDER_HAR" == "false" || ( "$POWDER_HAR" == "true" && "$SCFCALCPROG" == "Tonto") ]]; then
-	        echo "   read_g09_fchk_file $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk" >> stdin
+	        echo "   $reader $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk" >> stdin
         else
-	        echo "   read_g09_fchk_file $JOBNAME.fchk" >> stdin
+	        echo "   $reader $JOBNAME.fchk" >> stdin
         fi
         echo "" >> stdin
 }
@@ -4624,7 +4638,11 @@ SCF_BLOCK_REST_TONTO(){
         fi
 	if [[ "$XCWONLY" != "true" && "$PLOT_TONTO" == "false" && "$POWDER_HAR" != "true" ]]; then
 		echo "   ! Make Hirshfeld structure factors" >> stdin
-		echo "   refine_hirshfeld_atoms" >> stdin
+		if [[ "${_joint_positive_har:-false}" == true ]]; then
+			echo "   ha_fit" >> stdin
+		else
+			echo "   refine_hirshfeld_atoms" >> stdin
+		fi
 		echo "" >> stdin
 	fi
 	if [[ "$USENOSPHERA2" == "true" ]]; then
@@ -4703,7 +4721,9 @@ SCF_TO_TONTO(){
 		if ! TONTO_IAM_ONLY_INPUT; then
 			TONTO_BASIS_SET
 		fi
-		if [[ "$COMPLETESTRUCT" == "true" || "$EXPLICITMOL" == "true" ]]; then
+		# Joint HAR grows once at cycle zero; subsequent inputs already
+		# contain the selected images, including symmetry-generated atoms.
+		if [[ "${_joint_positive_har:-false}" != true && ( "$COMPLETESTRUCT" == "true" || "$EXPLICITMOL" == "true" ) ]]; then
 			COMPLETECIFBLOCK
 		fi
 	fi
@@ -4728,10 +4748,10 @@ SCF_TO_TONTO(){
 		if [[ "$USEBECKE" == "true" ]] && ! TONTO_OBSERVED_DENSITY_INPUT; then
         		BECKE_GRID
         	fi
-		if [[ "${_joint_positive_har:-false}" == true ]]; then
-			# The native adapter captures these static factors before its own
-			# joint LS fit. Never run a harmonic ha_fit on this density too.
+		if [[ "${_joint_positive_har:-false}" == true && "$SCFCALCPROG" == Crystal14 ]]; then
+			# One joint structural refinement, never a harmonic pre-fit.
 			echo "   phar_defragment" >> stdin
+			echo "   ha_fit" >> stdin
 		elif [[ "$SCFCALCPROG" != "Tonto" && "$SCFCALCPROG" != "CP2K" ]]; then
         	    SCF_BLOCK_NOT_TONTO
         	elif [ "$SCFCALCPROG" = "CP2K" ]; then
@@ -4743,7 +4763,9 @@ SCF_TO_TONTO(){
                     # factors are never reused across HAR cycles.
                     echo "   phar_defragment" >> stdin
                     echo "   ha_fit" >> stdin
-        	    echo "   write_xtal23_xyz_file" >> stdin
+                    if [[ "${_joint_positive_har:-false}" != true ]]; then
+                        echo "   write_xtal23_xyz_file" >> stdin
+                    fi
         	    echo "" >> stdin
         	    # END LAMAGOET CP2K INTEGRATION: periodic Hirshfeld fit
         	fi
@@ -4756,6 +4778,14 @@ SCF_TO_TONTO(){
 			SCF_BLOCK_REST_TONTO
 		fi
        	fi
+	if [[ "${_joint_positive_har:-false}" == true &&
+	      ( "${RESDENS:-false}" == true || "${SHELXL_RESIDUAL_MAP:-false}" == true ) ]]; then
+		# Use THIS fit's final model-aware factors and working reflections,
+		# before leaving Tonto. Never reconstruct these maps from a total-U CIF.
+		RESIDUAL_DENSITY_GRID
+		echo '   put_minmax_residual_density' >> stdin
+		APPEND_SHELXL_RESIDUAL_MAP >> stdin
+	fi
 	echo "" >> stdin
 	echo "}" >> stdin 
 	J=$[ $J + 1 ]
@@ -4767,7 +4797,16 @@ SCF_TO_TONTO(){
 		_lamagoet_factor_path || exit 2
 	fi
 	if [[ "${_joint_positive_har:-false}" == true ]]; then
-		_lamagoet_joint_har fit --run-json "$_joint_run" --step "$_joint_step" --cycle "$J" --density "$I"
+		local source_cycle=$I
+		local -a archive_args=()
+		if [[ "$SCFCALCPROG" == CP2K ]]; then
+			source_cycle=${CP2K_DENSITY_SOURCE_CYCLE:?Missing CP2K density cycle}
+		elif [[ "$SCFCALCPROG" == Crystal14 && "$_joint_step" == 1 && -n "${LAMAGOET_REUSE_RECEIPT:-}" ]]; then
+			archive_args=(--crystal-receipt "$LAMAGOET_REUSE_RECEIPT")
+		elif [[ "$_joint_step" == 1 && -n "${LAMAGOET_MOLECULAR_SOURCE_CYCLE:-}" ]]; then
+			source_cycle=$LAMAGOET_MOLECULAR_SOURCE_CYCLE
+		fi
+		_lamagoet_joint_har fit --run-json "$_joint_run" --step "$_joint_step" --cycle "$J" --density "$source_cycle" "${archive_args[@]}"
 		return $?
 	fi
         if [[ "$NUMPROCTONTO" != "1" ]]; then
@@ -4993,7 +5032,6 @@ TONTO_TO_GAUSSIAN(){
 	echo "Running Gaussian, cycle number $I"
 	$SCFCALC_BIN $JOBNAME.com
         cp Test.FChk $JOBNAME.fchk 
-        sed -i '/^#/d' $JOBNAME.fchk
 	echo "Gaussian cycle number $I ended"
 	if ! grep -q 'Normal termination of Gaussian' "$JOBNAME.log"; then
 		echo "ERROR: Gaussian job finished with error, please check the $I.th log file for more details" | tee -a $JOBNAME.lst
@@ -5012,7 +5050,6 @@ TONTO_TO_GAUSSIAN(){
         fi
 	cp $JOBNAME.com  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.com
 	cp Test.FChk $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
-        sed -i '/^#/d' $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk 
 	cp $JOBNAME.log  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.log
 	if [[ "$USENOSPHERA2" == "true" ]]; then
 		cp $JOBNAME.wfn $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.wfn
@@ -5336,7 +5373,6 @@ GET_FREQ(){
 	echo "Running Gaussian, cycle number $I"
 	$SCFCALC_BIN $JOBNAME.com
         cp Test.FChk $JOBNAME.fchk 
-        sed -i '/^#/d' $JOBNAME.fchk
 	echo "Gaussian cycle number $I ended"
 	if ! grep -q 'Normal termination of Gaussian' "$JOBNAME.log"; then
 		echo "ERROR: Gaussian job finished with error, please check the $I.th log file for more details" | tee -a $JOBNAME.lst
@@ -5355,7 +5391,6 @@ GET_FREQ(){
         fi
 	cp $JOBNAME.com  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.com
 	cp Test.FChk $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
-        sed -i '/^#/d' $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk 
 	cp $JOBNAME.log  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.log
 	if [[ "$USENOSPHERA2" == "true" ]]; then
 		cp $JOBNAME.wfn  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.wfn
@@ -6997,7 +7032,19 @@ run_script(){
 		echo "			  $(cat DISP_inst.txt)" >> $JOBNAME.lst
 	fi
 	
-	if [[ "$SCFCALCPROG" != "Tonto" && "$SCFCALCPROG" != "elmodb" && "$SCFCALCPROG" != "CP2K" ]]; then 
+	local joint_grow=false joint_cif="$CIF"
+	if [[ "${_joint_positive_har:-false}" == true && ( "$COMPLETESTRUCT" == true || "$EXPLICITMOL" == true ) ]]; then
+		joint_grow=true
+		_lamagoet_initial_archive_directory || exit 2
+		if [[ "$LAMAGOET_ZERO_DIRECTORY" == "0.tonto_cycle.$JOBNAME" ]]; then
+			mkdir -- "$LAMAGOET_ZERO_DIRECTORY" || exit 2
+		fi
+		if [[ "$COMPLETESTRUCT" == true && "$EXPLICITMOL" == true ]]; then
+			joint_cif=$(_lamagoet_joint_har complete --run-json "$_joint_run" --initial "$LAMAGOET_ZERO_DIRECTORY") || exit 2
+			[[ -s "$joint_cif" ]] || exit 2
+		fi
+	fi
+	if [[ ( "$SCFCALCPROG" != "Tonto" && "$SCFCALCPROG" != "elmodb" && "$SCFCALCPROG" != "CP2K" ) || "$joint_grow" == true ]]; then
 		echo "Only for Gaussian/Orca/OCC job	" >> $JOBNAME.lst
 		echo "Number of processor 	: $NUMPROC" >> $JOBNAME.lst
 		echo "Memory		 	: $MEM" >> $JOBNAME.lst
@@ -7018,7 +7065,7 @@ run_script(){
 		echo "" >> stdin
 		echo "   ! Process the CIF" >> stdin
 		echo "   CIF= {" >> stdin
-		echo "       file_name= $CIF" >> stdin
+		echo "       file_name= $joint_cif" >> stdin
 		if [ "$XHALONG" = "true" ]; then
 	           	if [ ! -z "$BHBOND" ]; then
 			   	echo "       BH_bond_length= $BHBOND angstrom" >> stdin
@@ -7039,9 +7086,12 @@ run_script(){
 		echo "" >> stdin
 		echo "   name= $JOBNAME" >> stdin
 		echo "" >> stdin
-#               if [[ "$SCFCALCPROG" == "Crystal14" ]]; then
-#               fi
-		COMPLETECIFBLOCK
+		if [[ "$joint_grow" == true && "$EXPLICITMOL" == true ]]; then
+			# The preliminary completion, if requested, has already run in isolation.
+			COMPLETESTRUCT=false DOUBLEGROW=false COMPLETECIFBLOCK
+		else
+			COMPLETECIFBLOCK
+		fi
 		if [[ "$SCFCALCPROG" == "Crystal14" ]]; then
 		    # List the cell and coordinates without dumping connectivity-group files.
 		    echo "   put_atom_coordinates" >> stdin
@@ -7093,7 +7143,9 @@ run_script(){
 			echo "ERROR: something wrong with your input cif file, please check the stdout file for more details" | tee -a $JOBNAME.lst
 			exit 1
 		fi
-		_lamagoet_initial_archive_directory || exit 2
+		if [[ "$joint_grow" != true ]]; then
+			_lamagoet_initial_archive_directory || exit 2
+		fi
                 if [ ! -d "$LAMAGOET_ZERO_DIRECTORY" ]; then
                         mkdir "$LAMAGOET_ZERO_DIRECTORY"
                 fi
@@ -7113,6 +7165,15 @@ run_script(){
 		fi
 		awk '{a[NR]=$0}/^Atom coordinates/{b=NR}/^Unit cell information/{c=NR}END{for(d=b-1;d<=c-2;++d)print a[d]}' stdout >> $JOBNAME.lst
 		echo "Done reading cif with Tonto"
+		if [[ "$joint_grow" == true ]]; then
+			LAMAGOET_FIRST_FIT_CIF="$LAMAGOET_ZERO_DIRECTORY/0.$JOBNAME.fractional.cif1"
+			[[ -s "$LAMAGOET_FIRST_FIT_CIF" ]] || { echo "Missing grown molecular CIF" >&2; exit 2; }
+			_lamagoet_joint_har check-growth --run-json "$_joint_run" --initial "$LAMAGOET_ZERO_DIRECTORY" || exit 2
+			if [[ "$SCFCALCPROG" == Tonto ]]; then
+				_lamagoet_joint_cycles || exit 1
+				exit 0
+			fi
+		fi
 #is this ok now?if [[ "$SCFCALCPROG" == "elmodb" && ! -z tonto.cell || "$SCFCALCPROG" == "optgaussian" && ! -z tonto.cell  ]]; then
 		if [[ ( "$SCFCALCPROG" == "elmodb" && ! -f tonto.cell ) || ( "$SCFCALCPROG" == "optgaussian" && ! -f tonto.cell ) || ( "$SCFCALCPROG" == "optorca" && ! -f tonto.cell ) ]]; then
 			CELLA=$(grep "a cell parameter ............" stdout | head -1 | awk '{print $NF}')
@@ -7136,25 +7197,8 @@ run_script(){
 #is this ok now?if [[ "$SCFCALCPROG" == "Gaussian" || "$SCFCALCPROG" == "optgaussian" ]]; then 
                 if [[ "$SCFCALCPROG" == "Crystal14" ]]; then
 			if [[ "${_joint_positive_har:-false}" == true ]]; then
-				for (( _joint_step=1; _joint_step<=MAXCYCLE; _joint_step++ )); do
-					TONTO_TO_CRYSTAL || exit 1
-					SCF_TO_TONTO || exit 1
-					_joint_cycle="$J.tonto_cycle.$JOBNAME"
-					if [[ ! -s "$_joint_cycle/accepted.json" ]]; then
-						echo "ERROR: No accepted Tonto result in $_joint_cycle; stopping HAR." >&2
-						exit 1
-					fi
-					if [[ -e "$_joint_cycle/converged.json" ]]; then
-						cmp -s "$_joint_cycle/converged.json" "$_joint_cycle/accepted.json" || {
-							echo "ERROR: HAR convergence record does not match $_joint_cycle/accepted.json" >&2
-							exit 1
-						}
-						echo "Joint positive HAR converged. Model-aware FCF, CIF and clouds: $_joint_cycle" | tee -a "$JOBNAME.lst"
-						exit 0
-					fi
-				done
-				echo "ERROR: Joint positive HAR did not converge within $MAXCYCLE cycles." | tee -a "$JOBNAME.lst" >&2
-				exit 1
+				_lamagoet_joint_cycles || exit 1
+				exit 0
 			fi
  	        	TONTO_TO_CRYSTAL
         		SCF_TO_TONTO
@@ -7205,7 +7249,6 @@ run_script(){
 			echo "Running Gaussian, cycle number $I" 
 			$SCFCALC_BIN $JOBNAME.com
 	                cp Test.FChk $JOBNAME.fchk
-                        sed -i '/^#/d' $JOBNAME.fchk
 			echo "Gaussian cycle number $I ended"
 			if ! grep -q 'Normal termination of Gaussian' "$JOBNAME.log"; then
 				echo "ERROR: Gaussian job finished with error, please check the $I.th log file for more details" | tee -a $JOBNAME.lst
@@ -7236,7 +7279,6 @@ run_script(){
                         fi
 			cp $JOBNAME.com  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.com
 			cp Test.FChk $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
-                        sed -i '/^#/d' $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk 
 			cp $JOBNAME.log  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.log
 			if [[ "$USENOSPHERA2" == "true" ]]; then
 				cp $JOBNAME.wfn  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.wfn
@@ -7245,6 +7287,10 @@ run_script(){
                                 fi
 			fi
 			fi # fresh initial Gaussian SCF, or completed-density reuse
+			if [[ "${_joint_positive_har:-false}" == true ]]; then
+				_lamagoet_joint_cycles || exit 1
+				exit 0
+			fi
 			SCF_TO_TONTO
 			TONTO_TO_GAUSSIAN
 			CHECK_ENERGY
@@ -7352,6 +7398,10 @@ run_script(){
                                 fi
 			fi
 			fi # fresh initial ORCA SCF, or completed-density reuse
+			if [[ "${_joint_positive_har:-false}" == true ]]; then
+				_lamagoet_joint_cycles || exit 1
+				exit 0
+			fi
 			SCF_TO_TONTO
 			TONTO_TO_ORCA
 			CHECK_ENERGY
@@ -7398,6 +7448,10 @@ run_script(){
 				cp cluster_charges          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.cluster_charges
 		        fi
 			fi # initial OCC SCF or accepted completed archive
+			if [[ "${_joint_positive_har:-false}" == true ]]; then
+				_lamagoet_joint_cycles || exit 1
+				exit 0
+			fi
 			SCF_TO_TONTO
 			TONTO_TO_OCC
 			CHECK_ENERGY
@@ -7575,6 +7629,10 @@ run_script(){
 	# END LAMAGOET CP2K SINGLE-FILE: dispatch
 	elif [[ "$SCFCALCPROG" == "Tonto" ]]; then
 
+		if [[ "${_joint_positive_har:-false}" == true ]]; then
+			_lamagoet_joint_cycles || exit 1
+			exit 0
+		fi
                 if [[  "$SCFCALCPROG" == "Tonto" && "$POWDER_HAR" == "true" ]]; then
 		        SCF_TO_TONTO
 		        echo "Generation of .tsc file with NoSpherA2 for cycle number $NSA2_COUNTER in progress"
@@ -7856,6 +7914,7 @@ fi
 
 source "${LAMAGOET_BATCH_OPTIONS:-./job_options.txt}"
 : "${EXIT:=OK}"
+_lamagoet_default_adp_source
 VALIDATE_TONTO_SOLVER_CAPABILITY || exit 2
 if [[ "${FACTOR_MODE:-off}" != off ]]; then
     source "$_lamagoet_env_dir/lamagoet_saved_factors.sh" || exit 2
@@ -7865,6 +7924,41 @@ if [[ -n "${QC_REUSE_DIRECTORY:-}" ]]; then
         --options "${LAMAGOET_BATCH_OPTIONS:-./job_options.txt}" --destination . || exit 2
 fi
 _joint_positive_har=false
+_lamagoet_joint_cycles() {
+    local _joint_step folder
+    for (( _joint_step=1; _joint_step<=MAXCYCLE; _joint_step++ )); do
+        case "$SCFCALCPROG" in
+            CP2K) TONTO_TO_CP2K || return 1 ;;
+            Crystal14) TONTO_TO_CRYSTAL || return 1 ;;
+            Tonto) I=$_joint_step ;;
+            Gaussian|Orca|OCC)
+                if (( _joint_step > 1 )); then
+                    folder="$((I+1)).$SCFCALCPROG.cycle.$JOBNAME"
+                    [[ ! -e "$folder" && ! -L "$folder" ]] || return 1
+                    case "$SCFCALCPROG" in
+                        Gaussian) TONTO_TO_GAUSSIAN || return 1 ;;
+                        Orca) TONTO_TO_ORCA || return 1 ;;
+                        OCC) TONTO_TO_OCC || return 1 ;;
+                    esac
+                fi
+                ;;
+            *) echo "ERROR: No joint ha_fit density adapter for $SCFCALCPROG" >&2; return 1 ;;
+        esac
+        SCF_TO_TONTO || return 1
+        folder="$J.tonto_cycle.$JOBNAME"
+        if [[ ! -s "$folder/accepted.json" ]]; then
+            echo "ERROR: No accepted Tonto result in $folder; stopping HAR." >&2
+            return 1
+        fi
+        if [[ -e "$folder/converged.json" ]]; then
+            cmp -s "$folder/converged.json" "$folder/accepted.json" || return 1
+            echo "Joint normal HAR converged. Model-aware FCF, CIF and clouds: $folder" | tee -a "$JOBNAME.lst"
+            return 0
+        fi
+    done
+    echo "ERROR: Joint normal HAR did not converge within $MAXCYCLE cycles." | tee -a "$JOBNAME.lst" >&2
+    return 1
+}
 _lamagoet_joint_har() {
 	local python=python3
 	if [[ -x "$_lamagoet_env_dir/.venv-qt/bin/python" ]]; then python="$_lamagoet_env_dir/.venv-qt/bin/python"; fi
@@ -7874,7 +7968,7 @@ _lamagoet_joint_har() {
 if [[ "${CURVED_MODEL:-off}" != "off" && "${CURVED_ELECTRONIC_SOURCE:-}" == current_har ]]; then
 	_joint_run=$(_lamagoet_joint_har begin) || exit 2
 	[[ -n "$_joint_run" ]] || exit 2
-	echo "Joint HAR: current CRYSTAL density for every fit. Results in numbered Tonto cycle folders."
+	echo "Joint HAR: current $SCFCALCPROG density for every fit. Results in numbered Tonto cycle folders."
 	_joint_positive_har=true
 elif [[ "${CURVED_MODEL:-off}" != "off" ]]; then
     exec python3 "$_lamagoet_env_dir/curved_refinement.py" --job-options "${LAMAGOET_BATCH_OPTIONS:-./job_options.txt}"

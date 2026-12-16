@@ -26,8 +26,8 @@ class AngularPeriodic(unittest.TestCase):
             make_stdin(o)
         with self.assertRaisesRegex(ValueError, 'GRED'):
             validate_options(o | dict(LAMAGOET_CRYSTAL_DENSITY_INTERFACE='xml'))
-        with self.assertRaisesRegex(ValueError, 'target-only'):
-            validate_options(o | dict(CURVED_MODEL='surface', CURVED_PIVOT='O1'))
+        validate_options(o | dict(CURVED_MODEL='surface', CURVED_PIVOT='O1'))
+        validate_options(o | dict(H_POSITION_MODEL='riding'))
 
 
 def options(**extra):
@@ -125,10 +125,14 @@ class TestPositiveHar(unittest.TestCase):
     def test_unsupported_choices_do_not_fall_back(self):
         for key, value in [('SCFCALCPROG','Gaussian'), ('LAMAGOET_CRYSTAL_DENSITY_INTERFACE','xml'),
                            ('STOCKHOLDER_MODEL','cluster'), ('REFANHARM','true'),
-                           ('RESDENS','true'), ('IAMTONTO','true'), ('TONTO_REFINEMENT_TARGET','other'),
-                           ('H_POSITION_MODEL','riding'), ('MAXCYCLE','1'), ('CONVTOL','0')]:
+                           ('PLOT_TONTO','true'), ('IAMTONTO','true'), ('TONTO_REFINEMENT_TARGET','other'),
+                           ('MAXCYCLE','1'), ('CONVTOL','0')]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 validate_options(options(**{key:value}))
+
+    def test_same_fit_residual_maps(self):
+        validate_options(options(RESDENS='true'))
+        validate_options(options(SHELXL_RESIDUAL_MAP='true', OMIT_REFLECTIONS='1 2 0'))
 
     def test_current_har_f_zachariasen(self):
         for kind in ('shared_u_mixture','independent_overtone'):
@@ -237,13 +241,17 @@ class TestPositiveHar(unittest.TestCase):
             self.assertEqual(json.loads(w.values()['POSITIVE_TARGETS']),['Co1','V1'])
             self.assertTrue(w.fields['CURVED_OUTPUT'].isHidden())
             self.assertIn('numbered Tonto cycle', w.scope_note.text())
-            self.assertEqual('conditional uncertainties' in w.scope_note.text(),kind=='shared_u_mixture')
-            self.assertEqual('Only full-rank interior' in w.scope_note.text(),kind=='independent_overtone')
+            self.assertIn('Only full-rank interior', w.scope_note.text())
+            self.assertNotIn('conditional uncertainties', w.scope_note.text())
+            self.assertIn('Normal ha_fit', w.scope_note.text())
+            self.assertNotIn('NORMAL_HA_ADP', w.values())
             w.set_job_context('Crystal14', True)
             self.assertEqual(w.values()['CURVED_ELECTRONIC_SOURCE'],'iam')
             self.assertFalse(w.fields['CURVED_OUTPUT'].isHidden())
-            w.set_job_context('Gaussian', False)
-            self.assertFalse(w.source.isHidden())
+            w.set_job_context('elmodb', False)
+            self.assertTrue(w.source.isHidden())
+            self.assertEqual(w.values()['CURVED_ELECTRONIC_SOURCE'], 'current_har')
+            self.assertIn('not yet supported', w.scope_note.text())
         w.close()
         app.processEvents()
 

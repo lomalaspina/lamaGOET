@@ -666,6 +666,13 @@ class RunnerRegressionTest(unittest.TestCase):
                 self.assertIn("external OCC basis file basis_gen.json", text)
 
     def test_gaussian_and_elmodb_fchk_representation_contracts(self):
+        for text in self.runner_text.values():
+            # Gaussian FCHK Route is an array whose first line starts with '#'.
+            # Stripping it makes Charge the next array line and corrupts the file.
+            self.assertNotRegex(text, r"(?m)^\s*sed -i '/\^#/d'.*\.fchk")
+            reader = function_body(text, 'READ_GAUSSIAN_FCHK')
+            self.assertIn('local reader=read_g09_fchk_file', reader)
+            self.assertIn('== OCC ]]; then reader=read_occ_fchk_file', reader)
         for name, text in self.runner_text.items():
             with self.subTest(runner=name):
                 gaussian = function_body(text, "TONTO_TO_GAUSSIAN")

@@ -65,16 +65,21 @@ def read_csr(path,nao):
     return values
 
 
-def validate_outputs(output,mokp,settings):
-    from cp2k_tonto_bridge import read_mokp,BridgeError
-    output=Path(output);text=output.read_text()
+def converged_energy(text):
     if text.count('PROGRAM ENDED AT')!=1 or len(re.findall(r'SCF run converged in\s+\d+ steps',text))!=1:
         raise ValueError('Expected one converged CP2K SCF and normal termination')
     if re.search(r'ABORT|SIGSEGV|SIGABRT|\bNaN\b|SCF run NOT converged',text,re.I):
         raise ValueError('CP2K output contains a failure')
     energies=re.findall(r'^\s*ENERGY\| Total FORCE_EVAL[^\n]*?([-+0-9.DEde]+)\s*$',text,re.M)
     if len(energies)!=1:raise ValueError('Expected one CP2K FORCE_EVAL energy')
-    energy=numeric(energies[0]);files=artifact_files(output,Path(mokp))
+    return numeric(energies[0])
+
+
+def validate_outputs(output,mokp,settings):
+    from cp2k_tonto_bridge import read_mokp,BridgeError
+    output=Path(output);text=output.read_text()
+    energy=converged_energy(text)
+    files=artifact_files(output,Path(mokp))
     try:wave=read_mokp(Path(mokp),retain_orbitals=True,build_density=False)
     except BridgeError as exc:raise ValueError('Invalid CP2K MOKP: '+str(exc)) from exc
     if wave.nspins!=1:raise ValueError('CP2K archive native UKS is not supported')
