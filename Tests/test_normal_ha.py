@@ -111,6 +111,40 @@ class NormalDispatch(unittest.TestCase):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 normal_ha.validate(opts | extra)
 
+    def test_flack_after_joint_fit_only_with_separate_friedel_pairs(self):
+        from lamagoet_qt.curved_job import validate_options
+        for mode in ('off', 'replay'):
+            opts = complete_job_options(dict(
+                SCFCALCPROG='Tonto', CURVED_MODEL='shared_u_mixture', POSITIVE_TARGETS='["C1"]',
+                STOCKHOLDER_MODEL='cluster', CIF=str(CIF), HKL='obs.hkl', FACTOR_MODE=mode,
+                MERGCODE='2', DISP='yes', DISPERSION_COEFFICIENTS='C .02 .03',
+                CALCULATE_FLACK_PARAMETER='true'))
+            validate_options(opts)
+            for bad in (dict(MERGCODE='0'), dict(MERGCODE='3'), dict(DISP='no'),
+                        dict(LAMBDA_HALF='true', LAMBDA_HALF_DISPERSION_COEFFICIENTS='C .01 .02')):
+                with self.subTest(mode=mode, bad=bad), self.assertRaisesRegex(ValueError, 'Flack'):
+                    validate_options(opts | bad)
+
+    def test_flack_report_distinguishes_unavailable_from_zero(self):
+        from lamagoet_qt.normal_cycle import _flack_result
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            stdin = root/'stdin'
+            archive = root/'job.archive.cif'
+            stdin.write_text('   calculate_flack_parameter= true\n')
+            archive.write_text('data_job\n_refine_ls_abs_structure_Flack .\n')
+            self.assertEqual(_flack_result(root, 'job'), {'status':'unavailable'})
+            archive.write_text("data_job\n_refine_ls_abs_structure_Flack 0.000(13)\n"
+                               "_refine_ls_abs_structure_details 'Flack x determined using 24 quotients'\n")
+            self.assertEqual(_flack_result(root, 'job'),
+                             {'status':'reported', 'cif_value':'0.000(13)', 'quotients':24})
+            archive.write_text("data_job\n_refine_ls_abs_structure_Flack 0.002(4)\n")
+            with self.assertRaisesRegex(ValueError, 'Invalid'):
+                _flack_result(root, 'job')
+            stdin.write_text('! calculate_flack_parameter= true\n')
+            with self.assertRaisesRegex(ValueError, 'missing'):
+                _flack_result(root, 'job')
+
 
 class NormalRouting(unittest.TestCase):
     def test_shell_and_options_select_the_same_driver(self):

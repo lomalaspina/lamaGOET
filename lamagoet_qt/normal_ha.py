@@ -51,9 +51,14 @@ def validate(o):
     if str(o.get('NUMPROCTONTO',1)) != '1':
         raise ValueError('Select one Tonto process for joint ha_fit')
     for key in ('REFANHARM','XCW','XWR','XCWONLY','POWDER_HAR','USENOSPHERA2',
-                'OUTPUT_ANHARMONIC_PDF_CUBES','ONLYIAMTONTO','CALCULATE_FLACK_PARAMETER'):
+                'OUTPUT_ANHARMONIC_PDF_CUBES','ONLYIAMTONTO'):
         if enabled(o.get(key)):
             raise ValueError(f'Normal joint ha_fit does not yet support {key}')
+    if enabled(o.get('CALCULATE_FLACK_PARAMETER')):
+        if enabled(o.get('LAMBDA_HALF')):
+            raise ValueError('Post-refinement Flack analysis cannot be combined with λ/2')
+        if str(o.get('MERGCODE')) != '2' or not enabled(o.get('DISP')):
+            raise ValueError('Post-refinement Flack analysis requires MERG 2 and anomalous dispersion')
     if o.get('TONTO_LEAST_SQUARES_SOLVER','gauss-newton') not in {
             'gauss-newton','gauss-newton-direct','shelxl-damped','levenberg-marquardt'}:
         raise ValueError('Choose an existing Tonto least-squares solver')

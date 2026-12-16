@@ -334,6 +334,17 @@ refined half-wavelength fraction are optional. Simultaneous Gram–Charlier
 terms, multiple scales, Becker–Coppens extinction, XCW and the separate
 active-boundary solvers are not available in this path.
 
+For a noncentrosymmetric structure, **Advanced HAR → Absolute-structure
+analysis → Calculate post-refinement Flack x** also works with these
+distributions, including a single saved-factor fit. Use **MERG 2** and
+anomalous dispersion, and leave the λ/2 correction off. Tonto estimates
+the inversion fraction from Friedel pairs **after** the structural fit;
+it does not add a parameter to the normal equations. The archive CIF
+reports the estimate with its standard uncertainty. The cycle or replay
+receipt records the CIF value and quotient count under
+`post_refinement_flack`. If the estimate is unavailable (for example,
+no informative pairs), a dot in the CIF does **not** mean zero.
+
 The ordinary stopping checks still apply. The additional undamped metric
 and relative parameter step must each be below $10^{-9}$, and the relative
 weight change below $10^{-8}$. A small damped step is insufficient.

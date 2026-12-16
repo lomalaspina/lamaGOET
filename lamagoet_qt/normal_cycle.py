@@ -31,6 +31,23 @@ def _summary(path):
     return result, ordered
 
 
+def _flack_result(folder, job):
+    """Record the CIF report, not a new least-squares parameter or an assumed zero."""
+    text = (folder/'stdin').read_text()
+    if not re.search(r'(?im)^\s*calculate_flack_parameter\s*=\s*true\s*$', text):
+        raise ValueError('The requested post-refinement Flack analysis is missing from stdin')
+    block = gemmi.cif.read_file(str(folder/(job+'.archive.cif'))).sole_block()
+    value = block.find_value('_refine_ls_abs_structure_Flack')
+    details = gemmi.cif.as_string(block.find_value('_refine_ls_abs_structure_details') or '')
+    count = re.search(r'Flack x determined using\s+(\d+)\s+quotients', details)
+    if value in ('.', '?') and not count:
+        return {'status':'unavailable'}
+    if (not count or int(count[1]) < 1 or not value
+            or not np.isfinite(gemmi.cif.as_number(value))):
+        raise ValueError('Invalid post-refinement Flack report in the archive CIF')
+    return {'status':'reported', 'cif_value':value, 'quotients':int(count[1])}
+
+
 def read_cycle(directory, source_cif, *, opts, crystal23=False):
     folder = Path(directory)
     family = FAMILIES[opts['CURVED_MODEL']]
@@ -131,6 +148,8 @@ def read_cycle(directory, source_cif, *, opts, crystal23=False):
                       parameters=rank,sha256={p.name:_digest(p) for p in files})
     if molecular and opts['SCFCALCPROG']=='Tonto':
         provenance['scf_energy_hartree'] = float(report['scf_energy_hartree'])
+    if enabled(opts.get('CALCULATE_FLACK_PARAMETER')):
+        provenance['post_refinement_flack'] = _flack_result(folder, opts['JOBNAME'])
     state = PositiveCycle(names, list(zip(tags,[family]*len(tags),counts)), np.array(values),
                           cov, direct, asu, fragment, local_cif, provenance)
     if joint_shift(state,state)['covariance_rank'] != rank:
