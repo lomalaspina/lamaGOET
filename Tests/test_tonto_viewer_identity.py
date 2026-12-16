@@ -40,6 +40,36 @@ O6_img2 .01 .02 .04 .001 .002 .003
 '''
 
 class TontoViewerIdentity(unittest.TestCase):
+    def test_live_cif_prefers_periodic_asu_but_keeps_molecular_cluster(self):
+        from PySide6.QtWidgets import QApplication
+        from lamagoet_qt.main_window import MainWindow, PROGRAMS
+        app=QApplication.instance() or QApplication([])
+        for _,program in PROGRAMS:
+            with self.subTest(program=program), tempfile.TemporaryDirectory() as d:
+                root=Path(d)
+                w=MainWindow(root/'job_options.txt')
+                w.program.setCurrentIndex(w.program.findData(program))
+                w.job_name.setText('demo')
+                w.follow_latest_cif.setChecked(True)
+                initial=root/'initial.cif2'
+                initial.write_text(CIF)
+                w._load_structure(initial)
+                periodic=program in {'Crystal14','CP2K'}
+                # The archive omits the additional fragment image.
+                archive='\n'.join(l for l in CIF.splitlines() if not l.startswith('O6_img2'))+'\n'
+                for cycle,formats in [(1,('archive.cif','cartesian.cif2')),
+                                      (2,('cartesian.cif2','archive.cif'))]:
+                    for suffix in formats:
+                        data=archive if suffix=='archive.cif' else CIF
+                        (root/f'{cycle}.demo.{suffix}').write_text(data)
+                        w._refresh_latest_cif()
+                        (root/f'demo.{suffix}').write_text(data)
+                        w._refresh_latest_cif()
+                    self.assertEqual(len(w.structure.asymmetric_atoms),2 if periodic else 3)
+                    self.assertTrue(w._displayed_cif.name.endswith(
+                        'archive.cif' if periodic else 'cartesian.cif2'))
+                w.close()
+
     def test_cartesian_tensors_and_asu_are_display_only(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)/'fragment.cif2'; p.write_text(CIF)

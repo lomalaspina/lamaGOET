@@ -4253,12 +4253,15 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _cif_format_priority(path: Path) -> int:
         lower_name = path.name.lower()
+        # The archive is in input ASU order, whereas the first member of
+        # a grown fragment can be a translated/rotated symmetry mate.
+        # The positive-model fractional handoff also contains LOCAL U.
+        if lower_name.endswith("archive.cif"):
+            return 4
         if lower_name.endswith("cartesian.cif2"):
             return 3
         if lower_name.endswith("fractional.cif1"):
             return 2
-        if lower_name.endswith("archive.cif"):
-            return 1
         return 0
 
     @classmethod
@@ -4287,11 +4290,16 @@ class MainWindow(QMainWindow):
             re.IGNORECASE,
         )
         live_name = f"{job_name}.latest_tonto.cif".lower()
+        periodic = self.program.currentData() in {"Crystal14", "CP2K"}
         result: list[Path] = []
         for path in self.option_path.parent.rglob("*"):
             if not path.is_file():
                 continue
             name = path.name
+            # An archive holds the ASU, not the user's molecular cluster.
+            # Never let it supersede a molecular fragment, even on a later tick.
+            if not periodic and name.lower().endswith(".archive.cif"):
+                continue
             if name.lower() == live_name or output_pattern.fullmatch(name):
                 result.append(path)
         return result
@@ -4318,6 +4326,34 @@ class MainWindow(QMainWindow):
                     changed.append((path, stamp))
             if not changed:
                 return
+
+            # Cycle files may be copied over several ticks. Once the periodic
+            # ASU is shown, consume late fragment copies from that cycle but
+            # never suppress the next numbered geometry or a new final result.
+            if self._latest_cif_stamp is not None:
+                shown = self._latest_cif_stamp[0]
+                cycle = self._cif_cycle_number(shown)
+                if cycle is not None and shown.name.lower().endswith(".archive.cif"):
+                    pending = []
+                    for path, stamp in changed:
+                        if (self._cif_cycle_number(path) is None
+                                and path.name.lower().endswith((".archive.cif", ".latest_tonto.cif"))
+                                and shown.is_file() and stamp[2] == self._cif_content_digest(shown)):
+                            self._cif_watch_baseline[path.resolve()] = stamp
+                            continue
+                        if path.name.lower().endswith((".cartesian.cif2", ".fractional.cif1")):
+                            n = self._cif_cycle_number(path)
+                            sibling = shown.with_name(f"{cycle}.{path.name}")
+                            if n == cycle or (
+                                n is None and sibling.is_file()
+                                and stamp[2] == self._cif_content_digest(sibling)
+                            ):
+                                self._cif_watch_baseline[path.resolve()] = stamp
+                                continue
+                        pending.append((path, stamp))
+                    changed = pending
+                    if not changed:
+                        return
 
             # A cluster runner now publishes immutable numbered snapshots.  If
             # several cycles arrive between timer ticks, consume the oldest
@@ -4347,12 +4383,16 @@ class MainWindow(QMainWindow):
                         str(item[0]),
                     ),
                 )
-                selected_digest = self._cif_content_digest(newest)
+                # Root aliases of the *other* formats of this same snapshot
+                # must not replace the ASU with the grown fragment next tick.
+                snapshot_digests = {
+                    self._cif_content_digest(path) for path, _ in considered
+                }
                 considered.extend(
                     item
                     for item in changed
                     if self._cif_cycle_number(item[0]) is None
-                    and item[1][2] == selected_digest
+                    and item[1][2] in snapshot_digests
                 )
             else:
                 considered = changed

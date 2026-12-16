@@ -39,11 +39,12 @@ _lamagoet_publish_latest_cif() {
 
     [[ -n "$server" && -n "$directory" ]] || return 0
     command -v scp >/dev/null 2>&1 || return 0
-    for candidate in \
-        "${JOBNAME}.cartesian.cif2" \
-        "${JOBNAME}.fractional.cif1" \
-        "${JOBNAME}.archive.cif"
-    do
+    # Molecular QC needs the full grown cluster. Only periodic QC uses the ASU.
+    local -a snapshots=("${JOBNAME}.cartesian.cif2" "${JOBNAME}.fractional.cif1")
+    case "${SCFCALCPROG:-}" in
+        Crystal14|CP2K) snapshots=("${JOBNAME}.archive.cif" "${snapshots[@]}") ;;
+    esac
+    for candidate in "${snapshots[@]}"; do
         [[ -s "$candidate" ]] || continue
         case "$candidate" in
             *.cartesian.cif2) suffix=cartesian.cif2 ;;
@@ -3173,6 +3174,17 @@ PROCESS_CIF(){
 	if [[ $POWDER_HAR == "false" ]]; then 
 		if [[ -n "${LAMAGOET_FIRST_FIT_CIF:-}" ]]; then
 			echo "       file_name= $LAMAGOET_FIRST_FIT_CIF" >> stdin
+		elif [[ "$J" -gt 0 && ( "$SCFCALCPROG" == "Crystal14" || "$SCFCALCPROG" == "CP2K" ) &&
+		        "${_joint_positive_har:-false}" != true ]]; then
+			# Read the same ASU used for the periodic QC input. The grown
+			# fragment can start with a different symmetry/lattice image.
+			# Joint jobs instead need their local-U fractional handoff.
+			local previous_asu="$J.tonto_cycle.$JOBNAME/$J.$JOBNAME.archive.cif"
+			if [[ ! -s "$previous_asu" ]]; then
+				echo "Missing previous periodic HAR asymmetric unit: $previous_asu" >&2
+				exit 2
+			fi
+			echo "       file_name= $previous_asu" >> stdin
 		elif [[ $J == 0 ]]; then
 			if [[ ( "$COMPLETESTRUCT" == "true" || "$EXPLICITMOL" == "true" ) && "$SCFCALCPROG" != "Tonto" ]]; then
 #      				echo "       file_name= $J.tonto_cycle.$JOBNAME/$J.$JOBNAME.cartesian.cif2" >> stdin

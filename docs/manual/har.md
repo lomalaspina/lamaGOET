@@ -275,6 +275,23 @@ final line.
 With Tonto selected, the equivalent wavefunction/fit loop is performed inside
 Tonto. lamaGOET still writes and preserves the complete input and result set.
 
+### Which CIF carries the geometry between cycles?
+
+For molecular HAR, keep the **whole calculation fragment**. The
+`.fractional.cif1` and `.cartesian.cif2` files include the generated neighbours
+in the user's selected cluster. The latter preserves the Cartesian geometry
+used for the final external molecular wavefunction. Do not substitute
+`.archive.cif`: it contains the independent sites only. A symmetry mate
+translated by a unit cell is crystallographically equivalent but may be a
+different neighbour in a finite calculation.
+
+For ordinary periodic HAR with **CRYSTAL23 or CP2K**, subsequent fits read
+the previous cycle's `.archive.cif` to keep the original choice of asymmetric
+unit, labels and tensor orientations. This does not wrap coordinates into
+the unit cell or change an existing result. A model with a separate local
+Gaussian displacement tensor must continue from its matching local tensor
+and model state, not from the total displacement tensor in a reporting CIF.
+
 ## Preparing a meaningful fragment
 
 If the asymmetric unit cuts through a molecule, select **Complete molecule(s)

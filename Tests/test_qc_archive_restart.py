@@ -262,6 +262,8 @@ printf 'following-scf-cycle %s\\n' "$I"
 }}
 next_scf_entry
 test ! -e "$I.Crystal14.cycle.$JOBNAME" || exit 8
+mkdir "$J.tonto_cycle.$JOBNAME"
+printf 'data_previous_asu\n' > "$J.tonto_cycle.$JOBNAME/$J.$JOBNAME.archive.cif"
 PROCESS_CIF
 J=$((J+1))
 printf 'following-tonto-cycle %s\\n' "$J"
@@ -276,7 +278,9 @@ printf 'following-tonto-cycle %s\\n' "$J"
             self.assertIn(f'following-scf-cycle {number}',p.stdout)
             self.assertIn(f'following-tonto-cycle {number+1}',p.stdout)
             self.assertIn('0.tonto_cycle.old/0.old.fractional.cif1',(self.source/'stdin').read_text())
-            self.assertIn(f'{number}.tonto_cycle.old/{number}.old.fractional.cif1',(self.source/'stdin').read_text())
+            self.assertIn(f'{number}.tonto_cycle.old/{number}.old.archive.cif',(self.source/'stdin').read_text())
+            (self.source/f'{number}.tonto_cycle.old/{number}.old.archive.cif').unlink()
+            (self.source/f'{number}.tonto_cycle.old').rmdir()
             self.assertEqual((self.source/'old.GRED').read_bytes(),self.gred)
             receipts=list((self.source/'.lamagoet_qc_reuse').glob('*/qc-reuse.json'))
             self.assertEqual(len(receipts),index+1)
@@ -379,6 +383,79 @@ printf '%s %s %s\\n' "$?" "$I" "$J"
 '''
             p=subprocess.run(['bash','-c',script],cwd=self.source,text=True,capture_output=True)
             self.assertEqual(p.stdout.strip(),'1 1 0');self.assertNotIn('unexpected-call',p.stderr)
+
+    def test_cycle_geometry_respects_qc_scope(self):
+        """Run the actual CIF selectors, not any QC executable."""
+        periodic = {'Crystal14', 'CP2K'}
+        molecular = {'Tonto', 'Gaussian', 'Orca', 'OCC', 'elmodb', 'optgaussian', 'optorca'}
+        prefix = '2.tonto_cycle.sample/2.sample.'
+        (self.dest / '2.tonto_cycle.sample').mkdir()
+        for suffix in ('fractional.cif1', 'cartesian.cif2', 'archive.cif'):
+            (self.dest / (prefix + suffix)).write_text('data_' + suffix)
+            (self.dest / ('sample.' + suffix)).write_text('data_' + suffix)
+        for runner in RUNNERS:
+            text = runner.read_text()
+            definitions = '\n'.join(name+'(){\n'+function_body(text, name)
+                                    for name in ('PROCESS_CIF', 'PROCESS_FINAL_REFINED_CIF',
+                                                 '_lamagoet_publish_latest_cif'))
+            script = definitions + r'''
+unset LAMAGOET_FIRST_FIT_CIF
+JOBNAME=sample J=2 POWDER_HAR=false COMPLETESTRUCT=true EXPLICITMOL=true
+LAMAGOET_LIVE_CIF_DIRECTORY=/fake LAMAGOET_LIVE_CIF_SERVER=fake
+SCFCALCPROG=$1 _joint_positive_har=$2
+scp() { printf '%s\n' "$8"; }
+PROCESS_CIF
+PROCESS_FINAL_REFINED_CIF
+_lamagoet_publish_latest_cif
+'''
+            for program in sorted(periodic | molecular):
+                for joint in ('true','false'):
+                    with self.subTest(runner=runner.name, program=program, joint=joint):
+                        result = subprocess.run(['bash','-c',script,'test',program,joint],
+                                                cwd=self.dest,text=True,capture_output=True)
+                        self.assertEqual(result.returncode,0,result.stderr)
+                        fit = 'archive.cif' if program in periodic and joint=='false' else 'fractional.cif1'
+                        final = 'cartesian.cif2' if program in {'Gaussian','Orca','OCC','elmodb'} else fit
+                        stdin = self.dest/'stdin'
+                        paths = [line.split()[-1] for line in stdin.read_text().splitlines()
+                                 if 'file_name=' in line]
+                        stdin.unlink()
+                        self.assertEqual(paths,[prefix + fit, prefix + final])
+                        published = 'archive.cif' if program in periodic else 'cartesian.cif2'
+                        self.assertEqual(result.stdout.splitlines(), ['sample.' + published]*2)
+
+    def test_no_cross_scope_fallback(self):
+        # A missing periodic archive must not be replaced by a generated
+        # fragment, and a missing molecular fragment must not publish an ASU.
+        folder=self.dest/'3.tonto_cycle.demo'
+        folder.mkdir()
+        (folder/'3.demo.fractional.cif1').write_text('data_fragment')
+        (self.dest/'demo.archive.cif').write_text('data_asu')
+        for runner in RUNNERS:
+            text=runner.read_text()
+            defs='\n'.join(name+'(){\n'+function_body(text,name)
+                           for name in ('PROCESS_CIF','_lamagoet_publish_latest_cif'))
+            script=defs+'''
+unset LAMAGOET_FIRST_FIT_CIF
+JOBNAME=demo J=3 POWDER_HAR=false SCFCALCPROG=$1
+LAMAGOET_LIVE_CIF_DIRECTORY=/fake LAMAGOET_LIVE_CIF_SERVER=fake
+scp() { echo unexpected; }
+_lamagoet_publish_latest_cif
+PROCESS_CIF
+'''
+            for program in ('Gaussian','Crystal14','CP2K'):
+                result=subprocess.run(['bash','-c',script,'test',program],
+                                      cwd=self.dest,text=True,capture_output=True)
+                inp=self.dest/'stdin'
+                if program=='Gaussian':
+                    self.assertEqual(result.returncode,0,result.stderr)
+                    self.assertNotIn('unexpected',result.stdout)
+                    self.assertIn('3.demo.fractional.cif1',inp.read_text())
+                else:
+                    self.assertEqual(result.returncode,2,result.stderr)
+                    self.assertIn('Missing previous periodic HAR asymmetric unit',result.stderr)
+                    self.assertNotIn('file_name=',inp.read_text())
+                inp.unlink()
 
     def test_first_fit_uses_selected_initial_cif_not_stale_cycle(self):
         for runner in RUNNERS:
