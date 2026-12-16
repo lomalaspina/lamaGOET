@@ -12,6 +12,8 @@ from lamagoet_qt.options_schema import complete_job_options
 
 def settings(model, **kwargs):
     return complete_job_options(dict(
+        # These tests exercise the standalone IAM driver, not the default HAR loop.
+        IAMTONTO="true", ONLYIAMTONTO="true",
         CURVED_MODEL=model, CURVED_TARGET="C1", LISSAJOUS_TARGET="C1", POSITIVE_TARGET="C1",
         CURVED_LOCAL_U_CONFIRMED="true", TONTO="/bin/true",
         CIF=str(Path(__file__).parent / "inputs/calc.cif"), HKL="test.hkl",
@@ -23,8 +25,17 @@ def settings(model, **kwargs):
 class ObservationControls(unittest.TestCase):
     models = ("free_surface", "lissajous", "shared_u_mixture", "independent_overtone")
 
+    def test_default_har_cannot_be_sent_to_standalone_iam_driver(self):
+        for model in self.models:
+            with self.subTest(model=model):
+                options = settings(model, IAMTONTO="false", ONLYIAMTONTO="false")
+                self.assertEqual(options["CURVED_ELECTRONIC_SOURCE"], "current_har")
+                with self.assertRaisesRegex(ValueError, "ordinary QC loop"):
+                    make_stdin(options)
+
     def test_target_matrix(self):
         for model in self.models:
+            self.assertEqual(settings(model)["CURVED_ELECTRONIC_SOURCE"], "iam")
             for target, weights in (("f", "sigma"), ("f2", "sigma"), ("f2", "shelxl")):
                 for exti in ("yes", "no"):
                     o = settings(model, TONTO_REFINEMENT_TARGET=target,
