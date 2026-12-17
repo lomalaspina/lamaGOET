@@ -1036,8 +1036,9 @@ def main() -> int:
             crystal_layout.indexOf(crystal_window.crystal_density_interface_row)
             == 3
         )
-        assert crystal_layout.indexOf(crystal_window.crystal_ldremo_row) == 4
-        assert crystal_layout.indexOf(crystal_window.crystal_advanced_fields) == 5
+        assert crystal_layout.indexOf(crystal_window.crystal_check_kred) == 4
+        assert crystal_layout.indexOf(crystal_window.crystal_ldremo_row) == 5
+        assert crystal_layout.indexOf(crystal_window.crystal_advanced_fields) == 6
         assert crystal_window.crystal_group.isAncestorOf(
             crystal_window.max_xtal_cycles
         )
@@ -1059,6 +1060,7 @@ def main() -> int:
             is crystal_window.crystal_tolerances_row
         )
         assert crystal_window.crystal_density_interface.currentData() == "xml"
+        assert not crystal_window.crystal_check_kred.isEnabled()
         assert crystal_window.crystal_ldremo.text() == "4"
         assert (
             crystal_window.use_hm_symbol.parent()
@@ -1125,6 +1127,8 @@ def main() -> int:
         )
         assert crystal_window.crystal_tonto_basis.isHidden()
         native_crystal_values = crystal_window._current_values()
+        assert crystal_window.crystal_check_kred.isEnabled()
+        assert native_crystal_values["CRYSTAL_CHECK_KRED"] == "false"
         assert (
             native_crystal_values["LAMAGOET_CRYSTAL_DENSITY_INTERFACE"]
             == "gred"

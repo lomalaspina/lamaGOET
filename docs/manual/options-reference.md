@@ -370,6 +370,7 @@ implements the algorithms introduced by [Levenberg
 | `ILASIZE` | *(empty)* | optional Crystal ILA dimension |
 | `SUPERCON` | `false` | enable supported Crystal SUPERCON path |
 | `LAMAGOET_CRYSTAL_DENSITY_INTERFACE` | `gred` | native `gred` or legacy `xml` density interface |
+| `CRYSTAL_CHECK_KRED` | `false` | Advanced HAR → Crystal23, native GRED only. [Verify each spin channel with KRED](har.md#optional-kred-verification-for-crystal23-har) before each fit. Checked reuse requires a matching GRED and KRED from the same cycle. |
 | `CRYSTAL_TONTO_BASIS_NAME` | *(empty)* | exact matching Tonto basis for legacy XML + Crystal `GEN` |
 
 ## CP2K periodic HAR
