@@ -1,8 +1,8 @@
 """Lossless, verified gzip archives for CRYSTAL interchange files.
 
-The runner copies to an archive and retains its working input. Offline cleanup
-may explicitly remove a source only after the gzip round trip is verified.
-Existing destinations are never overwritten; identical archives are reusable.
+Keep working densities until every consumer has finished. A completed log
+or an offline file may be removed after the gzip round trip is verified.
+Numbered archives are immutable. Only the rolling JOBNAME.outp.gz is replaced.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from pathlib import Path
 import shutil
 import stat
 import tempfile
+import zlib
 
 
 def _signature(value):
@@ -40,17 +41,31 @@ def _regular(path):
     return value
 
 
-def archive_file(source, destination, *, remove_source=False):
+def archive_file(source, destination, *, remove_source=False, latest_outp=False):
     source, destination = Path(source), Path(destination)
     before = _regular(source)
+    if latest_outp:
+        if (source.suffix != '.outp' or not before.st_size or
+                destination != source.with_name(source.name + '.gz')):
+            raise ValueError("Expected nonempty JOBNAME.outp and adjacent JOBNAME.outp.gz")
+        remove_source = True
     if remove_source and before.st_nlink != 1:
         raise ValueError(f"Refusing to remove a multiply linked source: {source}")
     if source.absolute() == destination.absolute():
         raise ValueError("Source and archive must differ")
-    if not destination.parent.is_dir():
-        raise ValueError("Archive directory must already exist")
+    if not destination.parent.is_dir() or (remove_source and destination.parent.is_symlink()):
+        raise ValueError("Invalid archive directory")
     temporary = None
     existing = destination.exists() or destination.is_symlink()
+    previous = None
+    if latest_outp and existing:
+        previous = _regular(destination)
+        if previous.st_nlink != 1:
+            raise ValueError("Refusing to replace a multiply linked log")
+        with gzip.open(destination, 'rb') as old_log:
+            if not old_log.read(1):
+                raise ValueError("Unexpected empty previous properties log")
+        existing = False  # Always verify a new gzip before rotating the log.
     try:
         with source.open('rb') as original:
             if _signature(os.fstat(original.fileno())) != _signature(before):
@@ -93,13 +108,21 @@ def archive_file(source, destination, *, remove_source=False):
         if temporary:
             os.chmod(temporary, stat.S_IMODE(before.st_mode))
             os.utime(temporary, ns=(before.st_atime_ns, before.st_mtime_ns))
-            # Atomic no-clobber publication, even if another writer arrives.
-            os.link(temporary, destination)
-            os.unlink(temporary)
+            if previous is None:
+                # Atomic no-clobber publication, even if another writer arrives.
+                os.link(temporary, destination)
+                os.unlink(temporary)
+            else:
+                if _signature(_regular(destination)) != _signature(previous):
+                    raise ValueError("Previous properties log changed while archiving")
+                os.replace(temporary, destination)
             temporary = None
         if remove_source:
-            # Caller must also exclude active jobs; this is a stability check,
-            # not a way of making live calculation inputs safe to remove.
+            # Verify the published name still identifies the file we checked.
+            published = _regular(destination)
+            if ((published.st_dev, published.st_ino, published.st_size) !=
+                    (archived_before.st_dev, archived_before.st_ino, archived_before.st_size)):
+                raise ValueError("Archive changed before source removal")
             if _signature(_regular(source)) != _signature(before):
                 raise ValueError("Source changed before removal")
             source.unlink()
@@ -111,21 +134,66 @@ def archive_file(source, destination, *, remove_source=False):
             Path(temporary).unlink(missing_ok=True)
 
 
+def finish_cycle(job, prefix):
+    """Retire only this runner's final GRED/KRED, never a whole directory.
+
+    Re-read the published backups and check the whole set before unlinking
+    either member. A missing archive must not be created from a stale input.
+    """
+    job, prefix = Path(job), Path(prefix)
+    if prefix.parent.is_symlink() or not prefix.parent.is_dir():
+        raise ValueError("Invalid cycle directory")
+    pending = []
+    for ext in ('GRED', 'KRED'):
+        source = job.with_name(f'{job.name}.{ext}')
+        destination = prefix.with_name(f'{prefix.name}.{ext}.gz')
+        if not source.exists() and not source.is_symlink():
+            if destination.exists() or destination.is_symlink():
+                raise ValueError(f"Missing working copy: {source}")
+            continue
+        before = _regular(source)
+        if before.st_nlink != 1 or not before.st_size:
+            raise ValueError(f"Unsafe working copy: {source}")
+        packed = _regular(destination)
+        with source.open('rb') as original, gzip.open(destination, 'rb') as restored:
+            if _digest(original) != _digest(restored):
+                raise ValueError(f"Archive does not reproduce working copy: {source}")
+        pending.append((source, _signature(before), destination, _signature(packed)))
+    for src, original, dest, packed in pending:
+        if _signature(_regular(src)) != original or _signature(_regular(dest)) != packed:
+            raise ValueError("Working copy or archive changed during verification")
+    for src, original, dest, packed in pending:
+        if _signature(_regular(src)) != original or _signature(_regular(dest)) != packed:
+            raise ValueError("Working copy or archive changed before removal")
+        src.unlink()
+    return dict(archived=[str(item[2]) for item in pending])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('destination', type=Path)
-    parser.add_argument('--remove-source', action='store_true',
-                        help='Offline only: remove original after verified round trip')
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument('--remove-source', action='store_true',
+                        help='Remove an inactive original after verified round trip')
+    action.add_argument('--finish-cycle', action='store_true',
+                        help='Runner only: verify existing backups at destination prefix and retire working densities')
+    action.add_argument('--latest-outp', action='store_true',
+                        help='Replace only the rolling JOBNAME.outp.gz after verification and retire JOBNAME.outp')
     parser.add_argument('--quiet', action='store_true',
                         help='Suppress successful JSON output; errors remain visible')
     args = parser.parse_args()
     try:
-        result = archive_file(args.source, args.destination, remove_source=args.remove_source)
+        if args.finish_cycle:
+            result = finish_cycle(args.source, args.destination)
+        else:
+            result = archive_file(args.source, args.destination, remove_source=args.remove_source,
+                                  latest_outp=args.latest_outp)
         if not args.quiet:
             print(json.dumps(result))
-    except (OSError, ValueError, EOFError) as error:
-        parser.exit(2, f'CRYSTAL archive failed; original retained: {error}\n')
+    except (OSError, ValueError, EOFError, zlib.error) as error:
+        message = 'check retained files' if args.finish_cycle else 'original retained'
+        parser.exit(2, f'CRYSTAL archive failed; {message}: {error}\n')
 
 
 if __name__ == '__main__':

@@ -109,12 +109,24 @@ retention is enabled. Absence of KRED is normal when that properties
 calculation did not request or produce it; archiving does not request a new
 eigenvector calculation or change the selected GRED/XML import route.
 
+The properties listing is different: only the **latest successful**
+`JOBNAME.outp.gz` is kept in the working directory. It is not copied into
+each cycle. For example, read it with `gzip -dc sample.outp.gz | less`.
+The SCF output `I.JOBNAME.out` remains a separate, plain file in each cycle.
+The full properties listing is not used to restore a completed SCF.
+
 Each gzip is written to a temporary file and read back to verify its exact
-uncompressed SHA-256 and byte count before publication. An existing identical
-archive can be reused; a different or corrupt archive is never overwritten.
-Failure stops the runner instead of leaving a partial file labelled as a
-completed archive. The current working GRED/KRED remain uncompressed for
-Tonto and restart operations. These are lossless gzip files, not ZIP bundles.
+uncompressed SHA-256 and byte count before publication. A numbered archive
+is never overwritten. The rolling log changes only when its replacement
+has passed verification. A failed compression stops the runner and leaves
+the source available for diagnosis.
+
+Tonto reads uncompressed working GRED/KRED during the job, including final
+maps and requested exports. At successful completion the runner rechecks
+the available pair against the numbered archives before removing those
+working copies. If verification fails, inspect the reported files before
+restarting. Reusing a previous archive alone does not trigger cleanup.
+These are lossless gzip files, not ZIP bundles.
 
 For an **offline** historical file, the optional command below verifies the
 archive before removing the uncompressed original. Do not use it on a running

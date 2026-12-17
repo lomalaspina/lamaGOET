@@ -1,4 +1,5 @@
 """Job-named publication: exercise real shell helper without running CRYSTAL."""
+import gzip
 from pathlib import Path
 import subprocess
 import tempfile
@@ -57,6 +58,8 @@ class DensityNamesTest(unittest.TestCase):
                 with self.subTest(name=name,n=n,mode=mode),tempfile.TemporaryDirectory() as td:
                     root=Path(td)
                     job='test-job'
+                    previous = root/f'{job}.outp.gz'
+                    previous.write_bytes(gzip.compress(b'previous success'))
                     for suffix in ('f9','f98','out'):
                         (root/f'{job}.{suffix}').write_text('original')
                     (root/'GenerateXML.d3').write_text('legacy')
@@ -96,7 +99,10 @@ JOBNAME=test-job
 SCFCALC_BIN=./runcry23
 CRYSTAL_DENSITY_ARTIFACT_READY() {{ [[ -s "$JOBNAME.GRED" ]]; }}
 CRYSTAL_GRED_IMPORT_SUPPORTED() {{ return 0; }}
-'''+block
+'''+block+'''
+[[ -s "$JOBNAME.outp" && -s "$JOBNAME.GRED" ]] || exit 42
+_lamagoet_archive_properties_log "$JOBNAME" "2.Crystal14.cycle.$JOBNAME/2.$JOBNAME"
+'''
                     p=subprocess.run(['bash','-c',cmd],cwd=root,capture_output=True,text=True)
                     self.assertEqual((root/'GenerateXML_dat.GRED').read_text(),'old')
                     self.assertEqual((root/'GenerateXML.d3').read_text(),'legacy')
@@ -107,12 +113,15 @@ CRYSTAL_GRED_IMPORT_SUPPORTED() {{ return 0; }}
                     if mode=='fail':
                         self.assertNotEqual(p.returncode,0)
                         self.assertFalse((root/f'{job}.GRED').exists())
+                        self.assertEqual(gzip.decompress(previous.read_bytes()),b'previous success')
+                        self.assertTrue(list((root/'.lamagoet_crystal_mpi').glob('*/test-job.outp')))
                         continue
                     self.assertEqual(p.returncode,0,p.stderr)
                     self.assertEqual((root/f'{job}.GRED').read_text(),'fresh\n')
                     self.assertEqual((root/f'{job}.XML').read_text(),'xml\n')
                     self.assertEqual((root/f'{job}.KRED').exists(),n==2)
-                    self.assertEqual((root/f'{job}.outp').read_text(),'properties\n')
+                    self.assertFalse((root/f'{job}.outp').exists())
+                    self.assertEqual(gzip.decompress(previous.read_bytes()),b'properties\n')
                     self.assertIn('properties-wrapper',(root/'.lamagoet_crystal_mpi'/f'{job}.properties-wrapper.log').read_text())
 
 if __name__=='__main__': unittest.main()

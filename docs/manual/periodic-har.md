@@ -53,8 +53,10 @@ Otherwise lamaGOET creates a deck containing `CRYAPI_OUT`. Periodic XCW writes
 its own `NEWK` and `CRYAPI_OUT` deck and archives it as `JOBNAME.d3`.
 
 Each properties attempt runs in its own directory under
-`.lamagoet_crystal_mpi/`. On success the runner publishes `JOBNAME.outp` in
-the working directory. The launcher log is
+`.lamagoet_crystal_mpi/`. After checking the current properties output,
+the runner keeps **one** verified `JOBNAME.outp.gz` in the working directory.
+This replaces the previous successful listing, not the SCF output. There
+is no per-cycle copy of the properties log. The launcher log is
 `.lamagoet_crystal_mpi/JOBNAME.properties-wrapper.log`. Properties outputs
 cannot replace the SCF's `JOBNAME.out`, `JOBNAME.f9` or `JOBNAME.f98`.
 If an attempt fails, check the directory reported in the terminal. Older
@@ -62,6 +64,8 @@ files are not renamed or removed.
 
 Each cycle retains verified compressed `I.JOBNAME.GRED.gz`,
 `I.JOBNAME.KRED.gz` and/or `I.JOBNAME.XML.gz`, according to what was produced.
+The working GRED/KRED remain readable through the last map and export.
+See [archive verification and cleanup](outputs.md#crystal-density-archives-and-disk-space).
 Successful gzip operations no longer print JSON records in the terminal;
 verification and failure messages are unchanged. Previously archived files are
 not renamed by this update. Completed-calculation reuse and its Yes/No prompt

@@ -2725,6 +2725,8 @@ TONTO_TO_GAUSSIAN(){
 
 TONTO_TO_CRYSTAL(){
 	local kred_inputs=""
+	local _lamagoet_current_outp=""
+	_lamagoet_density_prefix=
 	if [[ "${CRYSTAL_CHECK_KRED:-false}" == true ]]; then
 		if ! CRYSTAL_GRED_IMPORT_SUPPORTED || [[ -n "${QC_REUSE_DIRECTORY:-}" || "${XCWONLY:-false}" == true || "${XWR:-false}" == true ]]; then
 			echo 'ERROR: HAR KRED checks require normal GRED HAR. Use automatic archive detection for a saved GRED/KRED pair.' >&2
@@ -2992,7 +2994,8 @@ TONTO_TO_CRYSTAL(){
 		else
 			rm -f ${JOBNAME}.XML
 		fi
-	cp $JOBNAME.out  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out
+	cp "$JOBNAME.out" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out" || exit 1
+	_lamagoet_archive_properties_log "$JOBNAME" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME" || exit 1
 }
 
 GET_FREQ(){
@@ -4014,6 +4017,7 @@ PERIODIC_XCW(){
 		echo ""
 		awk '/^Residual density data/{show=1} show{print} /^Wall-clock time taken for job/{show=0}' stdout
 	} >> "$JOBNAME.lst"
+	_lamagoet_finish_crystal_density || return 1
 }
 
 
@@ -5158,6 +5162,10 @@ run_script(){
         		        	done
 					GET_RESIDUALS || exit 1
 					APPEND_FINAL_RESIDUAL_SUMMARY
+					if [[ "$SCFCALCPROG" == Crystal14 && "${HAR_WAVEFUNCTION_STALLED:-false}" != true &&
+					      "$J" -lt "$MAXCYCLE" && "${XWR:-false}" != true ]]; then
+						_lamagoet_finish_crystal_density || exit 1
+					fi
                                  fi
                         fi
 		fi

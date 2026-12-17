@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from lamagoet_tools import crystal_archive as archive
-from test_runner_regressions import RUNNERS
+from test_runner_regressions import RUNNERS, function_body
 
 
 class CrystalArchiveTest(unittest.TestCase):
@@ -118,21 +118,158 @@ class CrystalArchiveTest(unittest.TestCase):
         for runner in RUNNERS:
             source = runner.read_text()
             begin = source.index('\t\tif [[ -s ${JOBNAME}.GRED ]]; then')
-            end = source.index('\n\tcp $JOBNAME.out', begin)
+            end = source.index('\n}', begin)
             block = source[begin:end]
             self.assertIn('${JOBNAME}.KRED', block)
             dest = self.root/'1.Crystal14.cycle.test'
             dest.mkdir(exist_ok=True)
-            for ext in ('GRED', 'KRED', 'XML'):
+            for ext in ('GRED', 'KRED', 'XML', 'outp', 'out'):
                 (self.root/('test.'+ext)).write_bytes(ext.encode()*20)
-            script = f'source "{repo}/lamagoet_shell_env.sh"\nI=1; SCFCALCPROG=Crystal14; JOBNAME=test\nCRYSTAL_XML_RETENTION_ENABLED() {{ return 0; }}\n'+block
+            script = f'source "{repo}/lamagoet_shell_env.sh"\nI=1; SCFCALCPROG=Crystal14; JOBNAME=test\nCRYSTAL_XML_RETENTION_ENABLED() {{ return 0; }}\n_lamagoet_current_outp=test.outp\n'+block
+            script += '\n[[ -s test.GRED && -s test.KRED && ! -e test.outp ]] || exit 42\n_lamagoet_finish_crystal_density'
             p = subprocess.run(['bash','-c',script],cwd=self.root,capture_output=True,text=True)
             self.assertEqual(p.returncode,0,p.stderr)
+            self.assertEqual(gzip.decompress((self.root/'test.outp.gz').read_bytes()), b'outp'*20)
+            self.assertFalse(list(dest.glob('*.outp*')))
             for ext in ('GRED','KRED','XML'):
                 self.assertEqual(gzip.decompress((dest/f'1.test.{ext}.gz').read_bytes()),ext.encode()*20)
+            for ext in ('GRED','KRED','outp'):
+                self.assertFalse((self.root/f'test.{ext}').exists())
+            self.assertEqual((dest/'1.test.out').read_bytes(), b'out'*20)
+            self.assertEqual((self.root/'test.out').read_bytes(), b'out'*20)
+            (self.root/'test.GRED').write_bytes(b'fresh')
             p = subprocess.run(['bash','-c','_lamagoet_gzip_verified(){ return 2; }; I=1; SCFCALCPROG=Crystal14; JOBNAME=test\n'+block],cwd=self.root,capture_output=True,text=True)
             self.assertEqual(p.returncode,1)
+            self.assertEqual((self.root/'test.GRED').read_bytes(), b'fresh')
             self.assertEqual(source.count('_lamagoet_gzip_verified ${JOBNAME}.KRED'),2)
+
+    def test_finish_checks_both_backups_before_removing_anything(self):
+        job = self.root/'run'
+        prefix = self.root/'1.run'
+        raw = [self.root/f'run.{e}' for e in ('GRED','KRED')]
+        saved = [self.root/f'1.run.{e}.gz' for e in ('GRED','KRED')]
+        for i, (src, dest) in enumerate(zip(raw, saved)):
+            src.write_bytes(b'working'+bytes([i]))
+            archive.archive_file(src, dest)
+        valid = saved[1].read_bytes()
+        saved[1].unlink()
+        for invalid in (None, valid[:-3], gzip.compress(b'wrong cycle')):
+            if invalid is not None:
+                saved[1].write_bytes(invalid)
+            with self.assertRaises((OSError, ValueError, EOFError)):
+                archive.finish_cycle(job, prefix)
+            self.assertTrue(all(src.exists() for src in raw))
+        saved[1].write_bytes(valid)
+        hardlink = self.root/'another-job'
+        os.link(raw[1], hardlink)
+        with self.assertRaises(ValueError):
+            archive.finish_cycle(job, prefix)
+        self.assertTrue(all(src.exists() for src in raw))
+        hardlink.unlink()
+        archive.finish_cycle(job, prefix)
+        self.assertTrue(all(not src.exists() for src in raw))
+        self.assertTrue(all(dest.exists() for dest in saved))
+
+    def test_gred_only_and_unrelated_previous_outp_are_safe(self):
+        repo = Path(__file__).resolve().parents[1]
+        (self.root/'test.GRED').write_bytes(b'current')
+        (self.root/'test.outp').write_bytes(b'previous')
+        folder = self.root/'2.Crystal14.cycle.test'
+        folder.mkdir()
+        archive.archive_file(self.root/'test.GRED', folder/'2.test.GRED.gz')
+        script = f'''source "{repo}/lamagoet_shell_env.sh"
+JOBNAME=test
+_lamagoet_finish_crystal_density || exit 2
+[[ -s test.GRED ]] || exit 3
+_lamagoet_archive_properties_log test 2.Crystal14.cycle.test/2.test || exit 4
+_lamagoet_finish_crystal_density || exit 5
+_lamagoet_finish_crystal_density'''
+        p = subprocess.run(['bash','-c',script],cwd=self.root,capture_output=True,text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertFalse((self.root/'test.GRED').exists())
+        self.assertFalse((self.root/'test.outp.gz').exists())
+        self.assertEqual((self.root/'test.outp').read_bytes(), b'previous')
+
+    def test_working_copies_live_until_successful_final_consumers(self):
+        repo = Path(__file__).resolve().parents[1]
+        for runner in RUNNERS:
+            source = runner.read_text()
+            residuals = function_body(source, 'GET_RESIDUALS')
+            for command in ('EXPORT_FINAL_PERIODIC_WAVEFUNCTION', 'EXPORT_FINAL_FINITE_WAVEFUNCTION'):
+                self.assertIn(command + ' || return 1', residuals)
+            xcw = function_body(source, 'PERIODIC_XCW')
+            self.assertLess(xcw.index('EXPORT_FINAL_PERIODIC_WAVEFUNCTION xcw'),
+                            xcw.index('_lamagoet_finish_crystal_density'))
+            finish = source.index('_lamagoet_finish_crystal_density || exit 1')
+            start = source.rindex('GET_RESIDUALS || exit 1', 0, finish)
+            end = source.index('\n', source.index('\n', finish)+1)
+            block = source[start:end]
+            for mode in ('success', 'stalled', 'failed', 'limit', 'xwr'):
+                with self.subTest(runner=runner.name, mode=mode), tempfile.TemporaryDirectory() as td:
+                    root = Path(td)
+                    folder = root/'3.Crystal14.cycle.test'
+                    folder.mkdir()
+                    for ext in ('GRED','KRED'):
+                        (root/f'test.{ext}').write_bytes(ext.encode())
+                        (folder/f'3.test.{ext}.gz').write_bytes(gzip.compress(ext.encode()))
+                    script = f'''source "{repo}/lamagoet_shell_env.sh"
+JOBNAME=test; SCFCALCPROG=Crystal14; J=4; MAXCYCLE=10
+HAR_WAVEFUNCTION_STALLED=false; XWR=false
+_lamagoet_density_prefix=3.Crystal14.cycle.test/3.test
+case {mode} in
+    stalled) HAR_WAVEFUNCTION_STALLED=true ;;
+    limit) J=10 ;;
+    xwr) XWR=true ;;
+esac
+GET_RESIDUALS() {{ [[ -s test.GRED && -s test.KRED && {mode} != failed ]]; }}
+APPEND_FINAL_RESIDUAL_SUMMARY() {{ [[ -s test.GRED && -s test.KRED ]] || exit 7; }}
+'''+block
+                    p = subprocess.run(['bash','-c',script],cwd=root,capture_output=True,text=True)
+                    self.assertEqual(p.returncode, int(mode=='failed'), p.stderr)
+                    for ext in ('GRED','KRED'):
+                        self.assertEqual((root/f'test.{ext}').exists(), mode!='success')
+                        self.assertTrue((folder/f'3.test.{ext}.gz').exists())
+
+    def test_rolling_properties_log_is_atomic_and_log_only(self):
+        log = self.root/'job.outp'
+        current = self.root/'job.outp.gz'
+        log.write_bytes(b'first cycle')
+        archive.archive_file(log, current, latest_outp=True)
+        self.assertFalse(log.exists())
+        previous = current.read_bytes()
+        log.write_bytes(b'next cycle')
+        with patch.object(archive.os, 'replace', side_effect=OSError('test rotation failure')):
+            with self.assertRaises(OSError):
+                archive.archive_file(log, current, latest_outp=True)
+        self.assertEqual(previous, current.read_bytes())
+        self.assertEqual(log.read_bytes(), b'next cycle')
+        self.assertFalse(list(self.root.glob('*.partial')))
+        with self.assertRaises(ValueError):
+            archive.archive_file(self.source, self.destination, latest_outp=True)
+        with self.assertRaises(ValueError):
+            archive.archive_file(log, self.root/'unrelated.outp.gz', latest_outp=True)
+        archive.archive_file(log, current, latest_outp=True)
+        self.assertFalse(log.exists())
+        self.assertEqual(gzip.decompress(current.read_bytes()), b'next cycle')
+        self.assertEqual(list(self.root.glob('*.outp*')), [current])
+
+    def test_log_rejects_conflicts_and_changes(self):
+        log, current = self.root/'job.outp', self.root/'job.outp.gz'
+        log.write_bytes(b'next cycle')
+        current.write_bytes(b'not our gzip')
+        with self.assertRaises(OSError):
+            archive.archive_file(log, current, latest_outp=True)
+        self.assertEqual(current.read_bytes(), b'not our gzip')
+        current.write_bytes(gzip.compress(b'previous'))
+        digest = archive._digest
+        def raced(stream):
+            current.write_bytes(gzip.compress(b'other job'))
+            return digest(stream)
+        with patch.object(archive, '_digest', side_effect=raced):
+            with self.assertRaisesRegex(ValueError, 'Previous properties log changed'):
+                archive.archive_file(log, current, latest_outp=True)
+        self.assertEqual(gzip.decompress(current.read_bytes()), b'other job')
+        self.assertEqual(log.read_bytes(), b'next cycle')
 
 
 if __name__ == '__main__':

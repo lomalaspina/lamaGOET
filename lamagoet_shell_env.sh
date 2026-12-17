@@ -130,7 +130,7 @@ if [ "$REALPATH" != "realpath" ]; then realpath() { command "$REALPATH" "$@"; };
 # Case conversion.
 #
 
-# Archive copies, not the working files consumed by Tonto/restart machinery.
+# Keep working densities until the final fit, maps and exports are done.
 # A failed/partial gzip must not masquerade as a saved scientific checkpoint.
 _lamagoet_gzip_verified() {
     local python_command
@@ -140,7 +140,29 @@ _lamagoet_gzip_verified() {
         python_command=$(command -v python3) || return 2
     fi
     PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" \
-        "$python_command" -m lamagoet_tools.crystal_archive --quiet "$1" "$2"
+        "$python_command" -m lamagoet_tools.crystal_archive --quiet "$@"
+}
+
+# Scope these variables to the current runner; archive reuse is not a new
+# properties calculation. In particular never pick up a previous .outp.
+_lamagoet_density_prefix=
+_lamagoet_current_outp=
+_lamagoet_archive_properties_log() {
+    local job=$1 prefix=$2
+    if [[ -n "${_lamagoet_current_outp:-}" ]]; then
+        [[ "$_lamagoet_current_outp" == "$job.outp" && -s "$job.outp" ]] || return 2
+        _lamagoet_gzip_verified "$job.outp" "$job.outp.gz" --latest-outp || return 2
+        _lamagoet_current_outp=
+    fi
+    _lamagoet_density_prefix=$prefix
+}
+
+_lamagoet_finish_crystal_density() {
+    [[ -n "${_lamagoet_density_prefix:-}" ]] || return 0
+    local cycle=${_lamagoet_density_prefix%%.*}
+    [[ "$cycle" =~ ^[0-9]+$ && "$_lamagoet_density_prefix" == "$cycle.Crystal14.cycle.$JOBNAME/$cycle.$JOBNAME" ]] || return 2
+    _lamagoet_gzip_verified "$JOBNAME" "$_lamagoet_density_prefix" --finish-cycle || return 2
+    _lamagoet_density_prefix=
 }
 
 # macOS ships bash 3.2, which has no ${var^^} or ${var,,}.  Using them there
@@ -932,6 +954,7 @@ _lamagoet_publish_crystal_density() {
 }
 
 _lamagoet_run_crystal23_properties() {
+    _lamagoet_current_outp=
     local configured=${1:-}
     local nproc=${2:-1}
     local input_name=${3:-}
@@ -994,6 +1017,7 @@ _lamagoet_run_crystal23_properties() {
                 return 2
             fi
             mv -- "$file" "$dest" || return 2
+            if [ "$ext" = outp ]; then _lamagoet_current_outp=$dest; fi
         fi
     done
     _lamagoet_publish_crystal_density "$work/$input_name" "$density_job" || return $?
