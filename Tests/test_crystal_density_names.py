@@ -49,7 +49,7 @@ class DensityNamesTest(unittest.TestCase):
         for name in ('lamaGOET.sh','RUN_lamaGOET_release.sh'):
             runner=(REPO/name).read_text()
             self.assertNotIn('GenerateXML',runner)
-            start=runner.index('if [[ ! -f "$JOBNAME.d3"')
+            start=runner.rindex('if [[ "${CRYSTAL_CHECK_KRED:-false}"',0,runner.index('kred_inputs=$(_lamagoet_kred_deck'))
             end=runner.index('if [[ "$I" == "1"',start)
             block=runner[start:end]
             self.assertIn('cp "$JOBNAME.d3" "$archive_dir/$JOBNAME.d3"',runner)

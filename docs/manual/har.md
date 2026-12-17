@@ -440,6 +440,46 @@ This representation check is distinct from periodic conditioning: a correctly
 converted spherical molecular basis can still be linearly dependent in a
 crystal.
 
+### Optional KRED verification for CRYSTAL23 HAR
+
+Select **CRYSTAL23**, choose the **GRED** density interface and enable
+**Verify Bloch orbitals with KRED before each HAR fit**. In batch input use
+`CRYSTAL_CHECK_KRED="true"`. The default is off. This requires a Tonto
+build with `check_har_kred=`. It applies to ordinary periodic HAR, including
+joint displacement-model refinement, not IAM, saved-factor replay or XCW.
+It does not enable unrestricted periodic XCW.
+
+For a fresh calculation, lamaGOET runs NEWK on the SCF mesh in the
+properties step before CRYAPI_OUT. The orbitals require extra time, disk
+and memory. Both GRED and KRED are archived as gzip files in that SCF
+cycle. Automatic reuse with this option on requires **both files from
+the same successful cycle**. A GRED-only archive remains usable with
+this option off. Reusing a completed density differs from using a
+previous wavefunction as a guess for a new SCF.
+
+GRED supplies the basis and the real-space matrices. HAR uses the total
+charge density (alpha plus beta for a collinear unrestricted calculation).
+KRED supplies real or complex Bloch coefficients on the full mesh, with
+energies, occupations and integration weights indexed by irreducible
+k point. Before fitting, Tonto checks the reciprocal lattice, mesh,
+symmetry stars and occupations. For each spin it verifies
+$C^\dagger S C=I$ and the electron count, tests the space-group
+symmetry of the occupied projector and spectral operator, and compares
+$SC\varepsilon C^\dagger S$ with the Fourier-transformed GRED
+operator. Individual orbital phases are not compared. The reported
+central density difference is diagnostic: the direct SCF density and
+the projector from NEWK need not be identical. No KRED density replaces
+the GRED density in the fit.
+
+Look for **HAR KRED checks passed for all spin channels; GRED density
+retained** in the Tonto output. Missing files, failed checks or unsupported
+occupations stop the checked fit. This implementation assumes integer
+occupations, a full unshifted mesh and spatial symmetry preserved within
+each spin channel; it does not handle magnetic operations exchanging
+the spins. The workspace guard limits the number of full-mesh points
+times the square of the basis size to 30 million. Passing the checks
+does not establish that the electronic state is the physical ground state.
+
 ELMOdb has no supported BSE export contract, so the button is hidden for that
 program. Formatter acceptance proves that the file can be represented; it
 does not prove that an SCF will converge or that a molecular basis will be

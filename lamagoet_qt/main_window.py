@@ -891,6 +891,17 @@ class MainWindow(QMainWindow):
         )
         crystal_density_interface_layout.addStretch(1)
         crystal_layout.addWidget(self.crystal_density_interface_row)
+        self.crystal_check_kred = QCheckBox("Verify Bloch orbitals with KRED before each HAR fit")
+        self.crystal_check_kred.setToolTip(
+            "Optional CRYSTAL23 GRED check. Runs NEWK on the SCF mesh and "
+            "checks each spin channel in Tonto. Costs extra time, memory and disk. "
+            "Reusing a completed density requires its matching KRED. "
+            "Leave off for GRED-only archives."
+        )
+        crystal_layout.addWidget(self.crystal_check_kred)
+        self.crystal_density_interface.currentIndexChanged.connect(
+            lambda: self.crystal_check_kred.setEnabled(self.crystal_density_interface.currentData() == "gred")
+        )
 
         self.crystal_ldremo_row = QWidget()
         crystal_ldremo_layout = QHBoxLayout(self.crystal_ldremo_row)
@@ -2975,6 +2986,7 @@ class MainWindow(QMainWindow):
         self.crystal_density_interface.setCurrentIndex(
             max(0, crystal_density_interface_index)
         )
+        self.crystal_check_kred.setChecked(self._bool_option("CRYSTAL_CHECK_KRED"))
         self.crystal_ldremo.setText(self._option("CRYSTAL_LDREMO"))
         self.max_phar_cycles.setValue(self._int_option("MAXPHARCYCLE", 10))
         self.nsa2_accuracy.setValue(self._int_option("NSA2ACC", 2))
@@ -4860,6 +4872,13 @@ class MainWindow(QMainWindow):
             "CRYSTAL_LDREMO": self.crystal_ldremo.text().strip(),
             "LAMAGOET_CRYSTAL_DENSITY_INTERFACE": (
                 self.crystal_density_interface.currentData()
+            ),
+            "CRYSTAL_CHECK_KRED": _bool_text(
+                program == "Crystal14" and self.crystal_density_interface.currentData() == "gred"
+                and not (self.xcw_only.isChecked() or self.xray_restrained.isChecked()
+                         or self.replay_factors.isChecked()
+                         or (self.iam_tonto.isChecked() and self.only_iam_tonto.isChecked()))
+                and self.crystal_check_kred.isChecked()
             ),
             "CRYSTAL_TONTO_BASIS_NAME": (
                 self.crystal_tonto_basis.currentText().strip()

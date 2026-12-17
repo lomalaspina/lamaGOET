@@ -62,6 +62,24 @@ class CrystalSpinGuiTest(unittest.TestCase):
             self.assertFalse(window.crystal_spinlock_cycles.isHidden())
             window.close()
 
+    def test_kred_is_optional_and_gred_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "job_options.txt"
+            window = MainWindow(path)
+            window.program.setCurrentIndex(window.program.findData("Crystal14"))
+            self.assertFalse(window.crystal_check_kred.isChecked())
+            window.multiplicity.setValue(2)
+            window.method.setEditText("PBE")
+            window.crystal_check_kred.setChecked(True)
+            save_job_options(path, window._current_values())
+            reopened = MainWindow(path)
+            self.assertTrue(reopened.crystal_check_kred.isChecked())
+            reopened.close()
+            window.crystal_density_interface.setCurrentIndex(window.crystal_density_interface.findData("xml"))
+            self.assertFalse(window.crystal_check_kred.isEnabled())
+            self.assertEqual(window._current_values()["CRYSTAL_CHECK_KRED"], "false")
+            window.close()
+
 
 if __name__ == "__main__":
     unittest.main()

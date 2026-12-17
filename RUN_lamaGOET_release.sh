@@ -883,7 +883,12 @@ CRYSTAL_DENSITY_ARTIFACT_READY(){
 	# Validate the artifact selected for Tonto, rather than requiring GRED even
 	# when the user explicitly requested the retained legacy XML interface.
 	if CRYSTAL_GRED_IMPORT_SUPPORTED; then
-		[[ -s ${JOBNAME}.GRED ]]
+		[[ -s ${JOBNAME}.GRED ]] || return 1
+		[[ "${CRYSTAL_CHECK_KRED:-false}" != true ]] || {
+			[[ -s ${JOBNAME}.KRED && -s ${JOBNAME}.outp ]] &&
+				LC_ALL=C tail -c 65536 "${JOBNAME}.outp" | grep -q 'EEEEEEEEEE TERMINATION' &&
+				! LC_ALL=C grep -Eq 'ERROR[[:space:]]*\*|SIGSEGV|SIGABRT' "${JOBNAME}.outp"
+		}
 	else
 		[[ -s ${JOBNAME}.XML ]]
 	fi
@@ -908,6 +913,13 @@ READ_CRYSTAL_WFN(){
 	        CRYSTAL_GRED_TONTO_PROATOM_BASIS
 	        echo "   c23_GRED_file_name= ${JOBNAME}.GRED" >> stdin
 	        echo "   process_cif_and_c23_gred" >> stdin
+	        if [[ "${CRYSTAL_CHECK_KRED:-false}" == true ]]; then
+	                [[ -s "$JOBNAME.KRED" && ! -L "$JOBNAME.KRED" ]] || {
+	                        echo 'ERROR: HAR KRED verification requested but the matching KRED is missing.' >&2
+	                        exit 2
+	                }
+	                echo "   check_har_kred= ${JOBNAME}.KRED" >> stdin
+	        fi
 	else
 	        echo "   c23_XML_file_name= ${JOBNAME}.XML" >> stdin
 	        echo "   process_cif_and_c23_xml" >> stdin
@@ -2712,6 +2724,13 @@ TONTO_TO_GAUSSIAN(){
 }
 
 TONTO_TO_CRYSTAL(){
+	local kred_inputs=""
+	if [[ "${CRYSTAL_CHECK_KRED:-false}" == true ]]; then
+		if ! CRYSTAL_GRED_IMPORT_SUPPORTED || [[ -n "${QC_REUSE_DIRECTORY:-}" || "${XCWONLY:-false}" == true || "${XWR:-false}" == true ]]; then
+			echo 'ERROR: HAR KRED checks require normal GRED HAR. Use automatic archive detection for a saved GRED/KRED pair.' >&2
+			exit 2
+		fi
+	fi
 	local crystal_basis_input=${CRYSTAL_EXTERNAL_BASIS_FILE:-basis_gen.txt}
 	local crystal_uses_external_basis=false
 	local crystal_tolinteg=""
@@ -2906,7 +2925,10 @@ TONTO_TO_CRYSTAL(){
 		_lamagoet_record_crystal_restart "$JOBNAME" "${SCFCALC_BIN}|${NUMPROC}" || \
 			echo "WARNING: this Crystal23 SCF could not be certified for restart reuse" | tee -a "$JOBNAME.lst" >&2
 	fi
-        if [[ ! -f "$JOBNAME.d3"  ]]; then
+        if [[ "${CRYSTAL_CHECK_KRED:-false}" == true ]]; then
+                kred_inputs=$(_lamagoet_kred_deck "$JOBNAME" "$SHRINKA" "$SHRINKB") || exit 2
+                echo "Checking GRED and KRED: generating NEWK on the SCF mesh ($SHRINKA $SHRINKB)" | tee -a "$JOBNAME.lst"
+        elif [[ ! -f "$JOBNAME.d3"  ]]; then
                 echo "CRYAPI_OUT"  > "$JOBNAME.d3" || exit 1
 	fi
 	# Never accept a properties result left by the preceding HAR cycle.
@@ -2928,6 +2950,10 @@ TONTO_TO_CRYSTAL(){
         fi
 	echo "Crystal properties, cycle number $I ended" 
 	if ! CRYSTAL_DENSITY_ARTIFACT_READY; then
+		if [[ "${CRYSTAL_CHECK_KRED:-false}" == true ]]; then
+			echo 'ERROR: HAR KRED verification requires successful NEWK and both GRED and KRED. No unchecked fit will run.' >&2
+			exit 1
+		fi
 		if CRYSTAL_GRED_IMPORT_SUPPORTED; then
 			echo "ERROR: Crystal23 did not produce ${JOBNAME}.GRED; check .lamagoet_crystal_mpi/$JOBNAME.properties-wrapper.log (CRYAPI_OUT is required)." | tee -a "$JOBNAME.lst" >&2
 		else
@@ -2952,7 +2978,9 @@ TONTO_TO_CRYSTAL(){
 	cp "$JOBNAME.d12.atom-order.json" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.atom-order.json"
 	cp $JOBNAME.f98 $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.f98
 	cp $JOBNAME.f9 $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.f9
-#       cp $JOBNAME.d3 $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.d3
+		if [[ -n "$kred_inputs" ]]; then
+			cp "$kred_inputs/$JOBNAME.d3" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.d3" || exit 1
+		fi
 		if [[ -s ${JOBNAME}.GRED ]]; then
 			_lamagoet_gzip_verified ${JOBNAME}.GRED "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.GRED.gz" || exit 1
 		fi

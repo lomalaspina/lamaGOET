@@ -161,6 +161,7 @@ OPTION_DEFAULTS: dict[str, str] = {
     "JANAEXE": "jana2006",
     "JOBNAME": "my_job",
     "LAMAGOET_CRYSTAL_DENSITY_INTERFACE": "gred",
+    "CRYSTAL_CHECK_KRED": "false",
     "LAMBDAINITIAL": "0",
     "LAMBDAMAX": "1",
     "LAMBDASTEP": "0.1",

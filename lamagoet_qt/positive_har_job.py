@@ -137,11 +137,17 @@ def _stage_input(folder, job, *, molecular=False, cp2k=False, external=None):
     reflections = replace(r'redirect|read_fcf_file', 'reflections')
     if gred is not None and gred != Path(job+'.GRED').resolve(strict=True):
         raise ValueError('Wrong current density file')
+    evidence = {}
+    if re.search(r'(?im)^\s*check_har_kred\s*=', text):
+        kred = replace(r'check_har_kred\s*=', 'density.KRED')
+        if gred is None or kred != Path(job+'.KRED').absolute():
+            raise ValueError('Wrong KRED file for the current GRED')
+        evidence['kred'] = _digest(kred)
     shutil.copy2(cif, folder/'input.cif')
     shutil.copy2(reflections, folder/'reflections')
     (folder/'stdin').write_text(text)
     return {'cif': _digest(folder/'input.cif'), 'reflections': _digest(folder/'reflections'),
-            'density': None if gred is None else _digest(gred), 'stdin': _digest(folder/'stdin')}, density
+            'density': None if gred is None else _digest(gred), 'stdin': _digest(folder/'stdin'), **evidence}, density
 
 
 def _next_density(info):
@@ -212,7 +218,7 @@ def _fit_failure(folder, model, cycle, exc):
             f'No next SCF was started. See {diagnostic.resolve()}')
 
 
-def _run_native(folder, exe, limit, gred, option, *, save=False):
+def _run_native(folder, exe, limit, gred, option, *, save=False, kred=None):
     env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
     for key in ('TONTO_SAVE_FACTORS','TONTO_READ_FACTORS'):
         env.pop(key, None)
@@ -221,16 +227,20 @@ def _run_native(folder, exe, limit, gred, option, *, save=False):
     with (folder/'process.log').open('xb') as log:
         # The ordinary runner archives GRED as gzip. A persistent link to
         # scratch would silently point to the following cycle's density.
-        if gred is not None:
-            (folder/'density.GRED').symlink_to(gred.resolve(strict=True))
+        links = []
         try:
+            for ext, source in (('GRED', gred), ('KRED', kred)):
+                if source is not None:
+                    link = folder/('density.'+ext)
+                    link.symlink_to(source.resolve(strict=True))
+                    links.append(link)
             subprocess.run([str(exe), option, 'cycle.nml'], cwd=folder,
                            env=env,
                            stdout=log, stderr=subprocess.STDOUT, timeout=limit, check=True)
         finally:
-            link = folder/'density.GRED'
-            if gred is not None and link.is_symlink():
-                link.unlink()
+            for link in links:
+                if link.is_symlink():
+                    link.unlink()
 
 
 def _restored_crystal_source(receipt, job, cycle, inputs):
@@ -249,6 +259,7 @@ def _restored_crystal_source(receipt, job, cycle, inputs):
             or record['evidence_directory'] != str(base)
             or not isinstance(source, int) or not 0 < source < cycle
             or record['generated_cif_sha256'] != inputs['cif']
+            or ('kred' in inputs and hashes.get('KRED') != inputs['kred'])
             or hashes['GRED'] != inputs['density'] or hashes['out'] != _digest(Path(job+'.out'))):
         raise ValueError('CRYSTAL reuse receipt does not match current density, geometry or cycle')
     return source
@@ -311,6 +322,10 @@ def fit(opts, exe, step, cycle, density, remaining, *, run, crystal_receipt=None
     inputs['namelist'] = _digest(folder/'cycle.nml')
     _save(folder/'inputs.json', dict(inputs=inputs, density_cycle=density, cycle=cycle, energy=energy))
     extra = {'save': True} if opts.get('FACTOR_MODE') == 'save' else {}
+    if crystal23 and enabled(opts.get('CRYSTAL_CHECK_KRED')) != ('kred' in inputs):
+        raise ValueError('HAR KRED setting and Tonto input disagree')
+    if 'kred' in inputs:
+        extra['kred'] = Path(job+'.KRED')
     try:
         _run_native(folder, exe, remaining, gred, '--ha-adp', **extra)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:

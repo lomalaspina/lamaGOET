@@ -102,7 +102,7 @@ def print_stage_result(record, as_json):
 def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
     """Fail closed on stale identity evidence, missing artifacts or failed output."""
     safe_job(job)
-    if interface not in ('gred','xml'): raise ValueError('Unknown density interface; no fallback')
+    if interface not in ('gred','gred+kred','xml'): raise ValueError('Unknown density interface; no fallback')
     archive = Path(archive)
     match = re.fullmatch(r'(\d+)\.Crystal14\.cycle\.'+re.escape(job), archive.name)
     if not match or archive.is_symlink(): raise ValueError('Not a regular CRYSTAL cycle archive')
@@ -137,7 +137,7 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
         paths=[archive/(stem+'.'+ext+suffix) for suffix in ('.gz','')]
         present=[p for p in paths if p.exists() or p.is_symlink()]
         if not present:
-            if ext==('GRED' if interface=='gred' else 'XML'):
+            if ext in interface.upper().split('+'):
                 raise ValueError('Missing density archive: '+str(paths[0])+' or '+str(paths[1]))
             continue
         digests=[density_digest(path) for path in present]
@@ -340,7 +340,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--job',required=True);p.add_argument('--input',required=True)
     p.add_argument('--cif',required=True);p.add_argument('--root',default='.')
-    p.add_argument('--interface',choices=['gred','xml'],default='gred')
+    p.add_argument('--interface',choices=['gred','gred+kred','xml'],default='gred')
     p.add_argument('--result-json',action='store_true',help='Return the exact receipt path as well as the cycle')
     a=p.parse_args()
     try:

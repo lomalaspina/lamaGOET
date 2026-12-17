@@ -17,6 +17,16 @@ class ArchiveRestartTest(unittest.TestCase):
     def candidates(self):
         return restart.discover(self.source,'old',self.input,self.cif)
 
+    def test_kred_required_only_for_checked_har(self):
+        args = self.source, 'old', self.input, self.cif, 'gred+kred'
+        self.assertFalse(restart.discover(*args)[0])
+        self.assertTrue(self.candidates()[0])
+        (self.archive/'1.old.KRED.gz').write_bytes(gzip.compress(b'kred'))
+        candidate = restart.discover(*args)[0][0]
+        record = restart.stage(candidate, self.source, 'new', self.input, self.cif, 2, 'gred+kred')
+        self.assertEqual((self.source/'new.KRED').read_bytes(), b'kred')
+        self.assertIn('KRED',record['restored_working_hashes'])
+
     def test_exact_only_and_success_required(self):
         candidates,rejected=self.candidates()
         self.assertEqual(len(candidates),1);self.assertFalse(rejected)

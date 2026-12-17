@@ -778,6 +778,41 @@ _lamagoet_crystal_cycle_zero() {
     return 0
 }
 
+# A serial runcry23 can implicitly run properties when a .d3 survives
+# the previous cycle. Expose only SCF inputs; leave both original decks alone.
+_lamagoet_crystal_scf_inputs() {
+    local job=$1 restart=$2 dir file prefix
+    mkdir -p .lamagoet_crystal_mpi || return 2
+    dir=$(mktemp -d "$PWD/.lamagoet_crystal_mpi/scf-input.XXXXXX") || return 2
+    for prefix in "$job" "$restart"; do
+        [ -n "$prefix" ] || continue
+        case "/$prefix/" in //*|*/../*) echo 'Invalid CRYSTAL input prefix' >&2; return 2 ;; esac
+        if [[ "$prefix" == */* ]]; then mkdir -p -- "$dir/${prefix%/*}" || return 2; fi
+        for file in "$prefix".*; do
+            [[ -f "$file" && "$file" != *.d3 ]] || continue
+            [ ! -L "$dir/$file" ] || continue
+            ln -s -- "$PWD/$file" "$dir/$file" || return 2
+        done
+    done
+    [ -s "$dir/$job.d12" ] || return 2
+    printf '%s\n' "$dir"
+}
+
+# Use only the new .f9, never a previous cycle's formatted wavefunction.
+_lamagoet_kred_deck() {
+    local job=$1 a=$2 b=$3 dir
+    case "$job" in ""|.|..|*[!A-Za-z0-9_.+-]*) return 2 ;; esac
+    [[ "$a" =~ ^[1-9][0-9]*$ && "$b" =~ ^[1-9][0-9]*$ ]] || return 2
+    [[ -s "$job.f9" && -f "$job.f9" && ! -L "$job.f9" ]] || {
+        echo 'KRED verification requires the current CRYSTAL .f9' >&2; return 2;
+    }
+    mkdir -p .lamagoet_crystal_mpi || return 2
+    dir=$(mktemp -d "$PWD/.lamagoet_crystal_mpi/kred-input.XXXXXX") || return 2
+    ln -s -- "$PWD/$job.f9" "$dir/$job.f9" || return 2
+    printf 'NEWK\n%s %s\n1 0\nCRYAPI_OUT\nEND\n' "$a" "$b" > "$dir/$job.d3" || return 2
+    printf '%s\n' "$dir"
+}
+
 # Run one CRYSTAL23 SCF calculation using the driver's actual command-line
 # contract. The optional fourth argument is the restart prefix used by GUESSP.
 _lamagoet_run_crystal23() {
@@ -797,6 +832,11 @@ _lamagoet_run_crystal23() {
         printf 'lamaGOET: Crystal23 job name is empty.\n' >&2
         return 2
     }
+    if [ -s "$job_name.d3" ] || [ -s properties.d3 ]; then
+        local CRY23_INP
+        CRY23_INP=$(_lamagoet_crystal_scf_inputs "$job_name" "$restart_name") || return 2
+        export CRY23_INP
+    fi
 
     if [ "$nproc" -eq 1 ]; then
         if ! runner=$(_lamagoet_command_path "$configured"); then
@@ -931,7 +971,7 @@ _lamagoet_run_crystal23_properties() {
     work=$(mktemp -d "$PWD/.lamagoet_crystal_mpi/$input_name.properties.XXXXXX") || return 2
     log=$PWD/$log
     (
-        export CRY23_INP="$PWD"
+        export CRY23_INP="${kred_inputs:-$PWD}"
         unset OUTFILE
         cd "$work" || exit 2
         _lamagoet_run_crystal_driver_quietly "$log" "$runner" "$@"
@@ -939,6 +979,10 @@ _lamagoet_run_crystal23_properties() {
     if [ "$status" -ne 0 ]; then
         printf 'Crystal23 properties attempt retained in %s\n' "$work" >&2
         return "$status"
+    fi
+    if [ -n "${kred_inputs:-}" ] && [ ! -s "$work/$input_name.outp" ]; then
+        printf 'Missing current NEWK properties log; attempt retained in %s\n' "$work" >&2
+        return 2
     fi
     for ext in outp f13 f98; do
         file=$work/$input_name.$ext
@@ -1002,6 +1046,7 @@ export -f _upper _lower _lamagoet_gaussian_method_keyword \
     _lamagoet_command_path _lamagoet_crystal_parallel_runner \
     _lamagoet_prepare_crystal_machinefile \
     _lamagoet_run_crystal_driver_quietly _lamagoet_run_crystal23 \
+    _lamagoet_crystal_scf_inputs _lamagoet_kred_deck \
     _lamagoet_crystal_properties_runner _lamagoet_publish_crystal_density _lamagoet_run_crystal23_properties \
     _lamagoet_report_crystal_energy
 

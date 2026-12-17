@@ -227,6 +227,11 @@ _lamagoet_try_completed_molecular() {
 
 _lamagoet_try_completed_crystal() {
     local python_command number status
+    local crystal_archive_interface=${LAMAGOET_CRYSTAL_DENSITY_INTERFACE:-gred}
+    if [ "${CRYSTAL_CHECK_KRED:-false}" = true ]; then
+        [ "$crystal_archive_interface" = gred ] || return 2
+        crystal_archive_interface=gred+kred
+    fi
     # These workflows have different first-input/density contracts. Do not
     # alter their counters or suppress a NEWK/properties calculation.
     [ -n "${LAMAGOET_ZERO_DIRECTORY:-}" ] || return 1
@@ -248,7 +253,7 @@ _lamagoet_try_completed_crystal() {
         local accepted_result
         accepted_result=$(PYTHONPATH="$LAMAGOET_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_command" -m lamagoet_qt.qc_archive_restart \
             --job "$JOBNAME" --input "$JOBNAME.d12" --cif "$LAMAGOET_FIRST_FIT_CIF" \
-            --interface "${LAMAGOET_CRYSTAL_DENSITY_INTERFACE:-gred}" --result-json)
+            --interface "$crystal_archive_interface" --result-json)
         status=$?
         if [ "$status" -eq 0 ]; then
             _lamagoet_read_reuse_result "$python_command" "$accepted_result" || return 2
