@@ -387,6 +387,10 @@ changes in the loss as the separation and populations vary together.
 
 #### Continuing HAR at a fourfold symmetry boundary
 
+The file names in this subsection apply to the **separate** positive-ADP
+driver. For the ordinary lamaGOET workflow, read `ha_adp.summary` and
+see [conditional uncertainties in normal HAR](#conditional-uncertainties-in-normal-har).
+
 Check `positive.summary` first. The status `constrained_converged`
 means the fit converged for the **current density**, not that HAR is over.
 For a shared-U mixture on F with sigma weights, a certified fourfold
@@ -479,7 +483,6 @@ H/He tests with synthetic intensities
 exercise the interface; they do not establish identifiability in a measured
 metal complex.
 
-(positive-site-start)=
 #### Conditional uncertainties in normal HAR
 
 In normal `ha_fit`, the selected solver fits the structural and shape
@@ -520,8 +523,9 @@ With $C=c-\sqrt{u^2+v^2}$, all three of $C$, $a$ and $b+2\sqrt{Ca}$
 must clear the positive numerical guard. Testing each direction alone
 would miss a possible decrease along a combination of directions.
 
-**Reading a result.** Look for `uncertainty tangent_only` in
-`ha_adp.summary`. The one-based `excluded_shape_indices` refer to the
+**Reading a result.** Look for `status constrained_converged` and
+`uncertainty tangent_only` in `ha_adp.summary`. This certifies a fit at the
+current density, not the end of HAR. The one-based `excluded_shape_indices` refer to the
 shape block. Their zero covariance rows and columns are placeholders,
 **not zero uncertainties**. The remaining covariance includes correlations
 with the structural parameters, scale and any refined extinction and λ/2.
@@ -532,6 +536,7 @@ or an unsupported singularity does not yield an accepted fit.
 These checks are local; they neither find a global optimum nor give a
 confidence interval for leaving the boundary.
 
+(positive-site-start)=
 #### Starting on a special position
 
 Under **Edit starting values**, **Avoid symmetry-aligned automatic starts at
@@ -550,7 +555,8 @@ site symmetry. An inversion centre forces all odd displacement moments to
 zero even with an oblique seed. A nonzero starting derivative does not
 guarantee that the data determine a parameter. Inspect the fit status and
 covariance, and compare independent starts before interpreting a shape.
-The native option `site_aware_start=.true.` requires
+Normal `ha_fit` uses `site_start=.true.` in the `ha_adp` namelist.
+The separate native model command's `site_aware_start=.true.` requires
 `positive_adp_site_start_v1` and the `target_labels` list. It is for a new
 fit only, never for exact restart or fixed evaluation.
 
