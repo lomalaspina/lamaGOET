@@ -25,10 +25,99 @@ def _summary(path):
         else:
             result[key] = value
     metric, relative, weights, ratio = map(float, result['certificate'].split())
-    if (result['status'] != 'converged' or not 0 <= metric < 1e-9 or
+    if (result['status'] not in ('converged', 'constrained_converged') or not 0 <= metric < 1e-9 or
             not 0 <= relative < 1e-9 or not 0 <= weights < 1e-8 or not 0 < ratio <= 1):
         raise ValueError('Missing or invalid joint ha_fit convergence certificate')
     return result, ordered
+
+
+def _site_chart(rotations):
+    """Recognize the same full Cartesian stabilizers as Tonto; not just order."""
+    ops = np.asarray(rotations, float)
+    if ops.ndim != 3 or ops.shape[1:] != (3, 3) or not len(ops) or not np.isfinite(ops).all():
+        raise ValueError('Invalid mixture site rotations')
+    eye = np.eye(3)
+    turn = np.array([[0,-1,0],[1,0,0],[0,0,1]])
+    four = [np.linalg.matrix_power(turn,i) for i in range(4)]
+    for group in ([eye,-eye], four, four+[-op for op in four]):
+        if len(ops) == len(group) and all(np.any(np.max(abs(ops-g), axis=(1,2)) < 1e-12) for g in group):
+            return len(group)
+    return 0
+
+
+def _boundary(report, counts, shape, nx, rank, cov, path):
+    """Verify the native symmetry chart. Missing directions never have ESDs."""
+    keys = {'uncertainty', 'excluded_shape_indices', 'free_shape_parameters',
+            'site_chart_orders', 'boundary_slopes', 'boundary_quartics'}
+    if report['status'] == 'converged':
+        if keys.intersection(report):
+            raise ValueError('Unexpected boundary data on a regular fit')
+        return {}, None
+    if (report['family'] != 'mixture' or not keys.issubset(report)
+            or report['uncertainty'] != 'tangent_only' or set(counts) != {4}):
+        raise ValueError('Missing or unsupported normal HAR tangent certificate')
+    orders = list(map(int, report['site_chart_orders'].split()))
+    slopes = list(map(float, report['boundary_slopes'].split()))
+    quartics = np.asarray(report['boundary_quartics'].split(),float).reshape(len(counts),5)
+    if not np.isfinite(quartics).all():
+        raise ValueError('Nonfinite symmetry quartic')
+    if len(orders) != len(counts) or len(slopes) != len(counts) or not np.isfinite(slopes).all():
+        raise ValueError('Incomplete boundary certificate')
+    excluded, kinds = [], []
+    for i, (order, slope) in enumerate(zip(orders, slopes)):
+        j = 4*i
+        axis = order in (4,8) and shape[j] == shape[j+1] == 0
+        equal = order in (2,8) and shape[j+3] == 0
+        if order not in (0, 2, 4, 8) or (axis and shape[j+3] == 0 and not equal):
+            raise ValueError('Unsupported fourfold site')
+        if axis:
+            excluded.extend([j, j+1])
+        if equal:
+            excluded.append(j+3)
+        # Same cutoffs as axis_certificate: transverse Hessian = 2*slope.
+        if (equal and slope <= 1e-9 or axis and 2*slope <= 1e-9
+                or not (equal or axis) and slope != 0):
+            raise ValueError('Invalid boundary curvature')
+        c, u, v, a, b = quartics[i]
+        if equal and axis:
+            lower = c - np.hypot(u,v)
+            if (lower <= 1e-9 or a <= 1e-9 or b + 2*np.sqrt(a)*np.sqrt(lower) <= 1e-9
+                    or not np.isclose(slope,lower,rtol=1e-12,atol=0)):
+                raise ValueError('Invalid mixed population/transverse quartic')
+            kinds.append('joint_quartic')
+        elif equal and order == 2:
+            if a != slope or any((c,u,v,b)):
+                raise ValueError('Invalid inversion-site quartic')
+            kinds.append('population_quartic')
+        else:
+            if np.any(quartics[i]):
+                raise ValueError('Unexpected quartic on ordinary boundary')
+            kinds.append('population_quadratic' if equal else 'transverse_quadratic' if axis else 'regular')
+    indices = [v+1 for v in excluded]
+    free = len(shape)-len(excluded)
+    if (not excluded or list(map(int, report['excluded_shape_indices'].split())) != indices
+            or int(report['free_shape_parameters']) != free or np.any(cov[nx+np.array(excluded)] != 0)):
+        raise ValueError('Invalid boundary covariance mask')
+    rows, masks = [], []
+    with path.open() as stream:
+        for line in stream:
+            if not line.startswith('#'):
+                break
+            if line.startswith('# Tangent only;'):
+                masks.append(list(map(int, line.split(':', 1)[1].split())))
+            if line.startswith('# Structural tangent:'):
+                rows.append(list(map(float, line.split(':', 1)[1].split())))
+    jac = np.asarray(rows)
+    n = rank-free-(len(cov)-nx-len(shape))
+    if (masks != [indices] or n <= 0 or jac.shape != (nx,n)
+            or not np.isfinite(jac).all() or np.linalg.matrix_rank(jac) != n):
+        raise ValueError('Invalid structural tangent or mask')
+    recon = jac @ np.linalg.lstsq(jac, cov[:nx], rcond=None)[0]
+    if not np.allclose(recon, cov[:nx], rtol=1e-11, atol=1e-14):
+        raise ValueError('Covariance outside structural tangent')
+    return dict(uncertainty='tangent_only', tangent_rank=rank, site_chart_orders=orders,
+                boundary_quartics=quartics.tolist(), boundary_kinds=kinds,
+                boundary_slopes=slopes, normal_shape_indices_zero_based=excluded), jac
 
 
 def _flack_result(folder, job):
@@ -119,13 +208,24 @@ def read_cycle(directory, source_cif, *, opts, crystal23=False):
         raise ValueError('Nonzero cross covariance for a zero-variance parameter')
     prefix = {'angular':'curved', 'lissajous':'lissajous'}.get(family,'positive')
     manifest = folder/(prefix+'.model.json')
+    boundary, jac = _boundary(report, counts, shape, nx, rank, cov, covpath)
+    if boundary and json.loads(manifest.read_text()).get('fit_status') != report['status']:
+        raise ValueError('Boundary status and model disagree')
     paths = model_paths(manifest)
     by_name = {names[a.asym-1]:a for a in reps}
     if [label for label,_ in paths] != [by_name[t].label for t in tags]:
         raise ValueError('Cloud and ASU targets do not correspond')
-    for tag, (label,path) in zip(tags,paths):
+    for i, (tag, (label,path)) in enumerate(zip(tags,paths)):
         cloud = json.loads(path.read_text())
-        if cloud.get('target_label') != label or cloud.get('fit_status') != 'converged':
+        if boundary:
+            if _site_chart(cloud.get('site_rotations')) != boundary['site_chart_orders'][i]:
+                raise ValueError('Site chart and model stabilizer disagree')
+            seed = np.asarray(shape[4*i:4*i+4])
+            if (not np.allclose(cloud['separation_A'],seed[:3]*BOHR,rtol=1e-10,atol=1e-12)
+                    or seed[3] > 0 or not np.isclose(cloud['mixture_weight'],
+                        np.exp(seed[3])/(1+np.exp(seed[3])),rtol=1e-12,atol=0)):
+                raise ValueError('Symmetry certificate and mixture parameters disagree')
+        if cloud.get('target_label') != label or cloud.get('fit_status') != report['status']:
             raise ValueError('Invalid normal HAR target model')
         atom = by_name[tag]
         _same(cloud['local_covariance'],atom.local,'Local U and model disagree')
@@ -150,8 +250,9 @@ def read_cycle(directory, source_cif, *, opts, crystal23=False):
         provenance['scf_energy_hartree'] = float(report['scf_energy_hartree'])
     if enabled(opts.get('CALCULATE_FLACK_PARAMETER')):
         provenance['post_refinement_flack'] = _flack_result(folder, opts['JOBNAME'])
+    provenance.update(boundary)
     state = PositiveCycle(names, list(zip(tags,[family]*len(tags),counts)), np.array(values),
-                          cov, direct, asu, fragment, local_cif, provenance)
+                          cov, direct, asu, fragment, local_cif, provenance, structural_jacobian=jac)
     if joint_shift(state,state)['covariance_rank'] != rank:
         raise ValueError('Joint covariance rank differs from the refined parameter count')
     return state

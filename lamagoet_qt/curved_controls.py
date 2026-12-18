@@ -405,7 +405,7 @@ class CurvedControls(QGroupBox):
         if active:
             self.scope_note.setText(
                 "Normal ha_fit: coordinates, local U and shape refine together using the solver "
-                "and limits in Advanced HAR. " +
+                "and cycle limits in Advanced HAR. No overall HAR time limit. " +
                 ("One saved-factor fit, no new SCF. " if getattr(self, 'saved_partition', False)
                  else "Each numbered Tonto cycle uses its current molecular SCF and ordered fragment. "
                  if self._job_program in {'Tonto','OCC','Gaussian','Orca'} else "Each numbered Tonto cycle uses its current CRYSTAL23 GRED. "
@@ -413,9 +413,8 @@ class CurvedControls(QGroupBox):
                  if self._job_program=='CP2K' else "The selected QC program is not yet supported for this fit. ") +
                 "Only full-rank interior fits can continue. No simultaneous Gram–Charlier "
                 "or special boundary solver.")
-        for key,spin in self.bounds.items():
-            self.inner_form.setRowVisible(spin,not active or (
-                key=='CURVED_JOB_TIMEOUT' and not getattr(self,'saved_partition',False)))
+        for spin in self.bounds.values():
+            self.inner_form.setRowVisible(spin, not active)
 
     def load(self, options):
         from .options_schema import complete_job_options

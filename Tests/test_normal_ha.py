@@ -17,6 +17,42 @@ from lamagoet_qt.options_schema import complete_job_options
 CIF = Path(__file__).parent/'inputs'/'calc.cif'
 
 
+class SymmetryBoundary(unittest.TestCase):
+    def test_stabilizer_is_not_just_order(self):
+        from lamagoet_qt.normal_cycle import _site_chart
+        eye = np.eye(3)
+        self.assertEqual(_site_chart([eye, -eye]), 2)
+        self.assertEqual(_site_chart([eye, np.diag([-1,-1,1])]), 0)
+        turn = np.array([[0,-1,0],[1,0,0],[0,0,1]])
+        four = [np.linalg.matrix_power(turn, i) for i in range(4)]
+        self.assertEqual(_site_chart(four[::-1]), 4)
+        self.assertEqual(_site_chart(four + [-op for op in four]), 8)
+        self.assertEqual(_site_chart([eye]*4), 0)
+
+    def test_inversion_excludes_only_population(self):
+        from lamagoet_qt.normal_cycle import _boundary
+        report = dict(status='constrained_converged', family='mixture',
+                      uncertainty='tangent_only', free_shape_parameters='3',
+                      excluded_shape_indices='4', site_chart_orders='2',
+                      boundary_slopes='0.125', boundary_quartics='0 0 0 .125 0')
+        cov = np.diag([1., 1., 1., 1., 0., 1.])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'covariance'
+            path.write_text('# Tangent only; excluded: 4\n# Structural tangent: 1\n')
+            def result(**overrides):
+                return _boundary(report | overrides, [4], [.5,.3,-.2,0.], 1, 5, cov, path)[0]
+            state = result()
+            self.assertEqual(state['normal_shape_indices_zero_based'], [3])
+            self.assertEqual(state['boundary_kinds'], ['population_quartic'])
+            for bad in (dict(status='converged'), dict(site_chart_orders='4'),
+                        dict(boundary_quartics='0 0 0 .1 0'), dict(boundary_slopes='0')):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    result(**bad)
+            cov[4,4] = 1.
+            with self.assertRaises(ValueError):
+                result()
+
+
 class NormalDispatch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -30,6 +66,7 @@ class NormalDispatch(unittest.TestCase):
                 w.load(dict(CURVED_MODEL=model, SCFCALCPROG='CP2K'))
                 self.assertEqual(w.model.currentData(), model)
                 self.assertFalse(hasattr(w, 'normal_fit'))
+                self.assertTrue(w.bounds['CURVED_JOB_TIMEOUT'].isHidden())
                 for program in ('Crystal14', 'Tonto', 'CP2K', 'Gaussian', 'Orca', 'OCC'):
                     w.set_job_context(program, False)
                     self.assertTrue(w.source.isHidden())

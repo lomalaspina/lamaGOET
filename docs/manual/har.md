@@ -302,6 +302,9 @@ spherical-atom control, not an alternative source of HAR factors.
 
 The joint route requires a build advertising `ha_adp_v2` and one Tonto
 process. Each cycle runs one normal `ha_fit` using the current density.
+The standalone displacement driver's time budget does not apply to
+normal HAR. Set the maximum number of HAR cycles in Advanced HAR.
+The fit and outer convergence tests still apply at every cycle.
 The QC calculation supplies the electronic scattering factors; the
 least-squares step fits coordinates, local Gaussian U and shape together.
 Select one family: [multi-harmonic angular](curved-adp.md),
@@ -331,8 +334,10 @@ controls. SHELXL-style fixed damping is a Gauss–Newton variant, independent
 of the reflection weighting scheme. Use F with sigma weights, or F² with
 sigma or SHELXL weights. Scalar Zachariasen extinction, dispersion and a
 refined half-wavelength fraction are optional. Simultaneous Gram–Charlier
-terms, multiple scales, Becker–Coppens extinction, XCW and the separate
-active-boundary solvers are not available in this path.
+terms, multiple scales, Becker–Coppens extinction and XCW are not available
+in this path. Normal `ha_fit` handles [specific shared-U symmetry
+boundaries](shared-u-mixture-adp.md#conditional-uncertainties-in-normal-har)
+with the selected solver. It does not switch to a standalone boundary solver.
 
 For a noncentrosymmetric structure, **Advanced HAR → Absolute-structure
 analysis → Calculate post-refinement Flack x** also works with these
@@ -742,9 +747,10 @@ with the structural and shape parameters, profiling the common scale.
 The ordinary convergence and rank tests still apply. These opt-in fits
 require an interior solution for a conventional covariance: zero fraction,
 an unresolved shape boundary or rank loss does not certify a usable
-uncertainty. The [fourfold shared-U boundary study](shared-u-mixture-adp.md#continuing-har-at-a-fourfold-symmetry-boundary)
-used a separate solver with conditional tangent uncertainties. It is not
-an acceptance rule in normal `ha_fit`. This option does not enable XCW,
+uncertainty. For a [certified shared-U symmetry boundary](shared-u-mixture-adp.md#conditional-uncertainties-in-normal-har),
+normal `ha_fit` can propagate the correlations with the refined fraction
+within the boundary. No ESD is available for a direction excluded by
+the symmetry reduction. This option does not enable XCW,
 XWR, Flack estimation or fixed-parameter evaluation with a refined fraction.
 
 For normal HAR, check `lambda_half_fraction` in `ha_adp.summary` and

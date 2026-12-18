@@ -37,11 +37,17 @@ def _save(path, data):
 
 
 def _energy(path):
-    values = re.findall(r'SCF ENDED\s*-\s*([^\n]*?)\s+E\(AU\)\s+([-+.0-9ED]+)',
-                        path.read_text(errors='replace'), re.I)
-    if not values or not values[-1][0].upper().startswith('CONVERGENCE'):
+    # Some unrestricted CRYSTAL logs are many GB. Never load one in RAM
+    # just to check the last SCF record; a failed last record wins.
+    pattern = re.compile(rb'SCF ENDED\s*-\s*([^\n]*?)\s+E\(AU\)\s+([-+.0-9ED]+)', re.I)
+    last = None
+    with path.open('rb') as stream:
+        for line in stream:
+            if b'SCF ENDED' in line.upper():
+                last = pattern.search(line)
+    if last is None or not last[1].upper().startswith(b'CONVERGENCE'):
         raise ValueError('The CRYSTAL density lacks a successful final SCF')
-    value = float(values[-1][1].replace('D', 'E'))
+    value = float(last[2].upper().replace(b'D', b'E'))
     if not math.isfinite(value):
         raise ValueError('Invalid CRYSTAL energy')
     return value
@@ -343,7 +349,14 @@ def fit(opts, exe, step, cycle, density, remaining, *, run, crystal_receipt=None
     if cp2k and ((energy,inputs['density'],mokp) != _cp2k_density(original, job, density, cycle)
                  or _digest(precise) != inputs['geometry_from_input']):
         raise ValueError('Current CP2K density changed during the fit')
-    state = reader(folder, folder/'input.cif', crystal23=crystal23)
+    return _accept_fit(opts, folder, step, cycle, density, inputs, energy, previous, info if previous is not None else None)
+
+
+def _accept_fit(opts, folder, step, cycle, density, inputs, energy, previous, info):
+    program, job = opts['SCFCALCPROG'], opts['JOBNAME']
+    crystal23 = program == 'Crystal14'
+    archive = folder
+    state = read_cycle(folder, folder/'input.cif', opts=opts, crystal23=crystal23)
     if program == 'Tonto':
         energy = state.provenance['scf_energy_hartree']
     if [row[0] for row in state.targets] != target_labels(opts):
@@ -386,6 +399,8 @@ def fit(opts, exe, step, cycle, density, remaining, *, run, crystal_receipt=None
               'symmetry boundary changed; another cycle required' if shift.get('face_changed') else
               f"max shift/esd={shift['max_shift_over_esd']:.8g}, |delta E|={delta:.8g} Eh")
     source = 'CRYSTAL' if crystal23 else 'molecular Tonto' if program=='Tonto' else program
+    if state.provenance.get('uncertainty') == 'tangent_only':
+        detail += '; conditional tangent uncertainties only; no ESDs for excluded shape directions'
     line = f'Joint normal ha_fit HAR {cycle} using {source} density {density}: {detail}. Results: {folder}'
     print(line)
     with Path(job+'.lst').open('a') as stream:
@@ -433,9 +448,9 @@ def main():
         raise ValueError('Invalid HAR launch receipt')
     if run['binding'] != binding:
         raise ValueError('Job configuration or executable changed')
-    remaining = int(opts['CURVED_JOB_TIMEOUT']) - (time.time()-run['started'])
-    if remaining <= 0:
-        raise ValueError('Joint HAR time limit reached; not converged')
+    # A normal HAR can spend weeks in external SCFs. The standalone ADP
+    # driver's wall timer is not a budget for this multi-cycle workflow.
+    # Keep the launch receipt, MAXCYCLE and all normal solver checks.
     if args.action in ('complete', 'check-growth'):
         from .molecular_ha import complete_before_radius, check_fragment_labels
         complete, radius = enabled(opts['COMPLETESTRUCT']), enabled(opts['EXPLICITMOL'])
@@ -445,7 +460,7 @@ def main():
         if args.action == 'complete':
             if not (complete and radius):
                 raise ValueError('Expected completion followed by radius growth')
-            print(complete_before_radius(args.initial/'completion', source, exe, remaining))
+            print(complete_before_radius(args.initial/'completion', source, exe, None))
         else:
             grown = args.initial/('0.' + opts['JOBNAME'] + '.fractional.cif1')
             check_fragment_labels(source, grown)
@@ -456,7 +471,7 @@ def main():
         raise ValueError('Need the HAR step, Tonto cycle and density number')
     if not 1 <= args.step <= int(opts['MAXCYCLE']) or min(args.cycle, args.density) < 1:
         raise ValueError('Invalid HAR cycle bounds')
-    fit(opts, exe, args.step, args.cycle, args.density, remaining, run=run,
+    fit(opts, exe, args.step, args.cycle, args.density, None, run=run,
         crystal_receipt=args.crystal_receipt)
 
 

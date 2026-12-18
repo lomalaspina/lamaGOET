@@ -425,6 +425,9 @@ def cycle_shift(previous, current):
         # passed their own native tests. Require another independent cycle.
         return dict(face_changed=True, max_shift_over_esd=None, outer_convergence_claim=False)
     if after:
+        for key in ('site_chart_orders', 'boundary_kinds'):
+            if previous.provenance.get(key) != current.provenance.get(key):
+                raise ValueError('Boundary HAR site chart changed')
         # Reconstruct the structural shift in Tonto's native independent
         # coordinates. Cartesian expansion of a symmetry-forbidden U13, for
         # example, can carry sin/cos roundoff in both the mean and its ESD.

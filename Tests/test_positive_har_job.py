@@ -156,6 +156,11 @@ class TestPositiveHar(unittest.TestCase):
             out = Path(tmp)/'scf.out'
             out.write_text(' == SCF ENDED - CONVERGENCE ON ENERGY      E(AU) -3.141D+00 CYCLES 9\n')
             self.assertEqual(_energy(out), -3.141)
+            with out.open('ab') as stream:
+                stream.write(b'\xff\n == SCF ENDED - incomplete\n')
+            with self.assertRaises(ValueError):
+                _energy(out)
+            out.write_text(' == SCF ENDED - CONVERGENCE ON ENERGY      E(AU) -3.141D+00 CYCLES 9\n')
             out.write_text(out.read_text()+' == SCF ENDED - TOO MANY CYCLES   E(AU) -2.5E+00 CYCLES 50\n')
             with self.assertRaises(ValueError):
                 _energy(out)

@@ -473,13 +473,65 @@ An inner fit alone does not establish HAR convergence. The runner requires
 at least two fitted densities, unchanged working observations and sigmas,
 and both the maximum parameter shift/ESD and the absolute SCF energy change
 within the job thresholds. Look for `converged.json` in the final Tonto cycle.
-Normal HAR requires a full-rank interior solution. The separate
+Normal HAR requires full rank in the fitted directions. The separate
 boundary solver described above is not invoked automatically. Small
 H/He tests with synthetic intensities
 exercise the interface; they do not establish identifiability in a measured
 metal complex.
 
 (positive-site-start)=
+#### Conditional uncertainties in normal HAR
+
+In normal `ha_fit`, the selected solver fits the structural and shape
+parameters together. At certain **exact** starting values the diffraction
+data have no first-order sensitivity to a particular change of shape.
+Tonto removes only those directions from the linear solve, then tests
+whether leaving that boundary would reduce the loss. It does not round a
+small separation to zero or a nearly equal mixture to 50:50.
+
+* On a **4 or 4/m** site with the fourfold axis along Cartesian z, an
+  exactly axial separation has two missing transverse derivatives. For
+  unequal weights, the profiled loss must curve upward in both directions.
+* On **4/m** at equal weights the population derivative also vanishes.
+  Off the axis the population curvature must be positive. On the axis
+  Tonto tests the fourth-order terms together, including the mixed term.
+* At an **inversion centre** (site symmetry −1) and equal weights, Tonto
+  removes the population parameter but retains all three components of
+  the separation vector. The change in the local tensor required for the
+  test must be allowed by the actual structural constraints.
+
+For example, at the inversion centre let $h=w-1/2$. Along
+$\mathbf d'=\mathbf d/(1-4h^2)$ and
+$U'=U-h^2\mathbf d\mathbf d^{\mathsf T}/(1-4h^2)$ the total second
+moment is unchanged. The leading change in the site-averaged factor is
+fourth order in $h$. Tonto requires a positive fourth-order loss
+coefficient on this path, not just a small first derivative.
+
+At the axial 4/m intersection let $r$ and $\phi$ be the transverse
+separation in bohr and its azimuth. The five coefficients in
+`boundary_quartics` describe the leading change of half the frozen-weight
+sum of squared residuals:
+
+$$
+[c + u\cos(4\phi) + v\sin(4\phi)]r^4 + a h^4 + b h^2r^2 .
+$$
+
+With $C=c-\sqrt{u^2+v^2}$, all three of $C$, $a$ and $b+2\sqrt{Ca}$
+must clear the positive numerical guard. Testing each direction alone
+would miss a possible decrease along a combination of directions.
+
+**Reading a result.** Look for `uncertainty tangent_only` in
+`ha_adp.summary`. The one-based `excluded_shape_indices` refer to the
+shape block. Their zero covariance rows and columns are placeholders,
+**not zero uncertainties**. The remaining covariance includes correlations
+with the structural parameters, scale and any refined extinction and λ/2.
+The runner compares shifts only on a matching boundary with the same
+structural constraints. A change of excluded directions requires another
+cycle. A failed curvature check, loss of rank in the fitted directions
+or an unsupported singularity does not yield an accepted fit.
+These checks are local; they neither find a global optimum nor give a
+confidence interval for leaving the boundary.
+
 #### Starting on a special position
 
 Under **Edit starting values**, **Avoid symmetry-aligned automatic starts at

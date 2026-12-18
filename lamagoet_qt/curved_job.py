@@ -308,10 +308,10 @@ def validate_options(o):
         if sum(x*x for x in vector(o["CURVED_REFERENCE"])) == 0:
             raise ValueError("Multi-harmonic angular reference direction cannot be zero")
         number(o["CURVED_PLANE_ANGLE"])
-    for key, upper in (("CURVED_MAX_CYCLES", 10000), ("CURVED_TIME_LIMIT", 86400), ("CURVED_JOB_TIMEOUT", 604800)):
-        if not 1 <= int(o[key]) <= upper:
-            raise ValueError(f"{key} must be between 1 and {upper}")
     if o.get("CURVED_ELECTRONIC_SOURCE") != "current_har":
+        for key, upper in (("CURVED_MAX_CYCLES", 10000), ("CURVED_TIME_LIMIT", 86400), ("CURVED_JOB_TIMEOUT", 604800)):
+            if not 1 <= int(o[key]) <= upper:
+                raise ValueError(f"{key} must be between 1 and {upper}")
         standalone_directory(o)
     if o.get("TONTO_REFINEMENT_TARGET") == "f":
         if o.get("TONTO_WEIGHTING_SCHEME") != "sigma":
