@@ -73,10 +73,14 @@ _lamagoet_factor_replay() (
         echo 'λ/2 replay uses calculated h and 2h factors from the TSF and one measured reflection file.'
     fi
     "$exe" "${flags[@]}" || exit 1
+    if [[ "$mode" != normal ]]; then
+        grep -q 'Saved-factor structural fit converged' stdout && [[ -s "$JOBNAME.archive.fcf" ]] || exit 1
+    fi
+    if [[ "${RESDENS:-false}" == true || "${SHELXL_RESIDUAL_MAP:-false}" == true ]]; then
+        _lamagoet_update_residual_cifs || exit 1
+    fi
     if [[ "$mode" == normal ]]; then
         PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" "$python" -m lamagoet_qt.normal_cycle || exit 1
-    else
-        grep -q 'Saved-factor structural fit converged' stdout && [[ -s "$JOBNAME.archive.fcf" ]] || exit 1
     fi
     echo "Completed one fixed-partition refinement: $result"
 )

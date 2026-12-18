@@ -349,6 +349,11 @@ def fit(opts, exe, step, cycle, density, remaining, *, run, crystal_receipt=None
     if cp2k and ((energy,inputs['density'],mokp) != _cp2k_density(original, job, density, cycle)
                  or _digest(precise) != inputs['geometry_from_input']):
         raise ValueError('Current CP2K density changed during the fit')
+    if enabled(opts.get('RESDENS')) or enabled(opts.get('SHELXL_RESIDUAL_MAP')):
+        # read_cycle fingerprints the archive. Finalize the standard map
+        # fields before that read, never during validation of a prior cycle.
+        from .residual_cif import update
+        update(folder, job)
     return _accept_fit(opts, folder, step, cycle, density, inputs, energy, previous, info if previous is not None else None)
 
 

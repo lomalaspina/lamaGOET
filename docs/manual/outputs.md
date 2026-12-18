@@ -260,6 +260,24 @@ weak-observation filtering, symmetry merging, and model-dependent systematic
 absence pruning must be applied to the immutable original observations again,
 not to a previously merged subset.
 
+After the standard final map succeeds, lamaGOET writes its maximum, minimum
+and r.m.s. in e/Å³ to `_refine_diff_density_max`, `_refine_diff_density_min`
+and `_refine_diff_density_rms`. It uses the **Unit cell residual density**
+section of that job's Tonto output. This replaces placeholders left when
+Tonto wrote the CIF before evaluating the grid. The update applies to the
+archive CIF and the fractional and Cartesian refinement CIFs before they
+are copied to the final results folder. It also applies to requested maps
+in joint ADP cycles and saved-factor replay. Geometry-only files and earlier
+cycles are not rewritten. The optional nominal FMAP 2 map is a separate
+comparison and never supplies these CIF values.
+
+For native molecular Tonto HAR, lamaGOET sets the grid before the final
+map and requests the optional comparison in the same Tonto process, while
+the fitted factors and molecular orbitals are still available. Both maps
+belong to that fit's cycle. An IAM-only run also uses its own reported
+unit-cell values when present. No extra SCF is needed for this CIF update.
+The update is performed by lamaGOET, not when starting Tonto directly.
+
 `JOBNAME.lst` records the standard residual-density maximum, minimum, and
 r.m.s.; `JOBNAME.residual_density,cell.cube` is the spatial field. If
 `SHELXL_RESIDUAL_MAP=true`, the listing also contains a labelled **Nominal

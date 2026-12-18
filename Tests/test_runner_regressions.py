@@ -522,12 +522,20 @@ class RunnerRegressionTest(unittest.TestCase):
                 self.assertTrue(
                     all("|| exit 1" in tail for tail in residual_calls)
                 )
-                self.assertRegex(
-                    run_script,
-                    r'(?s)elif \[\[ "\$SCFCALCPROG" == "Tonto" \]\]; then.*?'
-                    r'\$\{SHELXL_RESIDUAL_MAP:-false\}.*?GET_RESIDUALS.*?'
-                    r'APPEND_FINAL_RESIDUAL_SUMMARY',
-                )
+                # Native molecular HAR computes the standard map itself.
+                # Its orbitals are only available in the fit process.
+                native = function_body(text, "SCF_TO_TONTO")
+                self.assertLess(native.index("_lamagoet_native_map_request"),
+                                native.index("local _tsf_tonto_rc="))
+                self.assertLess(native.index("_lamagoet_native_map_result"),
+                                native.index("archive_cov.cif"))
+                dispatch = run_script.rsplit('elif [[ "$SCFCALCPROG" == "Tonto" ]]; then', 1)
+                self.assertEqual(len(dispatch), 2)
+                self.assertNotIn("GET_RESIDUALS", dispatch[1].split('DURATION=$SECONDS', 1)[0])
+                for routine in ("SCF_BLOCK_OBSERVED_TONTO", "SCF_BLOCK_REST_TONTO"):
+                    block = function_body(text, routine)
+                    self.assertLess(block.index("RESIDUAL_DENSITY_GRID"),
+                                    block.index("refine_hirshfeld_atoms"))
                 crystal_residual = re.search(
                     r'(?s)TONTO_TO_CRYSTAL.*?GET_RESIDUALS \|\| exit 1\s*\n\s*'
                     r'APPEND_FINAL_RESIDUAL_SUMMARY',

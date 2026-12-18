@@ -1611,11 +1611,13 @@ CP2K_FINAL_RESIDUALS() {
         _cp2k_error "requested nominal SHELXL FMAP 2 comparison cube was not written; inspect stdin and stdout"
         return 1
     fi
+    _lamagoet_update_residual_cifs || return 1
     EXPORT_FINAL_PERIODIC_WAVEFUNCTION || return 1
     EXPORT_FINAL_FINITE_WAVEFUNCTION || return 1
     mkdir -p "final.CP2K.residuals.${JOBNAME}"
     cp stdin "final.CP2K.residuals.${JOBNAME}/stdin"
     cp stdout "final.CP2K.residuals.${JOBNAME}/stdout"
+    cp -- "$JOBNAME.archive.cif" "final.CP2K.residuals.${JOBNAME}/$JOBNAME.archive.cif" || return 1
     ARCHIVE_SHELXL_RESIDUAL_MAP \
         "${JOBNAME}.shelxl_residual_density,cell.cube" \
         "final.CP2K.residuals.${JOBNAME}/${JOBNAME}.shelxl_residual_density,cell.cube"
@@ -4082,7 +4084,10 @@ TONTO_IAM_BLOCK(){
 	        echo "}" >> stdin
 	        echo "" >> stdin
 	        echo "Running Tonto IAM refinement." 
-                $TONTO
+                "$TONTO" || exit 1
+                if grep -q '^Unit cell residual density:' stdout; then
+                    _lamagoet_update_residual_cifs || exit 1
+                fi
 		DURATION=$SECONDS
 		echo "Job ended, elapsed time:" | tee -a $JOBNAME.lst
 		echo "$(($DURATION / 86400 )) days,  $((($DURATION / 3600) % 24 )) hours, $((($DURATION / 60) % 60 ))minutes and $(($DURATION % 60 )) seconds elapsed." | tee -a $JOBNAME.lst
@@ -4581,6 +4586,7 @@ SCF_BLOCK_OBSERVED_TONTO(){
 	echo "" >> stdin
 	if [[ "$XCWONLY" != "true" && "$PLOT_TONTO" == "false" && "$POWDER_HAR" != "true" ]]; then
 		echo "   ! Refine with regularized observed-density atom factors" >> stdin
+		RESIDUAL_DENSITY_GRID
 		echo "   refine_hirshfeld_atoms" >> stdin
 		echo "" >> stdin
 	fi
@@ -4659,6 +4665,7 @@ SCF_BLOCK_REST_TONTO(){
 		if [[ "${_joint_positive_har:-false}" == true ]]; then
 			echo "   ha_fit" >> stdin
 		else
+			RESIDUAL_DENSITY_GRID
 			echo "   refine_hirshfeld_atoms" >> stdin
 		fi
 		echo "" >> stdin
@@ -4682,6 +4689,7 @@ REPORT_TONTO_HAR_CYCLE(){
 }
 
 SCF_TO_TONTO(){
+	local _native_map=false
 	TONTO_HEADER
 	if [ "$SCFCALCPROG" = "elmodb" ]; then
 		READ_ELMO_FCHK
@@ -4795,6 +4803,10 @@ SCF_TO_TONTO(){
 			SCF_BLOCK_PROM_TONTO
 			SCF_BLOCK_REST_TONTO
 		fi
+		if grep -Eiq '^[[:space:]]*refine_hirshfeld_atoms[[:space:]]*$' stdin; then
+			_native_map=true
+			_lamagoet_native_map_request || exit 1
+		fi
        	fi
 	if [[ "${_joint_positive_har:-false}" == true &&
 	      ( "${RESDENS:-false}" == true || "${SHELXL_RESIDUAL_MAP:-false}" == true ) ]]; then
@@ -4840,6 +4852,9 @@ SCF_TO_TONTO(){
                 if [ ! -d "$J.tonto_cycle.$JOBNAME" ]; then
 	        	mkdir $J.tonto_cycle.$JOBNAME
                 fi
+		if [[ "$_native_map" == true && "$_tsf_tonto_rc" == 0 ]] && grep -q 'Wall-clock time taken' stdout; then
+			_lamagoet_native_map_result || exit 1
+		fi
 		cp $JOBNAME'.cartesian.cif2' $J.tonto_cycle.$JOBNAME/$J.$JOBNAME.cartesian_cov.cif2
 		cp $JOBNAME'.fractional.cif1' $J.tonto_cycle.$JOBNAME/$J.$JOBNAME.fractional_cov.cif1
 		cp $JOBNAME'.archive.cif' $J.tonto_cycle.$JOBNAME/$J.$JOBNAME.archive_cov.cif
@@ -4894,7 +4909,7 @@ SCF_TO_TONTO(){
 		sed -i 's/)//g' $JOBNAME.xyz
 	fi
 	echo "Tonto cycle number $J ended"
-	if ! grep -q 'Wall-clock time taken' "stdout"; then
+	if [[ "$_native_map" == true && "$_tsf_tonto_rc" != 0 ]] || ! grep -q 'Wall-clock time taken' "stdout"; then
 		echo "ERROR: problems in fit cycle, please check the $J.th stdout file for more details" | tee -a $JOBNAME.lst
 		exit 1
 	fi
@@ -5930,6 +5945,7 @@ GET_RESIDUALS(){
 	else
 		echo "Final .47/.wfn/.wfx export skipped: $SCFCALCPROG does not provide a finite canonical molecular-orbital representation for this residual-density model." >> "$JOBNAME.lst"
 	fi
+	_lamagoet_update_residual_cifs || return 1
 	EXPORT_FINAL_PERIODIC_WAVEFUNCTION || return 1
 	EXPORT_FINAL_FINITE_WAVEFUNCTION || return 1
 	if [[ "$USENOSPHERA2" == "true" ]]; then
@@ -7712,10 +7728,7 @@ run_script(){
 		# under lamaGOET's own "Begin rigid-atom fit" heading. Comparing the
 		# two is the whole point of starting from an IAM.
 		echo " $(awk '{a[NR]=$0}/^Structure refinement results/ && !b {b=NR}/^Wall-clock time taken for job /{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)"  >> $JOBNAME.lst
-		if [[ "$POWDER_HAR" != "true" && "${SHELXL_RESIDUAL_MAP:-false}" == "true" ]]; then
-			GET_RESIDUALS || exit 1
-			APPEND_FINAL_RESIDUAL_SUMMARY
-		fi
+		# Both native maps already belong to the final geometry report above.
 		if [[ "$XWR" == "true" ]]; then
 			RUN_XWR
 		fi

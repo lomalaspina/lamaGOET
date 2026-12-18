@@ -55,6 +55,43 @@ fi
 export LAMAGOET_DIR
 source "$LAMAGOET_DIR/lamagoet_qc_archive.sh"
 
+_lamagoet_update_residual_cifs() {
+    python3 "$LAMAGOET_DIR/lamagoet_qt/residual_cif.py" "$JOBNAME"
+}
+
+# refine_hirshfeld_atoms already computes the final standard map. Keep the
+# optional comparison in that process: a fresh process has no molecular
+# orbitals and must not rebuild the density from just a coordinate CIF.
+_lamagoet_native_map_request() {
+    [[ "${SHELXL_RESIDUAL_MAP:-false}" == true ]] || return 0
+    APPEND_SHELXL_RESIDUAL_MAP >> stdin || return 1
+    WRITE_ANHARMONIC_PDF_OPTIONS || return 1
+    if TONTO_FINAL_WAVEFUNCTION_EXPORTS_AVAILABLE; then
+        rm -f -- "$JOBNAME.47" "$JOBNAME.wfn" "$JOBNAME.wfx" || return 1
+        APPEND_FINAL_WAVEFUNCTION_EXPORTS || return 1
+    fi
+}
+
+_lamagoet_native_map_result() {
+    local directory="$J.tonto_cycle.$JOBNAME" artifact
+    local comparison="$JOBNAME.shelxl_residual_density,cell.cube"
+    if [[ "${SHELXL_RESIDUAL_MAP:-false}" == true ]]; then
+        if [[ ! -s "$comparison" ]]; then
+            echo "Missing requested nominal SHELXL FMAP 2 cube; inspect stdout" >&2
+            return 1
+        fi
+        ARCHIVE_SHELXL_RESIDUAL_MAP "$comparison" "$directory/$J.$comparison" || return 1
+        _lamagoet_archive_anharmonic_pdf_cubes || return 1
+        if TONTO_FINAL_WAVEFUNCTION_EXPORTS_AVAILABLE; then
+            for artifact in "$JOBNAME.47" "$JOBNAME.wfn" "$JOBNAME.wfx"; do
+                [[ -s "$artifact" ]] || { echo "Missing final $artifact" >&2; return 1; }
+                cp -- "$artifact" "$directory/$J.$artifact" || return 1
+            done
+        fi
+    fi
+    _lamagoet_update_residual_cifs
+}
+
 # ---------------------------------------------------------------------------
 # Locate GNU tools.
 #
