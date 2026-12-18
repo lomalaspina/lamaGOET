@@ -59,6 +59,30 @@ _lamagoet_update_residual_cifs() {
     python3 "$LAMAGOET_DIR/lamagoet_qt/residual_cif.py" "$JOBNAME"
 }
 
+# Use the last *fit* before any map-only invocation replaces stdout or
+# increments J. Never rediscover a fit by scanning old cycle directories.
+_lamagoet_list_result() {
+    local python=python3
+    if [[ -x "$LAMAGOET_DIR/.venv-qt/bin/python" ]]; then
+        python="$LAMAGOET_DIR/.venv-qt/bin/python"
+    fi
+    "$python" "$LAMAGOET_DIR/lamagoet_qt/fit_listing.py" "$@" >> "$JOBNAME.lst"
+}
+
+APPEND_FINAL_FIT_SUMMARY() {
+    local file="$J.tonto_cycle.$JOBNAME/$J.stdout"
+    _lamagoet_list_result "$JOBNAME" "$file" --fit --cycle "$J" "$@" || return 1
+    if [[ -n "${ENERGIA2:-}" && "$SCFCALCPROG" != Tonto && "$SCFCALCPROG" != elmodb ]]; then
+        local metric=RMSD
+        [[ "$SCFCALCPROG" == Crystal14 ]] && metric="SCF delta E"
+        printf '\nFinal geometry: Energy= %s, %s= %s\n' "$ENERGIA2" "$metric" "${RMSD2:-unknown}" >> "$JOBNAME.lst"
+    fi
+}
+
+APPEND_FINAL_RESIDUAL_SUMMARY() {
+    _lamagoet_list_result "$JOBNAME" stdout --map required
+}
+
 # refine_hirshfeld_atoms already computes the final standard map. Keep the
 # optional comparison in that process: a fresh process has no molecular
 # orbitals and must not rebuild the density from just a coordinate CIF.

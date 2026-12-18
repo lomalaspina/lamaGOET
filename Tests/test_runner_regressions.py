@@ -2385,20 +2385,17 @@ class RunnerRegressionTest(unittest.TestCase):
         )
         self.assertNotIn("# CP2K rows:", fit_row)
         self.assertNotIn("tee -a", residuals)
-        self.assertIn('stdout >> "${JOBNAME}.lst"', residuals)
+        self.assertIn("APPEND_FINAL_RESIDUAL_SUMMARY || return 1", residuals)
 
         starting = function_body(text, "CP2K_APPEND_STARTING_GEOMETRY")
-        final = function_body(text, "CP2K_APPEND_FINAL_GEOMETRY")
         self.assertIn("Starting Geometry", starting)
-        self.assertIn("Final Geometry", final)
-        self.assertIn("Rigid-atom fit results", final)
-        self.assertIn("Structure refinement results", final)
+        self.assertNotIn("Wall-clock time taken for job/", residuals)
         self.assertLess(
             run.index("CP2K_APPEND_STARTING_GEOMETRY"),
             run.index("SCF_TO_TONTO"),
         )
         self.assertLess(
-            run.index("CP2K_APPEND_FINAL_GEOMETRY"),
+            run.index("APPEND_FINAL_FIT_SUMMARY"),
             run.index("CP2K_FINAL_RESIDUALS"),
         )
         self.assertLess(
@@ -2465,22 +2462,18 @@ class IamResultsInSummaryTest(unittest.TestCase):
         for runner in RUNNERS:
             text = Path(runner).read_text(encoding="utf-8")
             with self.subTest(runner=runner):
-                self.assertIn(
-                    "APPEND_IAM_RESULTS(){",
-                    text,
-                    f"{runner} does not define APPEND_IAM_RESULTS",
-                )
-                self.assertIn(
-                    "'^IAM refinement'",
-                    text,
-                    f"{runner} does not look for Tonto's IAM refinement heading",
-                )
-                # Defined once, called before every Final Geometry block.
-                self.assertGreaterEqual(
-                    text.count("APPEND_IAM_RESULTS\n"),
-                    2,
-                    f"{runner} defines APPEND_IAM_RESULTS but never calls it",
-                )
+                self.assertIn('stdout --fit --iam --map optional', text)
+                self.assertIn('APPEND_FINAL_FIT_SUMMARY --map optional', text)
+                self.assertNotIn('/^Structure refinement results/ && !b', text)
+                self.assertNotIn('/^Residual density data/{b=NR}', text)
+
+    def test_molecular_joint_fit_requests_native_ranking(self):
+        # With no explicit output flags the ha_fit path can leave only a
+        # fitted CIF, which contains no final worst-reflection table.
+        block = function_body((Path(__file__).resolve().parents[1] / "lamaGOET.sh").read_text(), "CRYSTAL_BLOCK")
+        branch = block.split('|| "${_joint_positive_har:-false}" == true ]]; then', 1)[1].split("fi\n", 1)[0]
+        self.assertIn("show_fit_output= TRUE", branch)
+        self.assertIn("show_fit_results= TRUE", branch)
 
     def test_summary_blocks_do_not_use_unguarded_heading_extraction(self):
         """Result-block extraction must not fall back to the whole stdout.

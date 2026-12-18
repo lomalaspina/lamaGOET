@@ -252,6 +252,38 @@ estimate: it does not state that an inversion-twin fraction was present in the
 coordinate/ADP least-squares model.  See {doc}`principles` and
 {doc}`limitations` before interpreting the number.
 
+## Reading the final refinement listing
+
+At the end of a HAR, read `JOBNAME.lst` in this order:
+
+1. **Final refinement statistics** gives the last structural fit, including
+   the target-specific R factors, reflection and parameter counts and GoF
+   where reported. A starting IAM is labelled separately. When Tonto
+   reports **Worst reflections**, the listing keeps the subset statistics
+   and individual indexed reflections, including the signed standardised
+   differences, once. Do not quote the subset R factors as the fit results.
+   Tonto selects both tails of `F_z = (F_corr - F_pred) / F_sigma`.
+   Positive values mean the corrected observed amplitude exceeds the
+   prediction; negative values mean it falls below it. These are amplitude
+   differences even for an intensity refinement. The listing preserves
+   Tonto's order and signs, not a new ranking by absolute difference.
+   By default Tonto lists 40 reflections for more than 1,000 observations,
+   20 for 101–1,000, 10 for 51–100 and none for 50 or fewer.
+2. **Final Geometry** gives the final asymmetric-unit coordinates and ADPs
+   and the available bond, angle and torsion tables. A joint ADP fit that
+   reports only through its archive CIF identifies that source and uses
+   fractional coordinates. Consult the full fit output for diagnostics.
+3. **Residual density data** gives the final grid and the unit-cell
+   maximum, minimum and r.m.s. in e/Å³. An optional nominal SHELXL comparison
+   is listed separately. A fit without a map does not acquire residuals
+   from an earlier run.
+
+For example, a CRYSTAL23 job can have its last fit in Tonto cycle 11 and
+the map calculation in Tonto cycle 12. Cycle 12 is **not another fit**.
+The listing uses the cycle 11 fit statistics and geometry and the cycle 12
+map. For a saved-factor replay the listing belongs to the new replay
+directory and describes one fit, not a converged multi-cycle HAR.
+
 ## Residual-density outputs
 
 The final residual calculation rebuilds the current reflection population and

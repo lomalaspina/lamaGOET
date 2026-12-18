@@ -1546,34 +1546,6 @@ CP2K_APPEND_STARTING_GEOMETRY(){
     } >> "${JOBNAME}.lst"
 }
 
-CP2K_APPEND_FINAL_GEOMETRY(){
-    {
-        echo "__________________________________________________________________________________________________________________________________________________________________"
-        echo ""
-        echo "###############################################################################################"
-        echo "                                     Final Geometry                                            "
-        echo "###############################################################################################"
-        echo ""
-        echo "Energy= ${ENERGIA2:-unknown}, RMSD= ${RMSD2:-unknown}"
-        echo ""
-        awk '
-            { line[NR] = $0 }
-            /^Rigid-atom fit results$/ || /^Structure refinement results$/ {
-                start = NR - 2
-            }
-            start && /^Wall-clock time taken for job/ {
-                finish = NR - 2
-            }
-            END {
-                if (!start) exit
-                if (!finish || finish < start) finish = NR
-                for (i = start; i <= finish; i++) print line[i]
-            }
-        ' stdout
-        echo ""
-    } >> "${JOBNAME}.lst"
-}
-
 CP2K_FINAL_RESIDUALS() {
     _cp2k_log "Calculating residual density at final geometry"
     TONTO_HEADER
@@ -1633,7 +1605,7 @@ CP2K_FINAL_RESIDUALS() {
             cp "$artifact" "final.CP2K.residuals.${JOBNAME}/$artifact"
         fi
     done
-    awk '{a[NR]=$0}/^Residual density data/{b=NR}/^Wall-clock time taken for job/{c=NR}END{for(d=b-2;d<c-1;++d)print a[d]}' stdout >> "${JOBNAME}.lst"
+    APPEND_FINAL_RESIDUAL_SUMMARY || return 1
     echo "Final molecular .47/.wfn/.wfx export skipped: a periodic CP2K wavefunction is represented by TREXIO instead." >> "${JOBNAME}.lst"
     _lamagoet_publish_latest_cif final
 }
@@ -1698,7 +1670,7 @@ CP2K_RUN_HAR() {
     else
         _cp2k_log "Reusing the current converged CP2K density for final residuals."
     fi
-    CP2K_APPEND_FINAL_GEOMETRY || return 1
+    APPEND_FINAL_FIT_SUMMARY || return 1
     CP2K_FINAL_RESIDUALS || return 1
 
     _cp2k_log "Periodic CP2K HAR finished"
@@ -4088,6 +4060,7 @@ TONTO_IAM_BLOCK(){
                 if grep -q '^Unit cell residual density:' stdout; then
                     _lamagoet_update_residual_cifs || exit 1
                 fi
+                _lamagoet_list_result "$JOBNAME" stdout --fit --iam --map optional || exit 1
 		DURATION=$SECONDS
 		echo "Job ended, elapsed time:" | tee -a $JOBNAME.lst
 		echo "$(($DURATION / 86400 )) days,  $((($DURATION / 3600) % 24 )) hours, $((($DURATION / 60) % 60 ))minutes and $(($DURATION % 60 )) seconds elapsed." | tee -a $JOBNAME.lst
@@ -4235,7 +4208,8 @@ CRYSTAL_BLOCK(){
         				echo "         show_fit_results= false" >> stdin
         			fi
         			echo "" >> stdin
-        			if [[ "$SCFCALCPROG" != "Tonto" ]]; then 
+				# A native joint ha_fit needs the final tables and ranking too.
+				if [[ "$SCFCALCPROG" != "Tonto" || "${_joint_positive_har:-false}" == true ]]; then
         				echo "	 show_fit_output= TRUE" >> stdin
         				echo "	 show_fit_results= TRUE" >> stdin
         				echo "" >> stdin
@@ -4338,10 +4312,6 @@ CLEAR_SHELXL_RESIDUAL_ARTIFACTS(){
 		"./final.CP2K.residuals.${JOBNAME}/${JOBNAME}.shelxl_residual_density,cell.cube"; do
 		[[ -f "$archived_target" ]] && rm -f -- "$archived_target"
 	done
-}
-
-APPEND_FINAL_RESIDUAL_SUMMARY(){
-	awk '{a[NR]=$0}/^Residual density data/{b=NR}/^Wall-clock time taken for job/{c=NR}END{for(d=b-2;d<c-1;++d)print a[d]}' stdout >> "${JOBNAME}.lst"
 }
 
 PERIODIC_XCW_BECKE_GRID(){
@@ -4936,14 +4906,17 @@ SCF_TO_TONTO(){
 			echo "full in stdout."
 			echo ""
 		} >> $JOBNAME.lst
-	elif [ $J = 1 ]; then
+	elif [[ "$SCFCALCPROG" != Tonto && "$_fit_heading_written" != true ]]; then
+		_fit_heading_written=true
+		local scf_column=RMSD
+		[[ "$SCFCALCPROG" == Crystal14 ]] && scf_column="SCF dE"
 		echo "====================" >> $JOBNAME.lst
 		echo "Begin rigid-atom fit" >> $JOBNAME.lst
 		echo "====================" >> $JOBNAME.lst
 		echo "" >> $JOBNAME.lst
 		echo "__________________________________________________________________________________________________________________________________________________________________" >> $JOBNAME.lst
 		echo "" >> $JOBNAME.lst
-		echo "Cycle   Fit      initial        final            R              R_w              Max.           Max.      No. of     No. of     Energy         RMSD         Delta " >> $JOBNAME.lst
+		echo "Cycle   Fit      initial        final            R              R_w              Max.           Max.      No. of     No. of     Energy         $scf_column         Delta" >> "$JOBNAME.lst"
 		echo "       Iter       chi2          chi2                                             Shift          Shift     params     eig's    at final      at final       Energy " >> $JOBNAME.lst
 		echo "                                                                                 /esd           param                near 0     Geom.          Geom.                " >> $JOBNAME.lst
 		echo "" >> $JOBNAME.lst
@@ -5697,33 +5670,6 @@ CHECK_ENERGY(){
 }
 
 
-APPEND_IAM_RESULTS(){
-	# Copy the starting IAM refinement into $JOBNAME.lst.
-	#
-	# Tonto heads the independent-atom-model refinement "IAM refinement" and
-	# the Hirshfeld atom refinement "Structure refinement results". Only the
-	# latter was ever copied into the summary, so a job started from a Tonto
-	# IAM lost precisely the numbers it was started for: without the IAM there
-	# is nothing to compare the HAR against, which is the entire reason for
-	# running one. The results were in stdout all along, just not in the file
-	# users are told holds the results.
-	#
-	# lamaGOET also looked for a "Rigid-atom fit results" heading. Current
-	# Tonto does not emit that string at all, so those extractions were dead.
-	[ -f stdout ] || return 0
-	grep -q '^IAM refinement' stdout || return 0
-	{
-		echo ""
-		echo "###############################################################################################"
-		echo "                        Independent Atom Model (IAM) refinement                                 "
-		echo "###############################################################################################"
-		echo ""
-		awk '/^IAM refinement/{copy=1}
-		     copy && /^Final asymmetric unit parameter values:/{exit}
-		     copy' stdout
-	} >> $JOBNAME.lst
-}
-
 FIT_TABLE_SUMMARY(){
 	# Emit one normalised, tab-separated record describing the last
 	# least-squares fit in stdout:
@@ -6380,10 +6326,9 @@ PERIODIC_XCW(){
 		echo "###############################################################################################"
 		echo "                              FIXED-GEOMETRY PERIODIC XCW RESULTS"
 		echo "###############################################################################################"
-		awk '/^Periodic XCW completed/{show=1} show{print} /^Wall-clock time taken for job/{show=0}' stdout
-		echo ""
-		awk '/^Residual density data/{show=1} show{print} /^Wall-clock time taken for job/{show=0}' stdout
+		awk '/^Periodic XCW completed/{show=1} /^Residual density data|^keyword found|^Wall-clock time taken for job/{show=0} show{print}' stdout
 	} >> "$JOBNAME.lst"
+	_lamagoet_list_result "$xcw_job" stdout --map optional || return 1
 	_lamagoet_finish_crystal_density || return 1
 }
 
@@ -6640,7 +6585,9 @@ RUN_XWR(){
 	echo "                                     RESIDUALS AFTER XCW                                       " >> $JOBNAME.lst
 	echo "###############################################################################################" >> $JOBNAME.lst
 	echo "" >> $JOBNAME.lst
-	echo " $(awk '{a[NR]=$0}/^Residual density data/{b=NR}/^Wall-clock time taken for job/{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)" >> $JOBNAME.lst
+	local report_job="$JOBNAME"
+	[[ "$XWR" == "true" ]] && report_job="$JOBNAME.XCW"
+	_lamagoet_list_result "$report_job" stdout --map optional || return 1
 }
 
 COMPLETECIFBLOCK(){
@@ -6954,6 +6901,7 @@ _lamagoet_prepare_tonto_hkl(){
 }
 
 run_script(){
+	local _fit_heading_written=false
 	SECONDS=0
 	# Remove same-name comparison cubes before any dispatch, including disabled
 	# Tonto-only jobs and runs that fail before reaching the residual step.
@@ -7609,8 +7557,9 @@ run_script(){
         			        	CHECK_ENERGY
 #						echo "I AM HERE!!!"
         		        	done
+					APPEND_FINAL_FIT_SUMMARY || exit 1
 					GET_RESIDUALS || exit 1
-					APPEND_FINAL_RESIDUAL_SUMMARY
+					APPEND_FINAL_RESIDUAL_SUMMARY || exit 1
 					if [[ "$SCFCALCPROG" == Crystal14 && "${HAR_WAVEFUNCTION_STALLED:-false}" != true &&
 					      "$J" -lt "$MAXCYCLE" && "${XWR:-false}" != true ]]; then
 						_lamagoet_finish_crystal_density || exit 1
@@ -7650,23 +7599,11 @@ run_script(){
 				fi
 			fi
 		fi
-		echo "__________________________________________________________________________________________________________________________________________________________________" >> $JOBNAME.lst
-		echo "" >> $JOBNAME.lst
-		APPEND_IAM_RESULTS
-		echo "###############################################################################################" >> $JOBNAME.lst
-		echo "                                     Final Geometry                                            " >> $JOBNAME.lst
-		echo "###############################################################################################" >> $JOBNAME.lst
-		echo "" >> $JOBNAME.lst
-		echo "Energy= $ENERGIA2, RMSD= $RMSD2" >> $JOBNAME.lst
-		echo " $(awk '{a[NR]=$0}/^Structure refinement results/ && !b {b=NR}/^Wall-clock time taken for job /{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)"  >> $JOBNAME.lst
-		if [[ "$SCFCALCPROG" != "Tonto" && "$SCFCALCPROG" != "optgaussian" && "$SCFCALCPROG" != "optorca" ]]; then 
-			echo " $(awk '{a[NR]=$0}/^Rigid-atom fit results/ && !b {b=NR}/^Fit statistics vs. angle/{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' $[$J-1].tonto_cycle.$JOBNAME/$[$J-1].stdout)"  >> $JOBNAME.lst
-			echo " $(awk '{a[NR]=$0}/^Reflections pruned/ && !b {b=NR}/^Wall-clock time taken for job/{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)"  >> $JOBNAME.lst
-		fi
 		if [[ "$SCFCALCPROG" != "optgaussian" && "$SCFCALCPROG" != "optorca" ]]; then  
 		        if [[ "$POWDER_HAR" != "true" && "$SCFCALCPROG" != "Crystal14" && "$SCFCALCPROG" != "CP2K"  ]]; then  
+					APPEND_FINAL_FIT_SUMMARY || exit 1
 			        GET_RESIDUALS || exit 1
-			        APPEND_FINAL_RESIDUAL_SUMMARY
+					APPEND_FINAL_RESIDUAL_SUMMARY || exit 1
                         fi
 		        if [[ "$XWR" == "true" ]]; then
 		        	RUN_XWR
@@ -7678,7 +7615,6 @@ run_script(){
 			SCF_TO_TONTO
 			GET_FREQ_ORCA
 		fi
-#		echo " $(awk '{a[NR]=$0}/^Reflections pruned/{b=NR}/^Atom coordinates/{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)"  >> $JOBNAME.lst
 		DURATION=$SECONDS
 		echo "Job ended, elapsed time:" | tee -a $JOBNAME.lst
 		echo "$(($DURATION / 86400 )) days,  $((($DURATION / 3600) % 24 )) hours, $((($DURATION / 60) % 60 ))minutes and $(($DURATION % 60 )) seconds elapsed." | tee -a $JOBNAME.lst
@@ -7714,21 +7650,9 @@ run_script(){
                 else
                         SCF_TO_TONTO
                 fi
-		echo "__________________________________________________________________________________________________________________________________________________________________" >> $JOBNAME.lst
-		echo "" >> $JOBNAME.lst
-		APPEND_IAM_RESULTS
-		echo "###############################################################################################" >> $JOBNAME.lst
-		echo "                                     Final Geometry                                            " >> $JOBNAME.lst
-		echo "###############################################################################################" >> $JOBNAME.lst
-		echo "" >> $JOBNAME.lst
-		# Tonto emits one "Structure refinement results" block per refinement,
-		# so a job that starts from a Tonto IAM produces two: the IAM first,
-		# then the Hirshfeld atom refinement. Record the FIRST match, not the
-		# last, or the IAM block is dropped and the summary shows only the HAR
-		# under lamaGOET's own "Begin rigid-atom fit" heading. Comparing the
-		# two is the whole point of starting from an IAM.
-		echo " $(awk '{a[NR]=$0}/^Structure refinement results/ && !b {b=NR}/^Wall-clock time taken for job /{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)"  >> $JOBNAME.lst
-		# Both native maps already belong to the final geometry report above.
+		if [[ "$POWDER_HAR" != "true" ]]; then
+			APPEND_FINAL_FIT_SUMMARY --map optional || exit 1
+		fi
 		if [[ "$XWR" == "true" ]]; then
 			RUN_XWR
 		fi
@@ -7749,18 +7673,10 @@ run_script(){
 				SCF_TO_TONTO
 				ELMODB
 			done
-			echo "__________________________________________________________________________________________________________________________________________________________________" >> $JOBNAME.lst
-			echo "" >> $JOBNAME.lst
-			APPEND_IAM_RESULTS
-			echo "###############################################################################################" >> $JOBNAME.lst
-			echo "                                     Final Geometry                                            " >> $JOBNAME.lst
-				echo "###############################################################################################" >> $JOBNAME.lst
-			echo "" >> $JOBNAME.lst
-			echo " $(awk '{a[NR]=$0}/^Structure refinement results/ && !b {b=NR}/^Wall-clock time taken for job /{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)"  >> $JOBNAME.lst
-		        if [[ "$POWDER_HAR" != "true" ]]; then  
-			        GET_RESIDUALS || exit 1
-			        echo " $(awk '{a[NR]=$0}/^Reflections pruned/{b=NR}/^Atom coordinates/{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)"  >> $JOBNAME.lst
-			        echo " $(awk '{a[NR]=$0}/^Residual density data/{b=NR}/^Wall-clock time taken for job/{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)" >> $JOBNAME.lst
+			if [[ "$POWDER_HAR" != "true" ]]; then
+				APPEND_FINAL_FIT_SUMMARY || exit 1
+				GET_RESIDUALS || exit 1
+				APPEND_FINAL_RESIDUAL_SUMMARY || exit 1
                         fi
 			if [[ "$XWR" == "true" ]]; then
 				RUN_XWR
@@ -7785,18 +7701,10 @@ run_script(){
 		        	SCF_TO_TONTO
 	        		GAMESS_ELMODB_OLD_PDB
 			done
-			echo "__________________________________________________________________________________________________________________________________________________________________" >> $JOBNAME.lst
-			echo "" >> $JOBNAME.lst
-			APPEND_IAM_RESULTS
-			echo "###############################################################################################" >> $JOBNAME.lst
-			echo "                                     Final Geometry                                            " >> $JOBNAME.lst
-				echo "###############################################################################################" >> $JOBNAME.lst
-			echo "" >> $JOBNAME.lst
-			echo " $(awk '{a[NR]=$0}/^Structure refinement results/ && !b {b=NR}/^Wall-clock time taken for job /{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)"  >> $JOBNAME.lst
-		        if [[ "$POWDER_HAR" != "true" ]]; then  
-			        GET_RESIDUALS || exit 1
-			        echo " $(awk '{a[NR]=$0}/^Reflections pruned/{b=NR}/^Atom coordinates/{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)"  >> $JOBNAME.lst
-			        echo " $(awk '{a[NR]=$0}/^Residual density data/{b=NR}/^Wall-clock time taken for job/{c=NR}END{for (d=b-2;d<c-1;++d) print a[d]}' stdout)" >> $JOBNAME.lst
+			if [[ "$POWDER_HAR" != "true" ]]; then
+				APPEND_FINAL_FIT_SUMMARY || exit 1
+				GET_RESIDUALS || exit 1
+				APPEND_FINAL_RESIDUAL_SUMMARY || exit 1
                         fi
 			if [[ "$XWR" == "true" ]]; then
 				RUN_XWR
@@ -8011,6 +7919,7 @@ _lamagoet_joint_cycles() {
         fi
         if [[ -e "$folder/converged.json" ]]; then
             cmp -s "$folder/converged.json" "$folder/accepted.json" || return 1
+            _lamagoet_list_result "$JOBNAME" "$folder/stdout" --fit --cycle "$J" --joint --map optional || return 1
             if [[ "$SCFCALCPROG" == Crystal14 ]]; then
                 _lamagoet_finish_crystal_density || return 1
             fi

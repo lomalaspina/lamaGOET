@@ -135,7 +135,7 @@ test_cp2k_stationary_energy_stops_before_another_tonto_fit() {
         CP2K_FIT_ROW_PENDING=false
     }
     CP2K_APPEND_STARTING_GEOMETRY() { return 0; }
-    CP2K_APPEND_FINAL_GEOMETRY() { return 0; }
+    APPEND_FINAL_FIT_SUMMARY() { [[ "$J" -eq 3 ]]; }
     CP2K_FINAL_RESIDUALS() {
         final_residuals=$((final_residuals + 1))
     }

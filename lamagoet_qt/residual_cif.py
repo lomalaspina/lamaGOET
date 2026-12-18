@@ -22,13 +22,13 @@ _TAG = re.compile(r"(\s*_refine_diff_density_(max|min|rms)[ \t]+)(?:" + _NUMBER 
                   r"|[.?])([ \t]*(?:#[^\r\n]*)?)(\r?\n)?", re.I)
 
 
-def read_residuals(lines, job):
-    """Only read the standard map, never *atom* extrema or the FMAP 2 comparison."""
+def read_residuals(lines, job, *, section="Unit cell residual density:"):
+    """Read one named unit-cell map; the CIF always uses the standard one."""
     result = None
     reading = finished = False
     for line in lines:
         line = line.strip()
-        if line == "Unit cell residual density:":
+        if line == section:
             if finished or reading:
                 raise ValueError("incomplete or misplaced residual-density block")
             result, reading = {}, True

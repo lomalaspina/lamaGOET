@@ -81,6 +81,9 @@ _lamagoet_factor_replay() (
     fi
     if [[ "$mode" == normal ]]; then
         PYTHONPATH="$_lamagoet_env_dir${PYTHONPATH:+:$PYTHONPATH}" "$python" -m lamagoet_qt.normal_cycle || exit 1
+        _lamagoet_list_result "$JOBNAME" stdout --fit --joint --replay --map optional || exit 1
+    else
+        _lamagoet_list_result "$JOBNAME" stdout --fit --replay --map optional || exit 1
     fi
     echo "Completed one fixed-partition refinement: $result"
 )
