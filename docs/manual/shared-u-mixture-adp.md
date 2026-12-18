@@ -597,6 +597,11 @@ convergence label never certifies a new fit.
 
 ### Read-only displacement-cloud viewer
 
+Choose **Model only — no local Gaussian** to see the symmetry-related
+component centres alone. The viewer combines coincident centres and shows
+their weights by marker area. **Local Gaussian ellipsoid only** shows the
+shared Gaussian centred at the mean. Neither view alone is the full PDF.
+
 Use **Open displacement cloud…** to open an explicitly identified
 `tonto.shared-u-mixture-adp` version-1 JSON artifact. The viewer checks the
 canonical component weights, target identity, site orbit, local covariance

@@ -55,6 +55,30 @@ class ProbabilityMesh:
     display_phase_order: int | None = None
 
 
+@dataclass(frozen=True)
+class MotionSupport:
+    """Centred, site-averaged displacement measure before local broadening."""
+    offsets: np.ndarray
+    masses: np.ndarray
+    covariance: np.ndarray
+    discrete: bool
+
+    @classmethod
+    def from_model(cls, model):
+        # Save the validated native nodes, not the adaptive PDF mesh (which
+        # may later replace model.nodes for the display integration only).
+        nodes = model.nodes
+        weights = model.weights if model.weights is not None else np.full(len(nodes), 1 / len(nodes))
+        offsets, index = np.unique(nodes, axis=0, return_inverse=True)
+        masses = np.bincount(index.ravel(), weights=weights)
+        covariance = offsets.T @ (masses[:, None] * offsets)
+        if not np.allclose(model.local_u + covariance, model.total_u, atol=2e-10, rtol=2e-9):
+            raise ValueError("Model-only displacement moment disagrees with total U")
+        for array in (offsets, masses, covariance):
+            array.setflags(write=False)
+        return cls(offsets, masses, covariance, model.weights is not None)
+
+
 class CloudModel:
     def __init__(self, data: dict):
         if data.get("schema") not in {"tonto.curved-adp", "tonto.lissajous-adp", "tonto.shared-u-mixture-adp", "tonto.independent-overtone-adp"} or data.get("version") != 1:
@@ -127,6 +151,7 @@ class CloudModel:
                 raise ValueError("Atom coordinates disagree with model cell")
         self.inverse = np.linalg.inv(self.local_u)
         self.norm = 1 / np.sqrt((2 * np.pi) ** 3 * np.linalg.det(self.local_u))
+        self.motion = MotionSupport.from_model(self)
 
     def _validate_lissajous_metadata(self):
         """Check the declared trajectory against native quadrature, not its label."""

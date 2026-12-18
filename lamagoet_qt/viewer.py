@@ -118,6 +118,8 @@ class StructureView(QWidget):
         self.depth_cueing = True
         self.show_probability_clouds = False
         self.probability_meshes = {}
+        self.motion_support = None
+        self.target_frame = None
         self.wireframe_atoms = False
         self.ellipsoid_only_labels = None
         self.scalar_meshes = []
@@ -129,6 +131,8 @@ class StructureView(QWidget):
         self.atoms = list(atoms)
         # Never attach a cloud from a different structure to a matching label.
         self.probability_meshes.clear()
+        self.motion_support = None
+        self.target_frame = None
         self.scalar_meshes.clear()
         self.bonds = infer_bonds(self.atoms) if len(self.atoms) <= 1400 else []
         self._selected_indices.clear()
@@ -178,7 +182,7 @@ class StructureView(QWidget):
             checked.append((v,f,QColor(color)))
         self.scalar_meshes=checked;self.update()
 
-    def _draw_world_mesh(self,painter,vertices,faces,color,center,extent):
+    def _project_vertices(self, vertices, center, extent):
         import numpy as np
         relative = vertices - np.asarray(center)
         cy, sy = math.cos(self.yaw), math.sin(self.yaw)
@@ -190,6 +194,49 @@ class StructureView(QWidget):
         pixels = rotated[:, :2] * scale * np.asarray(perspective)[..., None]
         pixels[:, 0] += self.width() / 2 + self.pan.x()
         pixels[:, 1] = self.height() / 2 + self.pan.y() - pixels[:, 1]
+        return pixels, rotated
+
+    def _draw_motion(self, painter, atom, center, extent):
+        """Show exact component masses or projected quadrature, never a fitted PDF."""
+        import numpy as np
+        _, motion = self.motion_support
+        pixels, rotated = self._project_vertices(motion.offsets + atom.cartesian, center, extent)
+        x, y, _, _ = self._project(atom.cartesian, center, extent)
+        painter.save()
+        if motion.discrete:
+            # Area, not radius, scales with the full site-averaged mass.
+            radii = 12 * np.sqrt(motion.masses / motion.masses.max())
+            painter.setPen(QPen(QColor('#ffe4ac'), 0.8))
+            for i in np.argsort(rotated[:, 2]):
+                painter.setBrush(self._depth_color(QColor('#ffa33d'), rotated[i, 2], extent))
+                painter.drawEllipse(QPointF(*pixels[i]), radii[i], radii[i])
+        else:
+            # Sum every sample in its 2-pixel screen bin. A logarithmic
+            # brightness scale keeps sparse portions visible, without
+            # connecting unrelated phase samples or adding any kernel.
+            width, height = (self.width()+1)//2, (self.height()+1)//2
+            bins = np.floor(pixels / 2).astype(int)
+            visible = ((bins[:, 0] >= 0) & (bins[:, 0] < width) &
+                       (bins[:, 1] >= 0) & (bins[:, 1] < height))
+            if visible.any():
+                column, row = bins[visible].T
+                mass = np.bincount(row*width + column, weights=motion.masses[visible],
+                                   minlength=width*height).reshape(height, width)
+                rgba = np.zeros((height, width, 4), np.uint8)
+                rgba[mass > 0, :3] = (255, 186, 82)
+                intensity = np.log1p(20 * mass / mass.max()) / np.log(21)
+                rgba[:, :, 3] = np.where(mass > 0, 55 + 200 * intensity, 0)
+                image = QImage(rgba.data, width, height, 4*width, QImage.Format.Format_RGBA8888)
+                painter.drawImage(QRectF(0, 0, 2*width, 2*height), image)
+        painter.setPen(QPen(QColor('#80edff'), 1.4))
+        painter.drawLine(QPointF(x-5, y), QPointF(x+5, y))
+        painter.drawLine(QPointF(x, y-5), QPointF(x, y+5))
+        painter.restore()
+        return max(12., float(np.linalg.norm(pixels - [x,y], axis=1).max()) + 6)
+
+    def _draw_world_mesh(self,painter,vertices,faces,color,center,extent):
+        import numpy as np
+        pixels, rotated = self._project_vertices(vertices, center, extent)
         tri = rotated[faces]
         normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
         norm = np.linalg.norm(normals, axis=1)
@@ -255,6 +302,8 @@ class StructureView(QWidget):
         self.update()
 
     def _center_and_extent(self) -> tuple[tuple[float, float, float], float]:
+        if self.target_frame is not None:
+            return self.target_frame
         if not self.atoms:
             if self.scalar_meshes:
                 import numpy as np
@@ -747,7 +796,10 @@ class StructureView(QWidget):
             )
             ellipsoid_drawn = False
             label_extent = radius
-            if self.show_probability_clouds and atom.label in self.probability_meshes:
+            if self.motion_support is not None and atom.label == self.motion_support[0]:
+                label_extent = self._draw_motion(painter, atom, center, extent)
+                ellipsoid_drawn = True
+            elif self.show_probability_clouds and atom.label in self.probability_meshes:
                 label_extent = self._draw_probability_cloud(painter, atom, color, center, extent)
                 ellipsoid_drawn = True
             if (not ellipsoid_drawn and self.show_ellipsoids and
@@ -809,6 +861,17 @@ class StructureView(QWidget):
                     Qt.AlignmentFlag.AlignCenter,
                     str(selection_order),
                 )
+        if self.target_frame is not None and self.projection_mode != "perspective":
+            scale = self._project(center, center, extent)[3]
+            desired = min(120, self.width() * .22) / scale
+            unit = 10 ** math.floor(math.log10(desired))
+            length = max(k * unit for k in (1, 2, 5) if k * unit <= desired * (1 + 1e-12))
+            y = self.height() - 19
+            painter.setPen(QPen(QColor("#edf3f7"), 1.5))
+            painter.drawLine(QPointF(18, y), QPointF(18 + length * scale, y))
+            for x in (18, 18 + length * scale):
+                painter.drawLine(QPointF(x, y-4), QPointF(x, y+4))
+            painter.drawText(QPointF(18, y-10), f"{length:g} Å")
         painter.end()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:

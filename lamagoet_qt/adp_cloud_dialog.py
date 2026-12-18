@@ -38,6 +38,9 @@ class AdpCloudDialog(QDialog):
         if self.model.data['target_label'] != self.model_files[0][0]:
             raise ValueError("Joint manifest and model atom identities disagree")
         self.mesh = None
+        self._building = False
+        self._valid_target = True
+        self._cloud_status = ""
         layout = QVBoxLayout(self)
         self.target_selector = QComboBox()
         for label, filename in self.model_files:
@@ -51,13 +54,20 @@ class AdpCloudDialog(QDialog):
         layout.addWidget(self.source)
         row = QHBoxLayout()
         self.mode = QComboBox()
-        self.mode.addItems(["Actual displacement probability cloud", "Equivalent second-moment ellipsoid"])
+        self.mode.addItems(["Total displacement probability cloud", "Equivalent ellipsoid — total U",
+                            "Model only — no local Gaussian", "Local Gaussian ellipsoid only"])
         self.mode.currentIndexChanged.connect(self._mode_changed)
         row.addWidget(self.mode)
         row.addWidget(QLabel("Enclosed probability"))
         self.probability = QSpinBox();self.probability.setRange(1, 99);self.probability.setValue(50);self.probability.setSuffix("%")
         self.probability.valueChanged.connect(self.rebuild)
-        row.addWidget(self.probability);layout.addLayout(row)
+        row.addWidget(self.probability)
+        self.focus_target = QCheckBox("Focus target")
+        self._framing_chosen = False
+        self.focus_target.setToolTip("Centre on the selected atom at a common scale for comparing all views.")
+        self.focus_target.toggled.connect(self._focus_changed)
+        row.addWidget(self.focus_target)
+        layout.addLayout(row)
         self.local_view = QCheckBox("Local environment within 4 Å of the modelled atom")
         self.local_view.setChecked(False);self.local_view.toggled.connect(self._set_structure)
         self.local_view.setToolTip('Unchecked: all asymmetric-unit atoms supplied by the native model, without changing their representatives. Checked: local4Å subset. Missing atoms are never borrowed from another job.')
@@ -69,6 +79,10 @@ class AdpCloudDialog(QDialog):
         self.export_cube=QPushButton('Export probability cube…');self.export_cube.clicked.connect(self._export_cube)
         row.addWidget(self.export_cube);layout.addLayout(row)
         self.status = QLabel();self.status.setWordWrap(True);layout.addWidget(self.status)
+        self.moment = QLabel()
+        self.moment.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.moment.setWordWrap(True)
+        layout.addWidget(self.moment)
         self.viewer = StructureView();self.viewer.show_labels = True;self.viewer.show_ellipsoids = True;self.viewer.show_cell = False
         self.viewer.wireframe_atoms=True
         self.viewer.ellipsoid_only_labels={self.model.data['target_label']}
@@ -102,7 +116,7 @@ class AdpCloudDialog(QDialog):
         self.viewer.update()
 
     def _export_cube(self):
-        if self.mesh is None:return
+        if self.mesh is None or self.mode.currentIndex() != 0:return
         filename,_=QFileDialog.getSaveFileName(self,'Export normalized displacement probability (not electron density)',
             self.model.data['target_label']+'.probability.cube','Gaussian cube (*.cube *.cub)')
         if not filename:return
@@ -120,12 +134,21 @@ class AdpCloudDialog(QDialog):
             if model.data['target_label'] != label:
                 raise ValueError("Joint manifest and model atom identities disagree")
             self.model = model
+            self._valid_target = True
             self.viewer.ellipsoid_only_labels={model.data['target_label']} if self.wireframe.isChecked() else None
             self._model_title()
             self.mesh = None;self.viewer.probability_meshes.clear()
             self.source.setText(f"{path}\nModel: {model.data['model']} — status: {model.data.get('fit_status', 'unknown')}")
-            self._set_structure();self.rebuild()
+            self._set_structure()
+            self.rebuild()
         except (ValueError, OSError, KeyError) as exc:
+            self._valid_target = False
+            self.mode.setEnabled(False)
+            self.export_cube.setEnabled(False)
+            self.probability.setEnabled(False)
+            self.viewer.motion_support = None
+            self.moment.clear()
+            self.source.setText(str(path))
             self.mesh = None;self.viewer.probability_meshes.clear();self.viewer.setVisible(False)
             self.status.setText(f"Cannot load selected angular target: {exc}")
 
@@ -136,7 +159,9 @@ class AdpCloudDialog(QDialog):
                      self.model.data['schema'], 'Multi-harmonic angular ADP')
         self.setWindowTitle(title + ' - probability cloud')
 
-    def _set_structure(self):
+    def _set_structure(self, *, refit=True):
+        if not self._valid_target:
+            return
         vectors = self.model.direct.T
         lengths = np.linalg.norm(vectors, axis=1)
         angles = [math.degrees(math.acos(np.clip(np.dot(vectors[i], vectors[j]) / (lengths[i] * lengths[j]), -1, 1)))
@@ -147,55 +172,119 @@ class AdpCloudDialog(QDialog):
             if self.local_view.isChecked() and np.linalg.norm(np.asarray(a["mean_cartesian"]) - self.model.mean) > 4:
                 continue
             u = np.asarray(a["total_covariance"])
+            if a["label"] == self.model.data["target_label"]:
+                u = self.model.local_u if self.mode.currentIndex() == 3 else self.model.total_u
             six = tuple(u[r, c] for r, c in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)))
             atoms.append(DisplayAtom(a["label"], a["element"], tuple(a["fractional"]), tuple(a["mean_cartesian"]),
                                      i, 0, occupancy=a["occupancy"], u_iso=float(np.trace(u) / 3), u_cartesian=six))
-        self.viewer.set_structure(cell, atoms)
-        self.viewer.show_probability_clouds = True
+        self.viewer.set_structure(cell, atoms, refit=refit)
         if self.mesh is not None:
             self.viewer.set_probability_mesh(self.model.data["target_label"], self.mesh.vertices, self.mesh.faces)
-            self._mode_changed()
+        self._show_mode()
 
-    def _mode_changed(self):
-        self.viewer.show_probability_clouds = self.mode.currentIndex() == 0 and self.mesh is not None
-        self.viewer.ellipsoid_probability = float(self.probability.value())
+    def _focus_changed(self):
+        self._framing_chosen = True
+        self.viewer.reset_framing()
+        self._apply_focus()
+
+    def _apply_focus(self):
+        if self.focus_target.isChecked():
+            self.viewer.projection_mode = "orthographic"
+            radius = max(np.linalg.norm(self.model.motion.offsets, axis=1).max(),
+                         2 * math.sqrt(np.linalg.eigvalsh(self.model.total_u)[-1]))
+            self.viewer.target_frame = (tuple(self.model.mean), float(radius) * 1.15)
+        else:
+            self.viewer.projection_mode = "perspective"
+            self.viewer.target_frame = None
         self.viewer.update()
 
+    def _mode_changed(self):
+        if self.mode.currentIndex() == 2 and not self._framing_chosen:
+            self.focus_target.setChecked(True)
+        self._set_structure(refit=False)
+        if self.mode.currentIndex() == 0 and self.mesh is None and not self._building:
+            self.rebuild()
+
+    def _show_mode(self):
+        if not self._valid_target:
+            return
+        mode = self.mode.currentIndex()
+        target = self.model.data["target_label"]
+        motion = self.model.motion
+        self.viewer.motion_support = (target, motion) if mode == 2 else None
+        self.viewer.show_probability_clouds = mode == 0 and self.mesh is not None
+        self.viewer.ellipsoid_probability = float(self.probability.value())
+        self.export_cube.setEnabled(self.viewer.show_probability_clouds)
+        self.mode.setEnabled(True)
+        self.probability.setEnabled(mode != 2 and not self._building)
+        visible = mode != 0 or self.mesh is not None
+        self.viewer.setEnabled(visible)
+        self.viewer.setVisible(visible)
+        self._apply_focus()
+        u = (self.model.total_u, self.model.total_u, motion.covariance, self.model.local_u)[mode]
+        component = ("total", "total", "model", "local")[mode]
+        values = ", ".join(f"{u[i,j]:.6g}" for i,j in ((0,0),(1,1),(2,2),(0,1),(0,2),(1,2)))
+        self.moment.setText(f"{target} · Cartesian U ({component}), Å² [11, 22, 33, 12, 13, 23]: {values}"
+                            f"   ·   RMS displacement: {math.sqrt(np.trace(u)):.5f} Å")
+        if mode == 2:
+            if not np.any(motion.offsets):
+                text = "Zero model displacement: all weight lies at the mean."
+            elif motion.discrete:
+                text = (f"{len(motion.offsets)} component centres after site symmetry. "
+                        "Marker area represents weight, not atomic size.")
+            else:
+                text = ("Sampled model displacements after site symmetry. Brighter pixels carry more "
+                        "projected weight (log scale), not a 3D probability density.")
+            self.status.setText(text + " Cyan cross: atomic mean. No Gaussian broadening.")
+        elif mode == 0:
+            self.status.setText(self._cloud_status)
+        elif mode == 1:
+            self.status.setText("Total U = local Gaussian U + model covariance. Ellipsoid of equal second moment only.")
+        else:
+            self.status.setText("Local Gaussian U only. The additional model displacement is excluded.")
+
     def rebuild(self):
-        self.export_cube.setEnabled(False)
-        self.target_selector.setEnabled(False)
-        self.probability.setEnabled(False);self.mode.setEnabled(False)
+        if self._building or not self._valid_target:
+            return
         # Do not display the preceding percentage's cloud under a new label.
         self.mesh = None;self.viewer.probability_meshes.clear()
-        self.viewer.setEnabled(False)
-        self.viewer.setVisible(False)
-        self.status.setText("Computing the normalized distribution and checking grid convergence…")
+        if self.mode.currentIndex() != 0:
+            self._show_mode()
+            return
+        self.target_selector.setEnabled(False)
+        self._building = True
+        self._cloud_status = "Computing the normalized distribution and checking grid convergence…"
+        self._show_mode()
         self.worker = _BuildMesh(self.model, self.probability.value() / 100)
         self.worker.signals.finished.connect(self._completed)
         self.worker.signals.failed.connect(self._failed)
         QThreadPool.globalInstance().start(self.worker)
 
     def _completed(self, mesh):
+        self._building = False
         self.target_selector.setEnabled(True)
         self.mesh = mesh
         self.viewer.set_probability_mesh(self.model.data["target_label"], mesh.vertices, mesh.faces)
-        self.status.setText(f"Actual cloud: {100 * mesh.enclosed_mass:.2f}% enclosed; grid integral {mesh.integrated_mass:.6f}; "
+        self._cloud_status = (f"Actual cloud: {100 * mesh.enclosed_mass:.2f}% enclosed; grid integral {mesh.integrated_mass:.6f}; "
                             f"{mesh.grid_size}³ grid. Surface level {mesh.level:.5g} Å⁻³. "
                             "The equivalent ellipsoid shows only the second moment, not this complete distribution.")
         if mesh.quadrature_relative_change is not None:
-            self.status.setText(self.status.text()+f" N/2N phase-quadrature change: {mesh.quadrature_relative_change:.3g} of the surface level.")
+            self._cloud_status += f" N/2N phase-quadrature change: {mesh.quadrature_relative_change:.3g} of the surface level."
         if mesh.display_phase_order is not None:
-            self.status.setText(self.status.text()+f" Automatic display phase order: {mesh.display_phase_order}; fitted parameters unchanged.")
-        self.export_cube.setEnabled(True)
-        self.probability.setEnabled(True);self.mode.setEnabled(True);self.viewer.setEnabled(True)
-        self.viewer.setVisible(True)
-        self._mode_changed()
+            self._cloud_status += f" Automatic display phase order: {mesh.display_phase_order}; fitted parameters unchanged."
+        self._show_mode()
 
     def _failed(self, message):
-        self.export_cube.setEnabled(False)
+        self._building = False
         self.target_selector.setEnabled(True)
-        self.status.setText("Cloud NOT displayed: " + message)
-        self.probability.setEnabled(True)
-        self.mesh = None;self.viewer.probability_meshes.clear();self.viewer.setEnabled(False)
-        self.viewer.setVisible(False)
-        # Keep the view disabled: no misleading ellipsoid fallback.
+        self._cloud_status = "Cloud NOT displayed: " + message
+        self.mesh = None
+        self.viewer.probability_meshes.clear()
+        # Never leave a substitute ellipsoid on screen after a failed PDF.
+        # Only an explicitly selected unbroadened measure is independent of
+        # the grid under construction.
+        if self.mode.currentIndex() != 2:
+            previous = self.mode.blockSignals(True)
+            self.mode.setCurrentIndex(0)
+            self.mode.blockSignals(previous)
+        self._show_mode()

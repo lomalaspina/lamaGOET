@@ -883,12 +883,16 @@ the cloud viewer offers a target selector. All those files must remain together.
 `curved.covariance` contains the full parameter covariance, with labelled target
 blocks, and `curved.uncertainty.json` includes the joint total-moment covariance
 in Å⁴, ordered by target and then $U_{11},U_{22},U_{33},U_{12},U_{13},U_{23}$.
-The angular-model
-solver, not the ordinary least-squares solver widgets, controls convergence.
-The runner uses one CPU thread and a 10 GiB process address-space limit.
-The whole-job time limit includes SCF and factor capture; the refinement
-limit starts in the native angular ADP solver. Reaching either limit is failure
-to finish, not evidence of convergence.
+In normal HAR, Tonto refines the displacement parameters together with
+the structure in `ha_fit`. The regular solver and cycle limits apply.
+There is no elapsed-time limit on the HAR loop: even an SCF taking weeks
+does not consume a separate ADP time budget. An external scheduler or
+the selected QC program can still impose its own limits.
+
+Only the standalone angular-model driver uses the separate solver, one
+CPU thread and a 10 GiB address-space limit. Its whole-job timer includes
+SCF and factor capture; its refinement timer starts inside the solver.
+Reaching a limit is not evidence of convergence.
 
 **Use suggested starting coefficients (not restraints)** is independent of
 automatic bond geometry. For a typical two-direction surface job, selecting
@@ -982,7 +986,7 @@ Run from that directory:
 
 Tonto reads the ordinary file named `stdin` in the working directory. For
 `model='planar'`, only the first angular triple and the plane angle participate.
-The run bounds are 1–10000 cycles and a positive time limit up to 86400 s;
+For this standalone command the bounds are 1–10000 cycles and a positive time limit up to 86400 s;
 reaching a bound is not convergence. Existing angular-model result files are refused
 instead of being overwritten.
 
@@ -1035,10 +1039,21 @@ the original measured reflection list.
 
 In lamaGOET, choose **Open displacement cloud…** and select
 `curved.model.json`. This opens a separate view and does not change the loaded
-CIF or activate a new refinement model. Select either:
+CIF or activate a new refinement model. Choose a target and a view:
 
-- **Actual displacement probability cloud**, the non-Gaussian distribution; or
-- **Equivalent second-moment ellipsoid**, a Gaussian with $U_{\rm total}$.
+- **Total displacement probability cloud** shows the complete distribution.
+- **Equivalent ellipsoid — total U** shows a Gaussian with $U_{\rm total}$.
+- **Model only — no local Gaussian** shows the site-averaged displacements
+  before convolution with the local Gaussian. The cyan cross is the mean.
+  For discrete centres, marker area represents probability, not atom size.
+  For sampled paths, brightness reflects projected weight. Rotate to separate
+  positions that overlap in projection. These points or paths need not have
+  a three-dimensional probability density, so probability contours and
+  probability-cube export are unavailable in this view.
+- **Local Gaussian ellipsoid only** shows the Gaussian with $U_{\rm local}$.
+  Compare the displayed model covariance with the two ellipsoids:
+  $U_{\rm total}=U_{\rm local}+U_{\rm model}$. This decomposition is a model
+  description, not independent evidence of a particular vibration.
 
 The enclosed-probability selector defaults to 50%. For the actual cloud the
 contour level $c_p$ is chosen so that
