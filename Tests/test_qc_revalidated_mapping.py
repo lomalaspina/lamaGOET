@@ -23,6 +23,23 @@ class RevalidatedMappingTest(unittest.TestCase):
         self.record['payload_sha256']=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':')).encode()).hexdigest()
         self.certificate.write_text(json.dumps(self.record))
     def inspect(self):return qc.inspect_archive(self.archive,'old',self.input,self.cif)
+    def test_compressed_scf_receipt_and_damage(self):
+        import gzip
+        path=self.archive/'1.old.out'
+        original=path.read_bytes()
+        hashes=self.inspect()['hashes']
+        packed=path.with_suffix('.out.gz')
+        packed.write_bytes(gzip.compress(original))
+        self.assertEqual(self.inspect()['hashes'],hashes)
+        path.write_bytes(original+b'conflict')
+        with self.assertRaisesRegex(ValueError,'disagree'):self.inspect()
+        path.unlink()
+        self.assertEqual(self.inspect()['hashes'],hashes)
+        record=qc.stage(self.inspect(),self.source,'old',self.input,self.cif,2)
+        self.assertEqual((self.source/'old.out').read_bytes(),original)
+        packed.write_bytes(packed.read_bytes()[:-3])
+        with self.assertRaises(ValueError):self.inspect()
+
     def test_accept_and_preserve_failed_producer(self):
         c=self.inspect();self.assertIn('atom-order-revalidated.json',c['files'])
         record=qc.stage(c,self.source,'old',self.input,self.cif,2)

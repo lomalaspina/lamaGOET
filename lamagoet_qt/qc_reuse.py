@@ -5,6 +5,7 @@ ordered input must match the archived calculation, including basis and SCF
 settings. Only the initial single point/properties are skipped.
 """
 from pathlib import Path
+from .qc_output import select_log, read_log, copy_artifact, artifact_hashes
 import argparse
 import gzip
 import hashlib
@@ -65,7 +66,7 @@ def discover_near_cif(cif):
             order=json.loads((archive/f'1.{name}.atom-order.json').read_text())
             if order.get('source_cif_sha256')!=digest(zero) or order.get('ordered_input_sha256')!=digest(archive/f'1.{name}.d12'):continue
             if any(not (archive/f'1.{name}.{ext}').is_file() for ext in ('GRED.gz','f9','f98')):continue
-            output=(archive/f'1.{name}.out').read_text(errors='replace')
+            output=read_log(select_log(archive/f'1.{name}.out'),errors='replace')
             if 'SCF ENDED - CONVERGENCE ON ENERGY' not in output or 'EEEEEEEEEE TERMINATION' not in output:continue
             saved=CrystalStructure.from_cif(zero)
             if not np.allclose(selected.cell.vectors,saved.cell.vectors,atol=1e-8,rtol=0):continue
@@ -93,6 +94,7 @@ def inspect_bundle(options, generated_input, generated_cif, destination):
     if old.get('SCFCALCPROG')!='Crystal14':raise ValueError('Source is not a Crystal23 job')
     archive=root/f'1.Crystal14.cycle.{name}'
     files={ext:archive/f'1.{name}.{ext}' for ext in ('d12','out','f9','f98','atom-order.json','GRED.gz')}
+    files['out']=select_log(files['out'])
     source_cif=root/f'0.tonto_cycle.{name}'/f'0.{name}.fractional.cif1'
     for p in [*files.values(),source_cif]:
         if not p.is_file() or p.stat().st_size==0:raise ValueError('Missing completed-QC evidence: '+str(p))
@@ -104,7 +106,7 @@ def inspect_bundle(options, generated_input, generated_cif, destination):
     _,current,_=identify(generated_input,generated_cif)
     if current!=order.get('output_order'):
         raise ValueError('Current CIF atom labels/elements do not match the archived QC ordering')
-    out=files['out'].read_text(errors='replace')
+    out=read_log(files['out'],errors='replace')
     if 'SCF ENDED - CONVERGENCE ON ENERGY' not in out or 'EEEEEEEEEE TERMINATION' not in out:
         raise ValueError('Source CRYSTAL output does not certify SCF convergence and termination')
     energy=re.findall(r'TOTAL ENERGY[^\n]*?\)\s+([-+0-9.EeDd]+)\s+DE([-+0-9.EeDd]+)',out)
@@ -128,16 +130,16 @@ def stage(options,generated_input,generated_cif,destination,job_name):
     if any(p.exists() for p in targets):raise ValueError('QC reuse would overwrite existing results; choose a new result directory')
     archive.mkdir()
     for ext,source in data['files'].items():
-        with source.open('rb') as src,(archive/f'1.{job_name}.{ext}').open('xb') as dst:shutil.copyfileobj(src,dst)
+        copy_artifact(source,archive/f'1.{job_name}.{ext}')
     for ext in ('out','f9','f98'):
-        with data['files'][ext].open('rb') as src,(dest/f'{job_name}.{ext}').open('xb') as dst:shutil.copyfileobj(src,dst)
+        copy_artifact(data['files'][ext],dest/f'{job_name}.{ext}')
     with gzip.open(data['files']['GRED.gz'],'rb') as src,(dest/f'{job_name}.GRED').open('xb') as dst:shutil.copyfileobj(src,dst)
     order={**data['order'],'ordered_input_sha256':digest(generated_input),'source_cif_sha256':digest(generated_cif),
            'restart_certified':False,'reused_first_qc_source':data['source']}
     (dest/f'{job_name}.d12.atom-order.json').write_text(json.dumps(order,indent=2)+'\n')
     record={k:v for k,v in data.items() if k not in ('files','order')}
     record.update(status='first_QC_reused_no_SCF_or_properties_run',
-        archived_files_sha256={k:digest(v) for k,v in data['files'].items()},
+        archived_files_sha256=artifact_hashes(data['files'],digest),
         generated_input_sha256=digest(generated_input),generated_cif_sha256=digest(generated_cif),
         policy='Exact ordered-input match excluding title/whitespace; labels verified; no GUESSP certification. Later HAR cycles calculate new densities normally.')
     (dest/'qc-reuse.json').write_text(json.dumps(record,indent=2)+'\n')

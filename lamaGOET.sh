@@ -1217,6 +1217,7 @@ TONTO_TO_CP2K() {
             _cp2k_log "WARNING: CP2K archive not certified for reuse: $(tail -n 1 "$cycle_dir/${I}.${JOBNAME}.archive-validation.log")"
         fi
     fi
+    _lamagoet_cp2k_logs+=("$output")
 }
 
 _cp2k_require_native_matrices() {
@@ -2766,7 +2767,7 @@ GAMESS_ELMODB_OLD_PDB(){
                 mkdir $I.$SCFCALCPROG.cycle.$JOBNAME
         fi
 	cp $JOBNAME.gamess.inp  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.gamess.inp
-	cp $JOBNAME.gamess.out  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.gamess.out
+	cp "$JOBNAME.gamess.out" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.gamess.out" || exit 1
 	cp sao  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.sao
 	rm ed* 
 	rm gamess_input*
@@ -2774,6 +2775,7 @@ GAMESS_ELMODB_OLD_PDB(){
 		echo "ERROR: Calculation of overlap integrals with gamessus finished with error, please check the $I.th gamess.out file for more details" | tee -a $JOBNAME.lst
 		exit 1
 	else 
+		_lamagoet_archive_cycle_out gamess.out || exit 2
 		echo "Calculation of overlap integrals with gamess done, writing elmodb input files"
 		if [[ ! -f "$( echo $SCFCALC_BIN | awk -F "/" '{print $NF}' )" ]]; then
 			cp $SCFCALC_BIN .
@@ -2818,7 +2820,8 @@ GAMESS_ELMODB_OLD_PDB(){
 			exit 1
 		else
 			echo "elmodb job finish correctly."
-			cp $JOBNAME.elmodb.out  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.out
+			cp "$JOBNAME.elmodb.out" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.out" || exit 1
+			_lamagoet_archive_cycle_out elmodb.out || exit 2
 			cp $JOBNAME.elmodb.inp  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.inp
 			cp $JOBNAME.fchk  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.fchk
 			if [ "$I" != "1" ]; then
@@ -2901,10 +2904,11 @@ ELMODB(){
                 if [ ! -d "$I.$SCFCALCPROG.cycle.$JOBNAME" ]; then
 		        mkdir $I.$SCFCALCPROG.cycle.$JOBNAME
                 fi
-		cp $JOBNAME.elmodb.out  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.out
+		cp "$JOBNAME.elmodb.out" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.out" || exit 1
 		cp $JOBNAME.elmodb.inp  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.inp
 		cp $JOBNAME.fchk  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.elmodb.fchk
 		_lamagoet_archive_elmo_input "$elmo_status" || exit 2
+		_lamagoet_archive_cycle_out elmodb.out || exit 2
 		if [ "$I" != "1" ]; then
 			cp $JOBNAME.xyz  $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.xyz
 		fi
@@ -3021,7 +3025,8 @@ TONTO_TO_ORCA(){
 		cp $JOBNAME.qxyz $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.qxyz
 	fi
 	cp $JOBNAME.molden.input $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.molden.input
-	cp $JOBNAME.out          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out
+	cp "$JOBNAME.out" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out" || exit 1
+	_lamagoet_archive_cycle_out out || exit 2
 	if [[ "$USENOSPHERA2" == "true" ]]; then
 		cp $JOBNAME.wfn $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.wfn
 	fi
@@ -3064,8 +3069,9 @@ TONTO_TO_OCC(){
 #	cp $JOBNAME.owf$JOBNAME.fchk $JOBNAME.fchk
 #	cp $JOBNAME.owf.$JOBNAME.fchk $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
 	cp $JOBNAME.owf.fchk     $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
-	cp $JOBNAME.out          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out
+	cp "$JOBNAME.out" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out" || exit 1
 	_lamagoet_archive_occ_input "$LAMAGOET_OCC_STATUS"
+	_lamagoet_archive_cycle_out out || exit 2
         if [ -f "cluster_charges" ]; then
 		cp cluster_charges          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.cluster_charges
         fi
@@ -5338,6 +5344,7 @@ TONTO_TO_CRYSTAL(){
 			rm -f ${JOBNAME}.XML
 		fi
 	cp "$JOBNAME.out" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out" || exit 1
+	_lamagoet_archive_cycle_out out || exit 2
 	_lamagoet_archive_properties_log "$JOBNAME" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME" || exit 1
 }
 
@@ -5528,7 +5535,8 @@ GET_FREQ_ORCA(){
 		cp $JOBNAME.qxyz $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.qxyz
 	fi
 	cp $JOBNAME.molden.input $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.molden.input
-	cp $JOBNAME.out          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out
+	cp "$JOBNAME.out" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out" || exit 1
+	_lamagoet_archive_cycle_out out || exit 2
 	if [[ "$USENOSPHERA2" == "true" ]]; then
 		cp $JOBNAME.wfn $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.wfn
 	fi
@@ -7422,7 +7430,8 @@ run_script(){
                         fi
 			cp $JOBNAME.inp          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.inp
 			cp $JOBNAME.molden.input $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.molden.input
-			cp $JOBNAME.out          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out
+			cp "$JOBNAME.out" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out" || exit 1
+			_lamagoet_archive_cycle_out out || exit 2
 			if [[ "$USENOSPHERA2" == "true" && "$SCCHARGES" != "true" ]]; then
 				cp $JOBNAME.wfn $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.wfn
                                 if [[ "$SCCHARGES" != "true" ]]; then 
@@ -7474,8 +7483,9 @@ run_script(){
 #			cp $JOBNAME.owf.$JOBNAME.fchk $JOBNAME.fchk
 #			cp $JOBNAME.owf.$JOBNAME.fchk $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
 			cp $JOBNAME.owf.fchk     $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.fchk
-			cp $JOBNAME.out          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out
+			cp "$JOBNAME.out" "$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.out" || exit 1
 			_lamagoet_archive_occ_input "$LAMAGOET_OCC_STATUS"
+			_lamagoet_archive_cycle_out out || exit 2
         		if [ -f "cluster_charges" ]; then
 				cp cluster_charges          $I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.cluster_charges
 		        fi
@@ -8184,6 +8194,7 @@ if [ "$EXIT" = "OK" ]; then
         # The file is still written; follow it with `tail -f` if you want to
         # watch the refinement as it goes.
         echo "lamaGOET: results are being written to $(pwd)/$JOBNAME.lst"
+	trap 'if [[ $? == 0 ]]; then _lamagoet_finish_cycle_logs || exit 2; fi' EXIT
 	run_script
 else
 #	clea

@@ -112,7 +112,22 @@ eigenvector calculation or change the selected GRED/XML import route.
 The properties listing is different: only the **latest successful**
 `JOBNAME.outp.gz` is kept in the working directory. It is not copied into
 each cycle. For example, read it with `gzip -dc sample.outp.gz | less`.
-The SCF output `I.JOBNAME.out` remains a separate, plain file in each cycle.
+The SCF output is separate. Both runners keep **each** successful SCF log
+as `I.JOBNAME.out.gz` in its cycle folder. For example, use
+`gzip -dc 7.Crystal14.cycle.sample/7.sample.out.gz | less`.
+The uncompressed working log stays available while energy, restart and
+refinement checks need it. On successful exit, an identical working copy
+is removed only after comparison with that cycle's gzip. A changed copy
+is retained. Failed jobs may still contain plain logs.
+
+The same policy applies to ORCA and OCC cycle logs and to the corresponding
+ELMO transfer and GAMESS overlap listings. CP2K's `.cp2k.out` is also
+an input to Tonto, so compression of fresh CP2K logs waits until the
+workflow finishes successfully. Archive reuse accepts plain or gzipped
+logs and validates the original bytes against any producer receipt.
+If both forms exist, they must agree. Unpacking happens in staging, not
+in the source cycle.
+
 The full properties listing is not used to restore a completed SCF.
 
 Each gzip is written to a temporary file and read back to verify its exact

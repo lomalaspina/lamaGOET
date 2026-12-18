@@ -102,6 +102,25 @@ class CP2KArchiveTests(unittest.TestCase):
 
     def inspect(self):return archive.inspect_archive(self.cycle,'job',self.snapshot)
 
+    def test_compressed_scf_receipt_and_damage(self):
+        import gzip
+        path=self.cycle/'1.job.cp2k.out'
+        original=path.read_bytes()
+        hashes=self.inspect()['hashes']
+        packed=path.with_suffix('.out.gz')
+        packed.write_bytes(gzip.compress(original))
+        self.assertEqual(self.inspect()['hashes'],hashes)
+        path.write_bytes(original+b'conflict')
+        with self.assertRaisesRegex(ValueError,'disagree'):self.inspect()
+        path.unlink()
+        self.assertEqual(self.inspect()['hashes'],hashes)
+        found=self.inspect()
+        found['cif_sha256']=sha(self.cif)
+        record=archive.stage(found,self.root,'job',self.snapshot,self.cif,2)
+        self.assertEqual(Path(record['output']).read_bytes(),original)
+        packed.write_bytes(packed.read_bytes()[:-3])
+        with self.assertRaises(ValueError):self.inspect()
+
     def test_complete_archive_and_repeated_retry_keep_cycle_two(self):
         before={p.name:sha(p) for p in self.cycle.iterdir()}
         for _ in range(3):

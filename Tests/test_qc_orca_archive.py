@@ -59,6 +59,21 @@ class OrcaArchive(unittest.TestCase):
 
     def inspect(self):return adapter.inspect_archive(self.archive,'test',self.input)
 
+    def test_compressed_scf_receipt_and_damage(self):
+        import gzip
+        path=self.out
+        original=path.read_bytes()
+        hashes=self.inspect()['hashes']
+        packed=path.with_suffix('.out.gz')
+        packed.write_bytes(gzip.compress(original))
+        self.assertEqual(self.inspect()['hashes'],hashes)
+        path.write_bytes(original+b'conflict')
+        with self.assertRaisesRegex(ValueError,'disagree'):self.inspect()
+        path.unlink()
+        self.assertEqual(self.inspect()['hashes'],hashes)
+        packed.write_bytes(packed.read_bytes()[:-3])
+        with self.assertRaises(ValueError):self.inspect()
+
     def test_matching_archive_unchanged(self):
         before={p:adapter.sha(p) for p in self.archive.iterdir()}
         result=self.inspect();self.assertEqual(result['electrons'],2)

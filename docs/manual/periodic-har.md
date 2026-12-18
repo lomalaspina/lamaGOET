@@ -59,6 +59,9 @@ This replaces the previous successful listing, not the SCF output. There
 is no per-cycle copy of the properties log. The launcher log is
 `.lamagoet_crystal_mpi/JOBNAME.properties-wrapper.log`. Properties outputs
 cannot replace the SCF's `JOBNAME.out`, `JOBNAME.f9` or `JOBNAME.f98`.
+Each successful SCF listing is archived as `I.JOBNAME.out.gz`, unlike
+the single rolling properties log. Automatic SCF reuse reads both the
+plain and compressed cycle listings.
 If an attempt fails, check the directory reported in the terminal. Older
 files are not renamed or removed.
 

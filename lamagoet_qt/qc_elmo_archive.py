@@ -1,5 +1,6 @@
 """Restricted standard-residue ELMO transfer validation; no invented SCF energy."""
 from pathlib import Path
+from .qc_output import artifact_hashes, read_log, select_log
 import json
 import re
 from . import qc_gaussian_archive as molecular
@@ -34,7 +35,7 @@ def validate_outputs(pdb,out,fchk,settings):
     if settings.get('schema')!='lamagoet-elmo-input-v1':raise ValueError('Missing ELMO producer input evidence')
     atoms=pdb_geometry(pdb)
     if atoms!=settings['atoms'] or sha(pdb)!=settings['pdb_sha256']:raise ValueError('Changed ELMO PDB geometry/identity')
-    text=regular(out).read_text()
+    text=read_log(regular(out))
     if text.count('CONGRATULATIONS: THE ELMO-TRANSFERs ENDED GRACEFULLY!!!')!=1:
         raise ValueError('ELMO output lacks one successful transfer')
     if re.search(r'\bNaN\b|SIGSEGV|SIGABRT|ERROR STOP|STOPPED|(?:^|\n)\s*(?:ERROR|FATAL)\b',text,re.I):
@@ -80,8 +81,8 @@ def inspect_archive(archive,job,generated_input):
     match=re.fullmatch(r'(\d+)\.elmodb\.cycle\.'+re.escape(job),archive.name)
     if not match or archive.is_symlink() or not archive.is_dir():raise ValueError('Not a regular ELMO archive')
     cycle=int(match[1]);stem=f'{cycle}.{job}'
-    files={k:regular(archive/(stem+'.'+ext)) for k,ext in dict(inp='elmodb.inp',out='elmodb.out',fchk='elmodb.fchk',pdb='elmodb.pdb',receipt='elmo-archive.json').items()}
-    before={k:sha(v) for k,v in files.items()};settings=current_input(generated_input)
+    files={k:regular(select_log(archive/(stem+'.'+ext)) if k=='out' else archive/(stem+'.'+ext)) for k,ext in dict(inp='elmodb.inp',out='elmodb.out',fchk='elmodb.fchk',pdb='elmodb.pdb',receipt='elmo-archive.json').items()}
+    before=artifact_hashes(files,sha);settings=current_input(generated_input)
     receipt=json.loads(files['receipt'].read_text())
     if receipt.get('schema')!='lamagoet-elmo-output-v1' or receipt.get('status')!='validated_completed_ELMO_transfer_with_unchanged_dependencies' or receipt.get('exit_code')!=0:
         raise ValueError('Missing successful ELMO producer evidence')
@@ -89,7 +90,7 @@ def inspect_archive(archive,job,generated_input):
     if receipt.get('archived_files_sha256')!={k:v for k,v in before.items() if k!='receipt'}:
         raise ValueError('ELMO archived artifacts changed')
     valid=validate_outputs(files['pdb'],files['out'],files['fchk'],settings)
-    if before!={k:sha(v) for k,v in files.items()}:raise ValueError('ELMO artifacts changed during inspection')
+    if before!=artifact_hashes(files,sha):raise ValueError('ELMO artifacts changed during inspection')
     return dict(program='elmodb',cycle=cycle,archive=str(archive.resolve()),files=files,hashes=before,**valid)
 
 

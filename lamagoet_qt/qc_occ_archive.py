@@ -1,5 +1,6 @@
 """Exact XYZ + recorded CLI/dependency reuse for ordinary restricted OCC HAR."""
 from pathlib import Path
+from .qc_output import artifact_hashes, read_log, select_log
 import json
 import re
 from . import qc_gaussian_archive as molecular
@@ -29,7 +30,7 @@ def validate_outputs(xyz,out,fchk,settings):
     if charge!=int(charge) or settings['multiplicity']!=1 or settings['unrestricted_option']:
         raise ValueError('OCC archive reuse currently requires a restricted integer-charge singlet')
     if re.search(r'mp2|ccsd|cis|td[a-]?dft|xtb',settings['method'],re.I):raise ValueError('Post-SCF/semiempirical OCC reuse unsupported')
-    atoms=geometry(xyz);text=Path(out).read_text(errors='strict')
+    atoms=geometry(xyz);text=read_log(out)
     if text.count('A job well done')!=1 or len(re.findall(r'^restricted spinorbital SCF energy converged after ',text,re.M))!=1:
         raise ValueError('OCC output lacks one successfully converged restricted SCF')
     if re.search(r'SIGSEGV|SIGABRT|\bNaN\b|SCF.*(?:not converged|failed)|terminated with error',text,re.I):
@@ -84,8 +85,8 @@ def inspect_archive(archive,job,generated_input):
     match=re.fullmatch(r'(\d+)\.OCC\.cycle\.'+re.escape(job),archive.name)
     if not match or archive.is_symlink() or not archive.is_dir():raise ValueError('Not a regular OCC cycle archive')
     cycle=int(match[1]);stem=f'{cycle}.{job}'
-    files={ext:regular(archive/(stem+'.'+ext)) for ext in ('xyz','out','fchk','occ-archive.json')}
-    before={k:sha(v) for k,v in files.items()}
+    files={ext:regular(select_log(archive/(stem+'.out')) if ext=='out' else archive/(stem+'.'+ext)) for ext in ('xyz','out','fchk','occ-archive.json')}
+    before=artifact_hashes(files,sha)
     receipt=json.loads(files['occ-archive.json'].read_text());settings=current_input(generated_input)
     if receipt.get('schema')!='lamagoet-occ-output-v1':raise ValueError('Unknown OCC archive receipt')
     if receipt.get('status')!='validated_completed_SCF_with_unchanged_dependencies' or receipt.get('exit_code')!=0:
@@ -94,7 +95,7 @@ def inspect_archive(archive,job,generated_input):
     if receipt.get('archived_files_sha256')!={k:before[k] for k in ('xyz','out','fchk')}:
         raise ValueError('OCC archived artifacts changed')
     validation=validate_outputs(files['xyz'],files['out'],files['fchk'],settings)
-    if before!={k:sha(v) for k,v in files.items()}:raise ValueError('OCC archive changed while inspecting')
+    if before!=artifact_hashes(files,sha):raise ValueError('OCC archive changed while inspecting')
     return dict(program='OCC',cycle=cycle,archive=str(archive.resolve()),files=files,hashes=before,**validation)
 
 

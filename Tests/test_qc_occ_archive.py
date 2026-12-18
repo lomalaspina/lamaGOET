@@ -31,6 +31,21 @@ class OccArchive(unittest.TestCase):
     def complete(self,code=0):
         return contract.archive(self.snapshot,self.ax,self.out,self.wave,self.receipt,code)
     def inspect(self):return q.inspect_archive(self.archive,'test',self.snapshot)
+    def test_compressed_scf_receipt_and_damage(self):
+        import gzip
+        path=self.out
+        original=path.read_bytes()
+        hashes=self.inspect()['hashes']
+        packed=path.with_suffix('.out.gz')
+        packed.write_bytes(gzip.compress(original))
+        self.assertEqual(self.inspect()['hashes'],hashes)
+        path.write_bytes(original+b'conflict')
+        with self.assertRaisesRegex(ValueError,'disagree'):self.inspect()
+        path.unlink()
+        self.assertEqual(self.inspect()['hashes'],hashes)
+        packed.write_bytes(packed.read_bytes()[:-3])
+        with self.assertRaises(ValueError):self.inspect()
+
     def test_valid_read_only_archive_and_missing_total_energy(self):
         before={p:q.sha(p) for p in self.archive.iterdir()}
         self.assertEqual(self.inspect()['electrons'],2)
@@ -93,7 +108,7 @@ class OccArchive(unittest.TestCase):
                     dest=Path(temp);(dest/'test.xyz').write_bytes(self.xyz.read_bytes())
                     text=runner.read_text();start=text.index('\t\t\tI=$"1"\n\t\t\t_lamagoet_prepare_occ_data_path')
                     end=text.index('\n\t\t\tCHECK_ENERGY',start)+len('\n\t\t\tCHECK_ENERGY')
-                    script='source "$LAMAGOET_DIR/lamagoet_qc_archive.sh"\n'+'''
+                    script='source "$LAMAGOET_DIR/lamagoet_shell_env.sh"\nsource "$LAMAGOET_DIR/lamagoet_qc_archive.sh"\n'+'''
 _lamagoet_qc_python(){ printf '%s\n' "$TEST_PYTHON"; }
 _lamagoet_prepare_occ_data_path(){ :; }
 SCF_TO_TONTO(){ J=$((J+1)); }
@@ -111,6 +126,7 @@ POWDER_HAR=false; QC_ARCHIVE_DISCOVERY=false
                     else:
                         self.assertEqual(p.returncode,0,p.stderr+p.stdout)
                         for n in (1,2):
+                            self.assertTrue((dest/f'{n}.OCC.cycle.test/{n}.test.out.gz').is_file())
                             receipt=json.loads((dest/f'{n}.OCC.cycle.test/{n}.test.occ-archive.json').read_text())
                             self.assertEqual(receipt['status'],'validated_completed_SCF_with_unchanged_dependencies')
     def test_both_runner_reuse_no_and_missing_display(self):
@@ -131,7 +147,7 @@ POWDER_HAR=false; QC_ARCHIVE_DISCOVERY=false
                         ' if os.environ["ANSWER"]!="no-display": m.question=lambda *args: os.environ["ANSWER"]=="yes"\n'
                         ' sys.argv=sys.argv[2:]\n raise SystemExit(q.main())\n'
                         'os.execv(sys.executable,[sys.executable]+sys.argv[1:])\n');py.chmod(0o755)
-                    script='source "$LAMAGOET_DIR/lamagoet_qc_archive.sh"\n'+'''
+                    script='source "$LAMAGOET_DIR/lamagoet_shell_env.sh"\nsource "$LAMAGOET_DIR/lamagoet_qc_archive.sh"\n'+'''
 _lamagoet_qc_python(){ printf '%s\n' "$PWD/prompt-python"; }
 _lamagoet_prepare_occ_data_path(){ :; }
 READ_GAUSSIAN_FCHK(){

@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from .qc_output import artifact_hashes, copy_artifact, read_log, select_log
 import re
 import shutil
 import sys
@@ -111,6 +112,7 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
     cycle = int(match[1]); stem = f'{cycle}.{job}'
     required = ['d12', 'out', 'f9', 'f98', 'atom-order.json']
     files = {ext: archive/(stem+'.'+ext) for ext in required}
+    files['out'] = select_log(files['out'])
     for path in files.values():
         if path.is_symlink() or not path.is_file() or not path.stat().st_size:
             raise ValueError('Missing/nonregular archive artifact: '+str(path))
@@ -120,7 +122,7 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
     deck = Path(input_path).read_text()
     if any(line.strip().upper() in {'EXTERNAL','EXTPOT','GHOSTS','OPTGEOM','FREQCALC'} for line in deck.splitlines()):
         raise ValueError('External/optimized input dependencies not validated for archive reuse')
-    output = files['out'].read_text(errors='replace')
+    output = read_log(files['out'],errors='replace')
     if ('SCF ENDED - CONVERGENCE ON ENERGY' not in output or
         'EEEEEEEEEE TERMINATION' not in output or
         re.search(r'ERROR\s*\*|SIGSEGV|SIGABRT|\bNaN\b', output, re.I)):
@@ -146,7 +148,7 @@ def inspect_archive(archive, job, input_path, cif_path, interface='gred'):
         # Prefer compressed evidence when both verified representations exist.
         path=present[0];files[ext+('.gz' if path.suffix=='.gz' else '')]=path
     return dict(cycle=cycle, source_job=job, archive=str(archive.resolve()), files=files,input_match=match_kind,
-                hashes={k:sha(v) for k,v in files.items()}, identities=identities,label_aliases=aliases)
+                hashes=artifact_hashes(files,sha), identities=identities,label_aliases=aliases)
 
 
 def discover(root, job, input_path, cif_path, interface='gred'):
@@ -234,7 +236,7 @@ def stage(candidate, root, job, input_path, cif_path, number, interface='gred'):
     previous = {}
     try:
         for ext, source in checked['files'].items():
-            shutil.copy2(source,temporary/f'{number}.{job}.{ext}')
+            copy_artifact(source,temporary/f'{number}.{job}.{ext}')
             if sha(temporary/f'{number}.{job}.{ext}') != checked['hashes'][ext]:
                 raise ValueError('Archived file changed while staging')
         # Preserve source evidence, but describe the NEW archive with the labels

@@ -1,5 +1,6 @@
 """Exact-input completed ORCA wavefunction archive validation and reuse."""
 from pathlib import Path
+from .qc_output import artifact_hashes, read_log, select_log
 import re
 from .qc_archive_restart import safe_job, sha
 from .qc_gaussian_archive import BOHR_ANGSTROM, ELEMENTS, NUMBER, numeric
@@ -104,11 +105,12 @@ def inspect_archive(archive,job,generated_input):
         raise ValueError('Incomplete previous reuse transaction')
     cycle=int(match[1]);stem=f'{cycle}.{job}'
     files={ext:archive/(stem+'.'+ext) for ext in ('inp','out','molden.input')}
+    files['out']=select_log(files['out'])
     for p in files.values():
         if p.is_symlink() or not p.is_file() or not p.stat().st_size: raise ValueError('Missing/nonregular ORCA artifact')
-    before={k:sha(p) for k,p in files.items()}
+    before=artifact_hashes(files,sha)
     if files['inp'].read_bytes()!=Path(generated_input).read_bytes(): raise ValueError('Generated input is not byte-identical')
-    geometry=input_geometry(generated_input);output=files['out'].read_text(errors='replace')
+    geometry=input_geometry(generated_input);output=read_log(files['out'],errors='replace')
     if output.count('ORCA TERMINATED NORMALLY')!=1 or re.search(r'SCF NOT CONVERGED|SCF did not converge|error termination|SIGSEGV|\bNaN\b',output,re.I):
         raise ValueError('ORCA did not finish successfully')
     if len(re.findall(r'SCF CONVERGED AFTER\s+\d+\s+CYCLES',output))!=1:
@@ -156,7 +158,7 @@ def inspect_archive(archive,job,generated_input):
             raise ValueError('Fractional restricted occupations unsupported')
         spin=sum(1 for o in wave['orbitals'] if abs(o['occupation']-1)<1e-6)
     if abs(spin-geometry['multiplicity']+1)>1e-5: raise ValueError('Molden spin populations disagree')
-    if before!={k:sha(p) for k,p in files.items()}: raise ValueError('Archive changed during inspection')
+    if before!=artifact_hashes(files,sha): raise ValueError('Archive changed during inspection')
     return dict(program='Orca',cycle=cycle,archive=str(archive.resolve()),files=files,hashes=before,
                 atoms=len(wave['atoms']),basis_functions=nb,electrons=electrons,
                 energy=numeric(energies[0]),geometry_max_A=discrepancy)

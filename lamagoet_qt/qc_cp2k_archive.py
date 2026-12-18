@@ -1,5 +1,6 @@
 """Restricted native CP2K archive inspection and explicit-consent staging."""
 from pathlib import Path
+from .qc_output import artifact_hashes, read_log, select_log, copy_artifact
 import argparse
 import json
 import re
@@ -38,7 +39,7 @@ def image_maps(text):
 def artifact_files(output,mokp):
     output=regular(output);mokp=regular(mokp)
     if output.parent.resolve()!=mokp.parent.resolve():raise ValueError('CP2K artifacts must share an archive')
-    maps=image_maps(output.read_text());files={output.name:output,mokp.name:mokp}
+    maps=image_maps(read_log(output));files={output.name.removesuffix('.gz'):output,mokp.name:mokp}
     expected=set()
     for kind,cells in maps.items():
         for i in range(1,len(cells)+1):
@@ -77,7 +78,7 @@ def converged_energy(text):
 
 def validate_outputs(output,mokp,settings):
     from cp2k_tonto_bridge import read_mokp,BridgeError
-    output=Path(output);text=output.read_text()
+    output=Path(output);text=read_log(output)
     energy=converged_energy(text)
     files=artifact_files(output,Path(mokp))
     try:wave=read_mokp(Path(mokp),retain_orbitals=True,build_density=False)
@@ -138,12 +139,13 @@ def inspect_archive(archive,job,generated_input):
     if receipt.get('input')!=settings:raise ValueError('CP2K deck/geometry/basis/executable differs')
     output=archive/(stem+'.cp2k.out');mokp=archive/(job+'.mokp')
     if receipt.get('output_name')!=output.name or receipt.get('mokp_name')!=mokp.name:raise ValueError('CP2K receipt names differ')
-    files=artifact_files(output,mokp);before={k:sha(p) for k,p in files.items()}
+    output=select_log(output)
+    files=artifact_files(output,mokp);before=artifact_hashes(files,sha)
     if receipt.get('files')!=before:raise ValueError('CP2K archived density artifacts changed')
     for ext,key in [('cp2k.inp','raw_input_sha256'),('subsys.inc','subsystem_sha256')]:
         if sha(regular(archive/(stem+'.'+ext)))!=receipt.get(key):raise ValueError('CP2K archived input changed')
     validation=validate_outputs(output,mokp,settings)
-    if before!={k:sha(p) for k,p in files.items()}:raise ValueError('CP2K archive changed during inspection')
+    if before!=artifact_hashes(files,sha):raise ValueError('CP2K archive changed during inspection')
     files[receipt_path.name]=receipt_path;before[receipt_path.name]=sha(receipt_path)
     return dict(program='CP2K',cycle=cycle,archive=str(archive.resolve()),files=files,hashes=before,**validation)
 
@@ -166,7 +168,7 @@ def stage(candidate,root,job,generated_input,cif,number):
     (dest/'REUSE_TRANSACTION_PENDING').touch()
     try:
         for name,path in checked['files'].items():
-            shutil.copy2(path,dest/name)
+            copy_artifact(path,dest/name)
             if sha(dest/name)!=checked['hashes'][name]:raise ValueError('CP2K archive changed during copy')
         # Source density keeps its true cycle; counters refer to NEW results.
         record={k:v for k,v in checked.items() if k!='files'}

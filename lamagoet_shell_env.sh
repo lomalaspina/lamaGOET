@@ -147,6 +147,48 @@ _lamagoet_gzip_verified() {
 # properties calculation. In particular never pick up a previous .outp.
 _lamagoet_density_prefix=
 _lamagoet_current_outp=
+# Only this invocation's successful outputs. The root SCF log remains
+# available to energy parsing, GUESSYMP and positive HAR throughout the run.
+_lamagoet_scf_log=
+_lamagoet_elmo_log=
+_lamagoet_gamess_log=
+_lamagoet_cp2k_logs=()
+_lamagoet_archive_cycle_out() {
+    local suffix=${1:-out} path
+    case "$suffix" in out|elmodb.out|gamess.out) ;; *) return 2 ;; esac
+    [[ "$I" =~ ^[0-9]+$ && "$JOBNAME" != */* && -n "$JOBNAME" && "$SCFCALCPROG" != */* ]] || return 2
+    path="$I.$SCFCALCPROG.cycle.$JOBNAME/$I.$JOBNAME.$suffix"
+    [[ -s "$path" && ! -L "$path" ]] || return 2
+    _lamagoet_gzip_verified "$path" "$path.gz" --remove-source || return 2
+    case "$suffix" in
+        out) _lamagoet_scf_log="$path.gz" ;;
+        elmodb.out) _lamagoet_elmo_log="$path.gz" ;;
+        gamess.out) _lamagoet_gamess_log="$path.gz" ;;
+    esac
+}
+
+_lamagoet_finish_cycle_logs() {
+    local suffix archive output
+    # CP2K's numbered output itself is a density input until Tonto and
+    # all final maps have returned. Never touch reused evidence or failures.
+    for output in "${_lamagoet_cp2k_logs[@]}"; do
+        [[ -s "$output" && "$output" == *.cp2k.out ]] || return 2
+        _lamagoet_gzip_verified "$output" "$output.gz" --remove-source || return 2
+    done
+    _lamagoet_cp2k_logs=()
+    for suffix in out elmodb.out gamess.out; do
+        case "$suffix" in
+            out) archive=$_lamagoet_scf_log ;;
+            elmodb.out) archive=$_lamagoet_elmo_log ;;
+            gamess.out) archive=$_lamagoet_gamess_log ;;
+        esac
+        [[ -n "$archive" ]] || continue
+        # No unverified second copy. A changed working log is never deleted.
+        [[ -s "$archive" && ! -L "$archive" && -s "$JOBNAME.$suffix" ]] || return 2
+        _lamagoet_gzip_verified "$JOBNAME.$suffix" "$archive" --remove-source || return 2
+    done
+    _lamagoet_scf_log=; _lamagoet_elmo_log=; _lamagoet_gamess_log=
+}
 _lamagoet_archive_properties_log() {
     local job=$1 prefix=$2
     if [[ -n "${_lamagoet_current_outp:-}" ]]; then

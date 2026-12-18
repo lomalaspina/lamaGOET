@@ -135,13 +135,51 @@ class CrystalArchiveTest(unittest.TestCase):
                 self.assertEqual(gzip.decompress((dest/f'1.test.{ext}.gz').read_bytes()),ext.encode()*20)
             for ext in ('GRED','KRED','outp'):
                 self.assertFalse((self.root/f'test.{ext}').exists())
-            self.assertEqual((dest/'1.test.out').read_bytes(), b'out'*20)
+            self.assertFalse((dest/'1.test.out').exists())
+            self.assertEqual(gzip.decompress((dest/'1.test.out.gz').read_bytes()), b'out'*20)
             self.assertEqual((self.root/'test.out').read_bytes(), b'out'*20)
             (self.root/'test.GRED').write_bytes(b'fresh')
             p = subprocess.run(['bash','-c','_lamagoet_gzip_verified(){ return 2; }; I=1; SCFCALCPROG=Crystal14; JOBNAME=test\n'+block],cwd=self.root,capture_output=True,text=True)
             self.assertEqual(p.returncode,1)
             self.assertEqual((self.root/'test.GRED').read_bytes(), b'fresh')
             self.assertEqual(source.count('_lamagoet_gzip_verified ${JOBNAME}.KRED'),2)
+
+    def test_out_finalization_only_for_completed_own_logs(self):
+        repo = Path(__file__).resolve().parents[1]
+        for runner in RUNNERS:
+            trap, = [x for x in runner.read_text().splitlines()
+                     if 'trap ' in x and '_lamagoet_finish_cycle_logs' in x]
+            for result in ('ok','changed','failed','reused'):
+                with self.subTest(runner=runner.name, result=result), tempfile.TemporaryDirectory() as tmp:
+                    root=Path(tmp)
+                    folder=root/'1.Crystal14.cycle.test'
+                    folder.mkdir()
+                    backup=folder/'1.test.out'
+                    working=root/'test.out'
+                    working.write_bytes(b'scf evidence')
+                    backup.write_bytes(working.read_bytes())
+                    cp2k=root/'2.test.cp2k.out'
+                    cp2k.write_bytes(b'last density input')
+                    script = f"""source "{repo}/lamagoet_shell_env.sh"
+I=1; SCFCALCPROG=Crystal14; JOBNAME=test
+{trap}
+[[ {result} != reused ]] || exit 0
+_lamagoet_archive_cycle_out out || exit 3
+_lamagoet_cp2k_logs+=("$PWD/2.test.cp2k.out")
+[[ -s test.out && -s 2.test.cp2k.out ]] || exit 4
+if [[ {result} == changed ]]; then echo changed >> test.out; fi
+if [[ {result} == failed ]]; then exit 6; fi
+exit 0
+"""
+                    p=subprocess.run(['bash','-c',script],cwd=root,capture_output=True,text=True)
+                    self.assertEqual(p.returncode,dict(ok=0,failed=6,changed=2,reused=0)[result],p.stderr)
+                    self.assertEqual(working.exists(),result!='ok')
+                    self.assertEqual(cp2k.exists(),result in ('failed','reused'))
+                    self.assertEqual(backup.exists(),result=='reused')
+                    if result!='reused':
+                        self.assertEqual(gzip.decompress(backup.with_suffix('.out.gz').read_bytes()),b'scf evidence')
+                    if result=='ok':
+                        self.assertEqual(gzip.decompress(cp2k.with_suffix('.out.gz').read_bytes()),b'last density input')
 
     def test_finish_checks_both_backups_before_removing_anything(self):
         job = self.root/'run'

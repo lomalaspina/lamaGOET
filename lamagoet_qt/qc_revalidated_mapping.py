@@ -1,6 +1,7 @@
 """Consume an explicit retrospective mapping audit, never invent producer data."""
 import hashlib,json,math
 from pathlib import Path
+from .qc_output import select_log, artifact_hashes
 
 EXTENSIONS=('d12','out','f9','f98','atom-order.json','GRED','GRED.gz','KRED','KRED.gz','XML','XML.gz')
 
@@ -20,9 +21,11 @@ def read_revalidated_mapping(archive,stem,old,sha):
         raise ValueError('Unsupported revalidated mapping certificate')
     files={stem+'.'+ext:Path(archive)/(stem+'.'+ext) for ext in EXTENSIONS
            if (Path(archive)/(stem+'.'+ext)).exists() or (Path(archive)/(stem+'.'+ext)).is_symlink()}
+    outname=stem+'.out'
+    files[outname]=select_log(Path(archive)/outname)
     if any(p.is_symlink() or not p.is_file() or not p.stat().st_size for p in files.values()):
         raise ValueError('Nonregular revalidated archive artifact')
-    if record.get('archive_artifact_sha256')!={n:sha(p) for n,p in files.items()}:
+    if record.get('archive_artifact_sha256')!=artifact_hashes(files,sha):
         raise ValueError('Revalidated archive artifacts changed')
     if record.get('ordered_input_sha256')!=sha(files[stem+'.d12']):
         raise ValueError('Revalidated ordered input hash does not match')

@@ -57,6 +57,36 @@ class JointCycleLayout(unittest.TestCase):
         return job.fit(self.opts, 'tonto', step, step+7, step+6,
                        100, run=kwargs.get('run', self.run_info))
 
+    def test_normal_har_no_elapsed_timeout_but_retains_cycle_limit(self):
+        opts = dict(self.opts, MAXCYCLE='50', CURVED_JOB_TIMEOUT='1', STOCKHOLDER_MODEL='periodic',
+                    CIF='source.cif', HKL='obs')
+        path = Path('settings')
+        path.write_text('test')
+        exe = Path('mock-tonto').absolute()
+        exe.write_text('binary')
+        receipt = dict(started=job.time.time()-35*86400, binding=dict(job='test',
+            executable=str(exe), binary=job._digest(exe), options=job._digest(path)))
+        argv = ['runner','fit','--options',str(path),'--tonto',str(exe),
+                '--run-json',json.dumps(receipt),'--cycle','55','--density','54','--step']
+        with patch.object(job,'load_job_options',return_value=opts), patch.object(job,'fit') as fit:
+            with patch('sys.argv',argv+['50']):
+                job.main()
+            self.assertIsNone(fit.call_args.args[5])
+            with patch('sys.argv',argv+['51']), self.assertRaisesRegex(ValueError,'cycle bounds'):
+                job.main()
+            fit.assert_called_once()
+
+    def test_energy_uses_final_record(self):
+        out = Path('test.out')
+        self.assertEqual(job._energy(out), -123.4)
+        with out.open('ab') as f:
+            f.write(b'SCF ENDED - CONVERGENCE ON ENERGY E(AU) -1.234D+03\n')
+        self.assertEqual(job._energy(out), -1234)
+        with out.open('ab') as f:
+            f.write(b'SCF ENDED - TOO MANY CYCLES\n')
+        with self.assertRaisesRegex(ValueError,'successful final SCF'):
+            job._energy(out)
+
     def test_reused_seven_then_eight(self):
         for model in ('shared_u_mixture', 'independent_overtone', 'free_surface', 'lissajous'):
             with self.subTest(model=model):

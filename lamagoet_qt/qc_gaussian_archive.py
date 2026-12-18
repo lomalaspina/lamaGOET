@@ -4,6 +4,7 @@ Input matching is byte exact. The small coordinate tolerance ONLY reconciles
 the rounded FCHK representation with that identical input, never two inputs.
 """
 from pathlib import Path
+from .qc_output import copy_artifact
 import argparse
 import json
 import math
@@ -232,7 +233,7 @@ def stage(candidate, root, job, generated_input, cif, number, inspector=None):
     (dest/'REUSE_TRANSACTION_PENDING').write_text(program+' wavefunction staging incomplete\n')
     try:
         for ext,path in checked['files'].items():
-            copy=dest/f'{number}.{job}.{ext}';shutil.copy2(path,copy)
+            copy=dest/f'{number}.{job}.{ext}';copy_artifact(path,copy)
             if sha(copy)!=checked['hashes'][ext]: raise ValueError('Archive changed while staging')
         record={k:v for k,v in checked.items() if k!='files'}
         record.update(status='reused_completed_SCF_no_new_SCF',current_scf_counter=number-1,

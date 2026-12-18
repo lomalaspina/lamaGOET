@@ -55,6 +55,21 @@ class ElmoArchive(unittest.TestCase):
     def complete(self,exit_code=0):return c.archive(self.snapshot,self.ai,self.ap,self.out,self.wave,self.receipt,exit_code)
     def inspect(self):return q.inspect_archive(self.arc,'job',self.snapshot)
 
+    def test_compressed_scf_receipt_and_damage(self):
+        import gzip
+        path=self.out
+        original=path.read_bytes()
+        hashes=self.inspect()['hashes']
+        packed=path.with_suffix('.out.gz')
+        packed.write_bytes(gzip.compress(original))
+        self.assertEqual(self.inspect()['hashes'],hashes)
+        path.write_bytes(original+b'conflict')
+        with self.assertRaisesRegex(ValueError,'disagree'):self.inspect()
+        path.unlink()
+        self.assertEqual(self.inspect()['hashes'],hashes)
+        packed.write_bytes(packed.read_bytes()[:-3])
+        with self.assertRaises(ValueError):self.inspect()
+
     def test_complete_transfer_does_not_invent_energy(self):
         r=self.inspect();self.assertIsNone(r['energy']);self.assertEqual(r['electrons'],2)
         self.assertEqual(r['energy_status'],'not_applicable_ELMO_transfer_is_not_an_SCF')
@@ -132,7 +147,7 @@ class ElmoArchive(unittest.TestCase):
         wrapper=root/'python-adapter';wrapper.write_text('#!/bin/bash\nif [ "${1:-}" = -m ] && [ "${2:-}" = lamagoet_qt.qc_elmo_archive ]; then\nshift 2\nexec '+shlex.quote(sys.executable)+' -c '+shlex.quote(
             'import sys; from lamagoet_qt import qc_gaussian_archive as m; from lamagoet_qt import qc_elmo_archive as e; m.question=lambda *args: '+str(answer)+'; sys.exit(e.main())')+' "$@"\nfi\nexec '+shlex.quote(sys.executable)+' "$@"\n');wrapper.chmod(0o700)
         text=runner.read_text()
-        script='source '+shlex.quote(str(ROOT/'lamagoet_qc_archive.sh'))+'\n'
+        script='source "$LAMAGOET_DIR/lamagoet_shell_env.sh"\nsource '+shlex.quote(str(ROOT/'lamagoet_qc_archive.sh'))+'\n'
         script+='_lamagoet_qc_python(){ printf "%s\\n" '+shlex.quote(str(wrapper))+'; }\n'
         script+='ELMODB(){\n'+function_body(text,'ELMODB')+'\n'
         script+='I=0; J=0; JOBNAME=job; SCFCALCPROG=elmodb; CHARGE=0; MULTIPLICITY=1\n'
@@ -193,6 +208,7 @@ class ElmoArchive(unittest.TestCase):
             with self.subTest(runner=runner.name),tempfile.TemporaryDirectory(prefix='ELMO fresh ') as tmp:
                 dest=Path(tmp);p=self.shell(runner,False,dest)
                 self.assertEqual(p.returncode,0,p.stderr)
+                self.assertTrue((dest/'1.elmodb.cycle.job/1.job.elmodb.out.gz').is_file())
                 self.assertTrue((dest/'1.elmodb.cycle.job/1.job.elmo-archive.json').is_file())
                 self.assertIn('INITIAL 1 0',p.stdout)
 
