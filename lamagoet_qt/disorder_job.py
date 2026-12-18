@@ -159,7 +159,7 @@ def inspect_workflow(deployment_file, previous, source_mode='continue'):
 def bounds(max_cycles, source_timeout, fit_timeout, job_timeout):
     require(type(max_cycles) is int and 1 <= max_cycles <= 100, 'Cycle bound must be 1..100')
     for value in (source_timeout, fit_timeout, job_timeout):
-        require(type(value) is int and value > 0, 'Positive integer time limits required')
+        require(value is None or (type(value) is int and value > 0), 'Optional time bounds must be positive integers')
 
 
 def accepted_status(returncode, result, source_mode='continue'):
@@ -172,8 +172,8 @@ def accepted_status(returncode, result, source_mode='continue'):
             and result.get('self_consistent_HAR') is True)
 
 
-def run_job(deployment_file, previous, output, max_cycles=20, source_timeout=600,
-            fit_timeout=3600, job_timeout=86400, source_mode='continue'):
+def run_job(deployment_file, previous, output, max_cycles=20, source_timeout=None,
+            fit_timeout=None, job_timeout=None, source_mode='continue'):
     require(os.name != 'nt', 'Run this experimental local workflow from lamaGOET inside Linux/WSL.')
     bounds(max_cycles, source_timeout, fit_timeout, job_timeout)
     output = Path(output).expanduser().resolve(); previous = Path(previous).expanduser().resolve()
@@ -183,6 +183,10 @@ def run_job(deployment_file, previous, output, max_cycles=20, source_timeout=600
             'Choose a new result directory outside the accepted input and deployment')
     preview = inspect_workflow(path, previous, source_mode=source_mode)
     require(preview['can_continue'], 'This seed already started a continuation; inspect its retained lock/output')
+    if source_timeout is None or fit_timeout is None:
+        require(data.get('automatic_wall_time_limits') is False,
+                'Select an updated disorder deployment with no automatic SCF or fit time limit. '
+                'The selected tools require fixed time limits; nothing was started.')
     output.mkdir(parents=True, exist_ok=False)
     script,subdir,receipt={'continue':('disorder_har.py','HAR','har.json'),
         'initial':('disorder_har_start.py','initial-HAR','start.json'),
@@ -192,7 +196,9 @@ def run_job(deployment_file, previous, output, max_cycles=20, source_timeout=600
     command = [data['python'], str(path.parent/script), str(previous), str(native_dir),
         '--source-executable', data['source_executable'], '--basis-library', data['basis_library'],
         '--fit-executable', data['fit_executable'], '--max-cycles', str(max_cycles),
-        '--source-timeout', str(source_timeout), '--fit-timeout', str(fit_timeout)]
+        # Explicitly signal no limit. Old integer-only tools must not silently
+        # fall back to their short per-process defaults.
+        '--source-timeout', str(source_timeout).lower(), '--fit-timeout', str(fit_timeout).lower()]
     record = dict(schema='lamagoet_molecular_disorder_job_v1', status='starting', pid=os.getpid(),
         started_UTC=datetime.datetime.now(datetime.timezone.utc).isoformat(), command=command,
         preview=preview, source_mode=source_mode, job_timeout=job_timeout, authoritative_record=str(native_record))
@@ -235,8 +241,8 @@ def main():
     p.add_argument('action',choices=('inspect','run'));p.add_argument('deployment');p.add_argument('previous')
     p.add_argument('--source-mode',choices=('continue','initial','prepared'),default='continue')
     p.add_argument('--output');p.add_argument('--max-cycles',type=int,default=20)
-    p.add_argument('--source-timeout',type=int,default=600);p.add_argument('--fit-timeout',type=int,default=3600)
-    p.add_argument('--job-timeout',type=int,default=86400);a=p.parse_args()
+    p.add_argument('--source-timeout',type=int);p.add_argument('--fit-timeout',type=int)
+    p.add_argument('--job-timeout',type=int);a=p.parse_args()
     if a.action=='inspect':result=inspect_workflow(a.deployment,a.previous,a.source_mode)
     else:
         require(bool(a.output),'A new result directory is required')

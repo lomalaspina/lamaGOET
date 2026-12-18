@@ -481,7 +481,11 @@ mixed probabilities.
    and starting orbit weights, with an explicit **not run** or **verified reuse**
    status. It does not invent fitted values, ESDs or a structural-rank certificate.
 5. Choose a new, nonexistent result directory outside the accepted input and
-   deployment. Set finite cycle, per-source, per-fit and whole-job time bounds.
+   deployment. Set the maximum number of additional HAR cycles. The GUI imposes
+   no elapsed-time limit on a configuration SCF, a fit or the whole job.
+   Use **Stop this continuation** to interrupt it. Convergence criteria,
+   cycle limits and memory safeguards still apply. Use matching disorder
+   tools: older integer-only launchers cannot accept the new `none` setting.
    Confirm that this explicit complete-molecule model is intended, then start.
    Initial mode reuses the completed source densities for the first joint fit;
    only after that fit is accepted does it enter the outer QM/refinement loop.

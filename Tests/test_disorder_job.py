@@ -30,7 +30,7 @@ class DisorderJob(unittest.TestCase):
         self.data=dict(installed_sha256={p.name:job.digest(p) for p in self.tools.iterdir()},
             python=sys.executable,source_executable=sys.executable,fit_executable=sys.executable,
             source_executable_sha256=job.digest(sys.executable),fit_executable_sha256=job.digest(sys.executable),
-            basis_library=str(self.root))
+            basis_library=str(self.root),automatic_wall_time_limits=False)
         self.manifest=self.tools/'deployment.json';self.save()
     def save(self):self.manifest.write_text(json.dumps(self.data))
     def test_hashes_and_old_deployment_are_enforced(self):
@@ -86,6 +86,22 @@ class DisorderJob(unittest.TestCase):
                 result=job.run_job(self.manifest,self.previous,self.out)
             self.assertEqual(result['status']=='converged',accepted)
             self.assertTrue((self.out/'job.json').exists());self.assertTrue((self.out/'process.log').exists())
+    def test_default_no_wall_clock_limit(self):
+        self.native={'status':'running'};self.rc=2
+        with patch.object(job,'inspect_workflow',return_value=preview()),patch.object(job.subprocess,'Popen',side_effect=self.fake_popen):
+            result=job.run_job(self.manifest,self.previous,self.out)
+        self.assertIsNone(result['job_timeout'])
+        for flag in ('--source-timeout','--fit-timeout'):
+            self.assertEqual(result['command'][result['command'].index(flag)+1],'none')
+
+    def test_legacy_time_bounds_refused_before_claim(self):
+        self.data.pop('automatic_wall_time_limits');self.save()
+        with patch.object(job,'inspect_workflow',return_value=preview()),patch.object(job.subprocess,'Popen') as child:
+            with self.assertRaisesRegex(ValueError,'updated disorder deployment'):
+                job.run_job(self.manifest,self.previous,self.out)
+            child.assert_not_called()
+        self.assertFalse(self.out.exists())
+
     def test_timeout_preserves_records_and_targets_only_owned_group(self):
         process=MagicMock();process.pid=123456789
         process.wait.side_effect=[subprocess.TimeoutExpired('fake',1),0,0]

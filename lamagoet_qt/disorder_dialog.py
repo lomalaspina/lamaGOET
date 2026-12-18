@@ -25,6 +25,7 @@ class DisorderHarDialog(QDialog):
         self.mode.addItem('Initial fit from verified completed QM sources','initial')
         self.mode.addItem('Prepared configurations (calculate/reuse sources)','prepared');form.addRow('Starting point',self.mode)
         self.deployment=QLineEdit();self.previous=QLineEdit();self.output=QLineEdit()
+        self.deployment.setText(os.environ.get('LAMAGOET_DISORDER_DEPLOYMENT',''))
         self.previous_label=QLabel('Accepted fit directory (workflow.json)')
         self.deployment_directory=str(deployment_directory)
         for label,field,kind in [('Validated deployment.json',self.deployment,'deployment'),
@@ -34,12 +35,8 @@ class DisorderHarDialog(QDialog):
             button.clicked.connect(lambda checked=False,k=kind:self.browse(k));row.addWidget(button);form.addRow(label,row)
             field.textChanged.connect(self.invalidate)
         self.cycles=QSpinBox();self.cycles.setRange(1,100);self.cycles.setValue(20)
-        self.source_seconds=QSpinBox();self.source_seconds.setRange(1,604800);self.source_seconds.setValue(600)
-        self.fit_seconds=QSpinBox();self.fit_seconds.setRange(1,604800);self.fit_seconds.setValue(3600)
-        self.job_seconds=QSpinBox();self.job_seconds.setRange(1,2592000);self.job_seconds.setValue(86400)
-        for label,widget in [('Maximum additional HAR cycles',self.cycles),('Per-configuration SCF time limit (s)',self.source_seconds),
-                             ('Per-fit time limit (s)',self.fit_seconds),('Whole-job time limit (s)',self.job_seconds)]:
-            form.addRow(label,widget)
+        form.addRow('Maximum additional HAR cycles',self.cycles)
+        form.addRow('Elapsed time',QLabel('No time limit. Use “Stop this continuation” to interrupt.'))
         self.confirm=QCheckBox('Use this explicit complete-molecule model, not the main job/CIF settings')
         self.confirm.toggled.connect(self.update_buttons);layout.addWidget(self.confirm)
         self.summary=QPlainTextEdit();self.summary.setReadOnly(True);layout.addWidget(self.summary)
@@ -107,9 +104,7 @@ class DisorderHarDialog(QDialog):
               '--source-mode',self.mode.currentData()]
         if action=='run':
             self.active_output=Path(self.output.text().strip()).expanduser().resolve()
-            args+=['--output',str(self.active_output),'--max-cycles',str(self.cycles.value()),
-                   '--source-timeout',str(self.source_seconds.value()),'--fit-timeout',str(self.fit_seconds.value()),
-                   '--job-timeout',str(self.job_seconds.value())]
+            args+=['--output',str(self.active_output),'--max-cycles',str(self.cycles.value())]
         env=QProcessEnvironment.systemEnvironment()
         env.insert('PYTHONPATH',str(Path(__file__).resolve().parents[1]));env.insert('PYTHONUNBUFFERED','1')
         self.process.setProcessEnvironment(env);self.process.setProgram(sys.executable);self.process.setArguments(args)

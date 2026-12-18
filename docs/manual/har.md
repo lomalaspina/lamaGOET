@@ -476,6 +476,14 @@ central density difference is diagnostic: the direct SCF density and
 the projector from NEWK need not be identical. No KRED density replaces
 the GRED density in the fit.
 
+For a centred cell the comparison uses the **primitive** direct lattice
+$D$ from GRED and reciprocal vectors $B$ from KRED, both as columns, with
+$D^{\mathsf{T}} B = 2\pi I$. This is a consistency check, not a change of
+the input asymmetric unit. A matching lattice does not certify the
+orbitals: the opposite-$k$ and space-group tests must still pass for
+each spin. A failure stops the checked fit; the runner does not silently
+switch to another properties executable or discard the failed check.
+
 Look for **HAR KRED checks passed for all spin channels; GRED density
 retained** in the Tonto output. Missing files, failed checks or unsupported
 occupations stop the checked fit. This implementation assumes integer

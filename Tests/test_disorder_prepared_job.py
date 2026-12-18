@@ -28,7 +28,7 @@ class PreparedJob(unittest.TestCase):
         self.data=dict(installed_sha256={p.name:job.digest(p) for p in self.tools.iterdir()},
             python=sys.executable,source_executable=sys.executable,fit_executable=sys.executable,
             source_executable_sha256=job.digest(sys.executable),fit_executable_sha256=job.digest(sys.executable),
-            basis_library=str(self.root),prepared_plan_supported=True)
+            basis_library=str(self.root),prepared_plan_supported=True,automatic_wall_time_limits=False)
         self.manifest=self.tools/'deployment.json';self.save()
     def save(self):self.manifest.write_text(json.dumps(self.data))
     def test_requires_capability_and_hashed_controller(self):

@@ -82,8 +82,8 @@ The ordinary workflow is unchanged when `CURVED_MODEL=off`.
 | `CURVED_LOCAL_U_CONFIRMED` | `false` | legacy option, ignored; ordinary harmonic starting ADPs are used automatically, and a saved confirmation cannot override a model-result CIF check |
 | `CURVED_MOLECULE_CONFIRMED` | `false` | required complete-fragment confirmation for native molecular HAR |
 | `CURVED_MAX_CYCLES` | `100` | native angular ADP refinement iteration bound, 1–10000 |
-| `CURVED_TIME_LIMIT` | `3600` | native angular ADP refinement time limit, seconds, 1–86400 |
-| `CURVED_JOB_TIMEOUT` | `86400` | whole-job time bound including SCF/capture, seconds, 1–604800 |
+| `CURVED_TIME_LIMIT` | `3600` | standalone ADP fit only, seconds, 1–86400; ignored in normal HAR |
+| `CURVED_JOB_TIMEOUT` | `86400` | standalone ADP calculation including SCF/capture, seconds, 1–604800; no elapsed-time limit in normal HAR |
 | `CURVED_OUTPUT` | blank | Optional standalone override for `1.tonto_cycle.JOBNAME`. HAR uses the numbered Tonto cycle folder. Existing results are never overwritten. |
 
 ### Completed QC archive lookup
