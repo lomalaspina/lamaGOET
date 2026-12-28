@@ -65,7 +65,7 @@ def _initial_rows(sites):
     return rows, states
 
 
-def inventory(cif):
+def inventory(cif, *, require_dispersion=False):
     path = Path(cif).expanduser().resolve(strict=True)
     require(path.is_file() and path.stat().st_size <= 64*1024*1024, 'Select a CIF up to 64 MiB')
     data = path.read_bytes()
@@ -110,6 +110,15 @@ def inventory(cif):
         group = tuple(t if t in ('.','?') else gemmi.cif.as_string(t) for t in row[6:])
         atoms.append(dict(label=label, parent=label, xyz=xyz, Z=elem.atomic_number, occupancy=q, tags=group))
     require(any(a['occupancy'] < 1 for a in atoms), 'No partially occupied sites in this CIF')
+    if require_dispersion:
+        table = block.find(['_atom_type_symbol', '_atom_type_scat_dispersion_real',
+                            '_atom_type_scat_dispersion_imag'])
+        entries = {gemmi.cif.as_string(el) for el, a, b in table
+                   if math.isfinite(gemmi.cif.as_number(a)) and math.isfinite(gemmi.cif.as_number(b))
+                   and gemmi.Element(gemmi.cif.as_string(el)).name == gemmi.cif.as_string(el)}
+        require(len(entries) == len(table) and {gemmi.Element(s['Z']).name for s in atoms} <= entries,
+                'Include dispersion requires real and imaginary CIF coefficients for every element, '
+                'including explicit zeros. Supply the table or uncheck Include dispersion.')
     sites = []
     coords = np.empty((1000, 3))
     for number, op in enumerate(ops):
@@ -144,9 +153,12 @@ def inventory(cif):
                 wavelength=w if math.isfinite(w) and w > 0 else None, operations=len(ops))
 
 
-def begin(cif, observations, basis, wavelength, dispersion, iterations):
+def begin(cif, observations, basis, wavelength, dispersion, iterations, *,
+          wght=None, extinction_start=None, uncorrected=False):
     """Bind the input byte hashes before presenting the user with an editable draft."""
-    draft = inventory(cif)
+    if wght is not None or extinction_start is not None:
+        require(uncorrected is True, 'Confirm that both measured F² and sigmas are uncorrected for extinction.')
+    draft = inventory(cif, require_dispersion=dispersion)
     hkl = Path(observations).expanduser().resolve(strict=True)
     require(hkl.is_file() and str(hkl) != draft['path'], 'Select a separate reflection file')
     require(re.fullmatch(r'[A-Za-z0-9+(),*_-]{1,80}', basis), 'Enter a Tonto basis name')
@@ -159,6 +171,18 @@ def begin(cif, observations, basis, wavelength, dispersion, iterations):
                      wavelength_A=wave, correct_dispersion=dispersion,
                      refinement_policy='all_positions_anisotropic_ADP2_with_native_site_constraints',
                      absolute_prior_sigmas_confirmed=True, priors=[]))
+    if wght is not None or extinction_start is not None:
+        values=None
+        if wght is not None:
+            values=[float(v) for v in wght.split()]
+            require(len(values) in (2,6) and all(map(math.isfinite,values)),
+                    'Use WGHT a b or a b c d e f (numbers only).')
+            if len(values)==2:values += [0.,0.,0.,1./3]
+            require(0<=values[5]<=1,'WGHT f must be in [0,1].')
+        x=0. if extinction_start is None else float(extinction_start)
+        require(math.isfinite(x) and x>=0,'EXTI starting coefficient must be finite and nonnegative.')
+        draft['fit_options']['observation_model']=dict(wght=values,refine_extinction=extinction_start is not None,
+            extinction_start=x,uncorrected_intensities_confirmed=True)
     return draft
 
 

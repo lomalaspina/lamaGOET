@@ -10,6 +10,22 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QFormLayout, QHBoxLayout,
     QCheckBox, QMessageBox, QWidget, QComboBox)
 
 
+def observation_lines(data):
+    obs = data.get('observation')
+    if not obs:
+        return []
+    scheme = ('1/σ²(I)' if obs['wght'] is None else
+              'SHELXL WGHT ' + ' '.join(f'{v:.10g}' for v in obs['wght']))
+    ex = 'off'
+    if obs['refine_extinction']:
+        if 'extinction' in obs:
+            ex = f"fitted {obs['extinction']:.10g} +/- {obs['extinction_esd']:.3g} (conditional)"
+        else:
+            ex = f"start {obs['extinction_start']:.10g} (not fitted yet)"
+    return [f"Signed F² at {obs['wavelength_A']:.10g} Å; dispersion {'on' if obs['dispersion'] else 'off'}",
+            'Weights: ' + scheme, 'Isotropic extinction: ' + ex]
+
+
 class DisorderHarDialog(QDialog):
     def __init__(self, parent=None, deployment_directory=''):
         super().__init__(parent)
@@ -143,7 +159,7 @@ class DisorderHarDialog(QDialog):
             action=('Completed initial sources verified; they will be reused.' if data['source_QM_verified'] else
                     'Initial sources are NOT RUN or QM-verified. Starting will calculate each representative once.')
             lines=[f"Prepared QM representatives: {data['QM_representatives']}; independent population parameters: {data['free_population_parameters']}",
-                *occupancy_lines(data),
+                *observation_lines(data), *occupancy_lines(data),
                 'Integer electrons per representative: '+', '.join(map(str,data['electrons_per_representative'])),
                 'Starting orbit weights: '+', '.join(f'{p:.8g}' for p in data['starting_orbit_weights']),
                 *configuration_lines(data),
@@ -159,6 +175,7 @@ class DisorderHarDialog(QDialog):
             return ' (starting value; not fitted)' if value is None else f" +/- {value:.3g}"
         lines=[f"Verified complete states: {data['states']}; independent population parameters: {data['free_population_parameters']}",
                f"Reflections: {data['reflections']}; total independent parameters: {count}",
+               *observation_lines(data),
                '', 'Starting whole-configuration orbit populations:' if initial else 'Whole-configuration orbit populations (conditional ESDs):']
         for row in data['orbits']:
             lines.append(f"  Orbit {row['index']}: {row['population']:.8g}{esd(row)}; {row['configuration_count']} state(s)")

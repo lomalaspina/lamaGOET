@@ -37,6 +37,17 @@ class DisorderJob(unittest.TestCase):
         job.deployment(self.manifest)
         self.data['installed_sha256'].pop('disorder_har.py');self.save()
         with self.assertRaisesRegex(ValueError,'complete molecular'):job.deployment(self.manifest)
+    def test_unlisted_observation_module_rejected(self):
+        module=self.tools/'disorder_observation_contract.py'
+        module.write_text('# synthetic module')
+        with self.assertRaisesRegex(ValueError,'Unverified disorder observation'):
+            job.deployment(self.manifest)
+        self.data['installed_sha256'][module.name]=job.digest(module)
+        self.save()
+        job.deployment(self.manifest)
+        module.write_text('# changed after validation')
+        with self.assertRaisesRegex(ValueError,'Installed tool changed'):
+            job.deployment(self.manifest)
     def test_changed_files_and_paths_rejected(self):
         (self.tools/'disorder_har.py').write_text('changed')
         with self.assertRaisesRegex(ValueError,'changed'):job.deployment(self.manifest)
@@ -159,6 +170,22 @@ class DisorderDialogTests(unittest.TestCase):
         # Match the application lifecycle: the app outlives the dialog and
         # its QProcess/queued signals, including unittest's own teardown.
         cls.app=QApplication.instance() or QApplication([])
+
+    def test_observation_preview_distinguishes_fitted_from_start(self):
+        from lamagoet_qt.disorder_dialog import observation_lines
+        opts = dict(dispersion=True, wavelength_A=.71073, wght=[.04,.3,0,0,0,1/3],
+                    refine_extinction=True, extinction_start=.002)
+        def summary():
+            return ' '.join(observation_lines({'observation':opts}))
+        self.assertIn('dispersion on',summary())
+        self.assertIn('SHELXL WGHT 0.04 0.3',summary())
+        self.assertIn('start 0.002 (not fitted yet)',summary())
+        self.assertNotIn('+/-',summary())
+        opts.update(extinction=.012,extinction_esd=.03205)
+        self.assertIn('fitted 0.012 +/- 0.0321 (conditional)',summary())
+        opts.update(wght=None,refine_extinction=False)
+        self.assertIn('1/σ²(I)',summary())
+        self.assertIn('extinction: off',summary())
 
     def test_preview_and_opt_in_without_modifying_main_job(self):
         from PySide6.QtCore import QEvent

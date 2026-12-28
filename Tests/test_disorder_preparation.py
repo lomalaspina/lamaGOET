@@ -97,6 +97,22 @@ class Preparation(unittest.TestCase):
         with patch.object(prep.subprocess,'run') as run,self.assertRaisesRegex(ValueError,'lacks validated'):
             prep.prepare_recipe(self.manifest,self.recipe,self.output)
         run.assert_not_called()
+    def test_observation_controls_require_hashed_deployment(self):
+        self.recipe.write_text(json.dumps({'fit_options':{'observation_model':{
+            'refine_extinction':True,'extinction_start':.002,'wght':None,
+            'uncorrected_intensities_confirmed':True}}}))
+        with patch.object(prep.subprocess,'run') as run:
+            with self.assertRaisesRegex(ValueError,'WGHT/EXTI'):
+                prep.prepare_recipe(self.manifest,self.recipe,self.output)
+            run.assert_not_called()
+            self.assertFalse(self.output.exists())
+        module=self.tools/'disorder_observation_contract.py'
+        module.write_text('# synthetic module')
+        self.data['installed_sha256'][module.name]=prep.digest(module)
+        self.save()
+        with patch.object(prep.subprocess,'run',side_effect=self.native) as run:
+            prep.prepare_recipe(self.manifest,self.recipe,self.output)
+            run.assert_called_once()
     def test_failed_native_preparation_is_not_promoted(self):
         with patch.object(prep.subprocess,'run',return_value=subprocess.CompletedProcess([],2,'','invalid group')):
             with self.assertRaisesRegex(ValueError,'invalid group'):prep.prepare_recipe(self.manifest,self.recipe,self.output)

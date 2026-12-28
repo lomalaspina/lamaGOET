@@ -186,13 +186,14 @@ images; it does not choose a new atom by nearest-neighbour matching.
 
 ## Refinement and uncertainty
 
-The current route uses signed measured $F^2$, explicit sigma weights, a profiled
+The molecular route uses signed measured $F^2$, sigma weights by default, a profiled
 intensity scale, all-position/ordinary anisotropic-ADP refinement with the native
 site constraints, and the explicit origin gauge. Optional Cartesian ADP
 similarity/isotropy priors have stated absolute sigmas. They are not a parser or
 an exact substitute for all SHELXL restraints and hydrogen treatments.
 
-At fixed density the target has the form
+With fixed electronic densities, the default experimental weights and no
+extinction correction, the target is
 
 $$
 S=\sum_h w_h\{k|F(h)|^2-I_h\}^2+
@@ -216,20 +217,84 @@ covariance is negative across groups. Within either group it is positive.
 Common sites and symmetry-fixed half occupancies have zero occupancy ESD
 because these values are constrained, not separately measured.
 
-These are **conditional-density, absolute-sigma Gaussian uncertainties**.
-The current covariance does not differentiate the electronic response of a
-new SCF. Weak data can give population ESDs larger than the physical interval;
+The standard uncertainties are **conditional on the electronic densities and
+the final weights**. Only the default inverse-variance weights correspond
+directly to the experimental intensity uncertainties. With SHELXL weights,
+the covariance treats the final weights as fixed. Neither calculation
+includes the response of the electronic densities to another SCF.
+Weak data can give population ESDs larger than the physical interval;
 the GUI reports these honestly rather than truncating them. Calibrated profile
 intervals, population-boundary inference and experimental coverage are not
 established by the synthetic recovery tests.
 
+### Optional SHELXL weights and isotropic extinction
+
+In **New disorder recipe from CIF**, choose **SHELXL weights** and enter
+the two numbers $a,b$ or all six $a,b,c,d,e,f$ from the final refinement
+instructions. Do not copy a proposed next-cycle WGHT unless you mean to
+change the fit. Two numbers imply $c=d=e=0,\ f=1/3$. **Refine extinction**
+adds one coefficient $x$; enter its starting value. Either option works
+separately, with or without riding groups. Neither changes the molecular SCFs.
+
+Use one merged list of signed intensities and their original standard
+uncertainties. Confirm that extinction has not already been removed from
+either column. In particular, a SHELXL LIST 4 file from a refinement with
+EXTI can contain **corrected observations**. Verify the source; do not
+apply EXTI twice. If including dispersion, retain both CIF anomalous
+coefficients for every element, including explicit zeros. This requirement
+also applies with the default weights and extinction switched off. The
+workflow checks the table during preparation and compares it with the
+next geometry before starting a new SCF. Missing values are not zeros.
+With **Include dispersion** off, the original CIF is kept intact, but
+unused coefficients are omitted from the result and next-cycle CIFs.
+
+Check the preview before submitting a job. It shows the dispersion setting,
+wavelength, weighting scheme and extinction setting. For a new fit the
+extinction value is a **starting value**. After an accepted fit, the
+preview shows the fitted coefficient and, when available, its conditional
+standard uncertainty. This is not a test of convergence of the outer HAR.
+
+First sum the complex amplitudes of all atoms and configurations. With
+$S_h=|F_h|^2$, wavelength in Å and $k$ the **intensity** scale, substitute
+the following prediction for $k|F_h|^2$ in the objective above:
+
+$$
+Y_h=\frac{k S_h}{\sqrt{1+0.001\,x\,S_h\lambda^3/\sin(2\theta_h)}}.
+$$
+
+With $s=\sin\theta/\lambda$ in Å⁻¹, form $P=f\max(I_h,0)+(1-f)Y_h$.
+The weight on the measured scale is
+
+$$
+w_h=\frac{Q}{\sigma_{I,h}^2+(aP)^2+k bP+k^2(d+es)}.
+$$
+
+Here $Q=1$ for $c=0$, $\exp(cs^2)$ for $c>0$, or $1-\exp(cs^2)$
+for $c<0$. The residual still uses **signed** $I_h$. Each trial and
+its starting structure use identical weights. The weights are refreshed
+from accepted predictions; the maximum relative inconsistency must be
+below $10^{-8}$ in addition to both undamped tests. For EXTI the
+covariance includes the coefficient and its cross terms. A negative
+trial is rejected, and a solution at zero is not certified as an interior
+fit. These local uncertainties condition on the final weights and density.
+The FCF includes extinction and scale once; the next cycle starts with
+the accepted extinction coefficient. The outer convergence checks also
+include changes in fitted extinction and in iterated weights when active.
+
+Before the next SCF, the runner checks the proposed fit against the last
+accepted one. The measured intensities and uncertainties must be unchanged.
+The next fit must carry forward the accepted configuration populations and
+extinction coefficient, along with the weighting, restraint and riding-H
+settings. To change the model, prepare a new calculation instead of editing
+a generated cycle.
+
 ### Inner convergence is not full HAR convergence
 
 After each accepted fit, complete densities are recalculated at the new
-geometry before another fit. The outer gate requires all four changes below
+geometry before another fit. The outer gate requires all applicable changes below
 $10^{-9}$: structural parameters, orbit weights, intensity scale, and every
 conditional electronic atomic factor after its positional phase is removed.
-For structural parameters, scale and factors it uses
+For structural parameters, scale, factors and a refined extinction coefficient it uses
 
 $$
 \Delta(a,b)=\max_i\frac{|b_i-a_i|}{\max(1,|a_i|,|b_i|)}.
@@ -238,8 +303,19 @@ $$
 Structural coordinates are in bohr, ADPs in bohr squared; the factor denominator
 has a one-electron floor. Orbit weights use the largest absolute change.
 Conditional factors are compared separately, not averaged first to conceal
-compensating changes. Identity, symmetry, electronic model, observations,
-weights, priors and scale policy must remain unchanged.
+compensating changes. With SHELXL weights, the outer test also requires
+$\max_h |w_h^{\mathrm{new}}/w_h^{\mathrm{old}}-1|<10^{-9}$. The numerical
+weights can change as the prediction changes. The weighting formula and
+its coefficients, observations, atom identities, symmetry, electronic model,
+priors and scale policy must remain unchanged.
+
+Two synthetic 726-reflection tests with AFIX 33 riding hydrogens reached
+the outer criterion on cycle five. One continued an accepted fit with
+dispersion on. The other started with verified densities, a negative
+observation, all six weight terms, ISOR restraints and dispersion off.
+Both refined extinction. These tests check the calculation and transfer
+of parameters between cycles; they do not show that experimental data
+can determine a particular extinction coefficient or disorder population.
 
 ## Using the molecular disorder window
 
@@ -547,7 +623,7 @@ restart and all source receipts must be retained. An accepted inner snapshot
 does not establish source-QM validity or full HAR convergence: those are checked
 separately by `workflow.json` and the outer certificate.
 
-The integrated workflow retains sigma-based $F^2$ weights and explicitly declared
+The integrated workflow supports sigma or SHELXL $F^2$ weights and explicitly declared
 SIMU/ISOR or Cartesian ADP priors. It has not established full SHELXL equivalence,
 matched DELU normalization, automatic group inference or population-boundary
 uncertainties. No periodic, open-shell, charged or external-QC disorder sources

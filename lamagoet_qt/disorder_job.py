@@ -38,6 +38,9 @@ def deployment(path):
     installed = data.get('installed_sha256', {})
     require({'disorder_har.py', 'disorder_har_consistency.py'} <= set(installed),
             'Select a validated complete molecular disorder HAR deployment, not the one-cycle tools.')
+    contract = 'disorder_observation_contract.py'
+    require(not (path.parent/contract).exists() or contract in installed,
+            'Unverified disorder observation module. Select a complete validated deployment.')
     for name, expected in installed.items():
         require(Path(name).name == name and name.endswith('.py'), 'Invalid deployment file name')
         require(digest(path.parent/name) == expected, 'Installed tool changed: '+name)
@@ -54,6 +57,7 @@ def deployment(path):
 # substitute its CIF parser, repair covariance or turn unchecked JSON into proof.
 INSPECT_CODE = '''
 import json,sys
+from pathlib import Path
 import numpy as np
 sys.path.insert(0,sys.argv[1])
 from disorder_har_consistency import verified_workflow
@@ -64,6 +68,10 @@ if record['options'].get('schema')=='tonto_verified_fullcell_riding_fixed_densit
     riding=riding_preview(record['options'])
 else:
     riding=dict(model=None,groups=0,linked_H_Uiso=False)
+observation = None
+if (Path(sys.argv[1])/'disorder_observation_contract.py').is_file():
+    from disorder_observation_contract import observation_preview
+    observation = observation_preview(record['options'], state)
 na=len(state['labels']);no=len(state['orbit_weights']);nc=len(state['probabilities'])
 nt=len(state.get('riding_model',{}).get('angles',[]))
 cov=state['expanded_covariance'];population_offset=9*na+nt;offset=population_offset+no+nc
@@ -82,7 +90,8 @@ print(json.dumps(dict(schema='lamagoet_disorder_preview_v1',
     states=nc,orbits=orbits,sites=sites,reflections=len(state['reflections']),
     independent_parameters=state['independent_parameters'],riding=riding,
     self_consistent_HAR=False,scope='Accepted inner fit; outer HAR not inferred',
-    uncertainty='Conditional-density, absolute-sigma Gaussian covariance; not calibrated population intervals'),allow_nan=False))
+    observation=observation,
+    uncertainty='Covariance conditional on the electronic densities and final weights; not calibrated population intervals'),allow_nan=False))
 '''
 
 

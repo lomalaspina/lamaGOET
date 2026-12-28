@@ -77,6 +77,13 @@ def prepare_recipe(deployment_file, recipe, output):
             'Use a new result directory with an existing parent; prepared results are never overwritten')
     require(not output.is_relative_to(path.parent),'Prepare outside the validated deployment')
     before=digest(recipe)
+    recipe_data=json.loads(recipe.read_bytes())
+    require(isinstance(recipe_data,dict) and isinstance(recipe_data.get('fit_options',{}),dict),
+            'Expected an explicit disorder recipe with a fit options object.')
+    options=recipe_data.get('fit_options',{})
+    if 'observation_model' in options:
+        require('disorder_observation_contract.py' in tools['installed_sha256'],
+                'This deployment does not support disorder WGHT/EXTI. Select a validated observation-model deployment.')
     command=[tools['python'],'-c',PREPARE_CODE,str(path.parent),str(recipe),str(output)]
     process=subprocess.run(command,capture_output=True,text=True,timeout=120,
         env={**os.environ,'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1'})

@@ -39,9 +39,12 @@ class CifGroupsDialog(DisorderGroupsDialog):
         self.confirm.setText('I confirm complete neutral closed-shell molecules, their unwrapped images, '
                              'groups and joint probabilities.')
         opt = draft['fit_options']
+        controls = opt.get('observation_model', {})
+        weights = 'sigma weights' if controls.get('wght') is None else 'SHELXL WGHT'
+        ex = 'refined EXTI' if controls.get('refine_extinction') else 'no EXTI'
         self.status.setText(f"{len(draft['sites'])} sites · {draft['operations']} symmetry operations · "
             f"RHF / {draft['basis']} · {opt['wavelength_A']:.10g} Å · "
-            f"dispersion {'on' if opt['correct_dispersion'] else 'off'}. "
+            f"dispersion {'on' if opt['correct_dispersion'] else 'off'} · {weights} · {ex}. "
             'Check any suggested choices. Native preparation must still validate the new recipe.')
         self.invalidate()
 
@@ -90,7 +93,24 @@ class DisorderCifDialog(QDialog):
         self.dispersion = QCheckBox('Include dispersion')
         self.dispersion.setChecked(True)
         form.addRow('', self.dispersion)
-        policy = QLabel('Initial settings: signed F², sigma weights, fitted scale and native site constraints '
+        self.use_wght = QCheckBox('SHELXL weights')
+        self.wght = QLineEdit()
+        self.wght.setPlaceholderText('a b  or  a b c d e f')
+        self.exti = QCheckBox('Refine extinction')
+        self.exti_start = QLineEdit('0')
+        self.exti_start.setToolTip('Starting SHELXL EXTI coefficient, not an intensity scale')
+        self.uncorrected = QCheckBox('F² and σ(F²) have not already been corrected for extinction')
+        def update_controls():
+            self.wght.setEnabled(self.use_wght.isChecked())
+            self.exti_start.setEnabled(self.exti.isChecked())
+            self.uncorrected.setVisible(self.use_wght.isChecked() or self.exti.isChecked())
+        self.use_wght.toggled.connect(update_controls)
+        self.exti.toggled.connect(update_controls)
+        form.addRow(self.use_wght, self.wght)
+        form.addRow(self.exti, self.exti_start)
+        form.addRow('', self.uncorrected)
+        update_controls()
+        policy = QLabel('Signed F², sigma weights unless WGHT is selected, fitted scale and native site constraints '
             'on positions and anisotropic ADPs. No restraints or riding H yet. Use Riding / restraints '
             'on the saved recipe before preparation if needed. No calculation will run here.')
         policy.setWordWrap(True)
@@ -113,7 +133,10 @@ class DisorderCifDialog(QDialog):
         try:
             draft = model.begin(self.cif.text().strip(), self.observations.text().strip(),
                 self.basis.text().strip(), self.wavelength.text().strip(), self.dispersion.isChecked(),
-                self.iterations.value())
+                self.iterations.value(),
+                wght=self.wght.text() if self.use_wght.isChecked() else None,
+                extinction_start=self.exti_start.text() if self.exti.isChecked() else None,
+                uncorrected=self.uncorrected.isChecked())
             dialog = CifGroupsDialog(draft, self)
             dialog.exec()
             dialog.deleteLater()

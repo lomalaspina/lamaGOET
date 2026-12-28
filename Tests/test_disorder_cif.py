@@ -45,6 +45,15 @@ H4 H 1.2 -.08 .18 .6 A 2
 MIRROR = HEADER.replace("'x,y,z'", "'x,-y,z'\n'x,y,z'")+COMMON+"H3 H 1.2 .08 .18 .5 . .\n"
 
 
+DISPERSION = """loop_
+_atom_type_symbol
+_atom_type_scat_dispersion_real
+_atom_type_scat_dispersion_imag
+N .014 .006
+H 0 0
+"""
+
+
 class NewRecipe(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -58,6 +67,17 @@ class NewRecipe(unittest.TestCase):
     def begin(self, text=SPLIT):
         self.cif.write_text(text)
         return model.begin(self.cif, self.obs, 'DZP', '', False, 75)
+
+    def test_sigma_dispersion_is_not_implicit_zero(self):
+        for table in ('', DISPERSION.replace('H 0 0',''), DISPERSION.replace('.014','?'),
+                      DISPERSION+'N 0 0\n'):
+            self.cif.write_text(SPLIT+table)
+            with self.assertRaisesRegex(ValueError,'dispersion'):
+                model.begin(self.cif,self.obs,'DZP','',True,55)
+        self.cif.write_text(SPLIT+DISPERSION)
+        settings=model.begin(self.cif,self.obs,'DZP','',True,55)['fit_options']
+        self.assertTrue(settings['correct_dispersion'])
+        self.assertNotIn('observation_model',settings)
 
     def test_p1_group_starts_no_clipping_or_rewrapping(self):
         d = self.begin()
@@ -138,8 +158,40 @@ class CifDialogTest(unittest.TestCase):
         self.obs.write_text('1 2 3 -2.5 1.2\n')
         self.out = self.root/'new.json'
 
+    def test_extinction_and_weights_require_uncorrected_data(self):
+        self.cif.write_text(SPLIT)
+        editor=DisorderCifDialog()
+        self.addCleanup(self.dispose,editor)
+        self.assertFalse(editor.wght.isEnabled() or editor.exti_start.isEnabled())
+        editor.cif.setText(str(self.cif))
+        editor.observations.setText(str(self.obs))
+        editor.basis.setText('DZP')
+        editor.exti.setChecked(True)
+        editor.use_wght.setChecked(True)
+        editor.wght.setText('.02 .31')
+        editor.exti_start.setText('.001')
+        self.assertTrue(editor.wght.isEnabled() and editor.exti_start.isEnabled())
+        with patch('lamagoet_qt.disorder_cif_dialog.QMessageBox.warning') as warning:
+            editor.review_selected()
+            self.assertIn('uncorrected',warning.call_args.args[-1])
+            editor.uncorrected.setChecked(True)
+            editor.review_selected()
+            self.assertIn('dispersion',warning.call_args.args[-1])
+        editor.dispersion.setChecked(False)
+        def save(d):
+            d.confirm.setChecked(True)
+            d.save_path(self.out)
+        with patch.object(CifGroupsDialog,'exec',save):
+            editor.review_selected()
+        opt=json.loads(self.out.read_text())['fit_options']['observation_model']
+        self.assertEqual(opt,dict(extinction_start=.001,refine_extinction=True,wght=[.02,.31,0.,0.,0.,1./3],
+                                  uncorrected_intensities_confirmed=True))
+        for bad in ('1','0 0 inf 0 0 1','0 0 0 0 0 2'):
+            with self.assertRaises((ValueError,RuntimeError)):
+                model.begin(self.cif,self.obs,'DZP','',False,50,wght=bad,uncorrected=True)
+
     def test_mirror_group_review_and_confirmation(self):
-        self.cif.write_text(MIRROR)
+        self.cif.write_text(MIRROR + DISPERSION)
         d = CifGroupsDialog(model.begin(self.cif, self.obs, 'DZP', '', True, 55))
         self.addCleanup(self.dispose, d)
         self.assertFalse(d.save.isEnabled())
@@ -160,7 +212,7 @@ class CifDialogTest(unittest.TestCase):
         spec = load_recipe(self.out)['spec']
         self.assertEqual(spec['fullcell']['fractional_sites'][4][1], .92)
         self.assertEqual(spec['fit_options']['max_iterations'], 55)
-        self.assertEqual(self.cif.read_text(), MIRROR)
+        self.assertEqual(self.cif.read_text(), MIRROR + DISPERSION)
 
     def dispose(self, window):
         window.close()
@@ -169,7 +221,7 @@ class CifDialogTest(unittest.TestCase):
         self.app.processEvents()
 
     def test_new_cif_returns_unprepared_recipe_only(self):
-        self.cif.write_text(SPLIT)
+        self.cif.write_text(SPLIT + DISPERSION)
         p = DisorderPrepareDialog()
         self.addCleanup(self.dispose, p)
         p.confirm.setChecked(True)
