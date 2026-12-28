@@ -22,6 +22,9 @@ def model_paths(path):
     path = Path(path).resolve()
     if path.stat().st_size > 40 * 1024 * 1024:
         raise ValueError("Model artifact exceeds the viewer size limit")
+    if path.suffix.lower() in {'.cif','.cif1','.cif2'}:
+        from .mixture_cif import labels as cif_labels
+        return [(label,path) for label in cif_labels(path)]
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema") not in {"tonto.multi-angular-adp", "tonto.multi-positive-adp", "tonto.multi-lissajous-adp"}:
         return [(str(data.get("target_label", "Target")), path)]
@@ -207,10 +210,13 @@ class CloudModel:
         return value
 
     @classmethod
-    def read(cls, path):
+    def read(cls, path, label=None):
         path = Path(path)
         if path.stat().st_size > 40 * 1024 * 1024:
             raise ValueError("Model artifact exceeds the viewer size limit")
+        if path.suffix.lower() in {'.cif','.cif1','.cif2'}:
+            from .mixture_cif import read_mixture
+            return cls(read_mixture(path, label))
         return cls(json.loads(path.read_text(encoding="utf-8")))
 
     def density(self, points):

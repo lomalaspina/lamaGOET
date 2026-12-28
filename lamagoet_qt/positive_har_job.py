@@ -28,6 +28,7 @@ from .job_options import load_job_options
 from .positive_cycle import _digest, cycle_shift
 from .normal_ha import labels as target_labels, make_namelist
 from .normal_cycle import read_cycle
+from .final_ha import verify_convergence, stage_profile, publish_maps
 
 
 def _save(path, data):
@@ -106,7 +107,7 @@ def _cp2k_density(text, job, density, cycle):
     return converged_energy(output.read_text()), hashes, mokp
 
 
-def _stage_input(folder, job, *, molecular=False, cp2k=False, external=None):
+def _stage_input(folder, job, *, molecular=False, cp2k=False, external=None, final=False):
     """Use the ordinary runner's input, changing only file references."""
     text = Path('stdin').read_text()
     wave = {'Orca':'read_molden_file','OCC':'read_occ_fchk_file'}.get(external,'read_g09_fchk_file')
@@ -118,10 +119,13 @@ def _stage_input(folder, job, *, molecular=False, cp2k=False, external=None):
         required = (r'process_cif',r'partition_model\s*=\s*oc-hirshfeld')
         if re.search(r'(?im)^\s*(?:scf|phar_defragment)\s*$',text):
             raise ValueError('An imported molecular density cannot be replaced by a new SCF')
+    expected = 'ha_residuals_only' if final else 'ha_fit'
+    actions = re.findall(r'(?im)^\s*(ha_fit|ha_residuals_only|ha_residuals_saved|fit_saved_factors)\b', text)
     if (not all(re.search(r'(?im)^\s*'+key+r'\s*$',text) for key in required)
-            or len(re.findall(r'(?im)^\s*ha_fit\b', text)) != 1
+            or [k.lower() for k in actions] != [expected]
+            or len(re.findall(r'(?im)^\s*put_minmax_residual_density\b', text)) != int(final)
             or re.search(r'(?im)^\s*(?:refine_hirshfeld_atoms|fit_hirshfeld_atoms|write_xtal23_xyz_file|process_cif_and_c23_xml)\b', text)):
-        raise ValueError('Expected the selected density and exactly one joint ha_fit')
+        raise ValueError('Expected the selected density and exactly one joint '+expected)
     def replace(key, new_name):
         nonlocal text
         pattern = r'(?im)^([ \t]*(?:' + key + r')[ \t]+)(\S+)[ \t]*$'
@@ -271,7 +275,29 @@ def _restored_crystal_source(receipt, job, cycle, inputs):
     return source
 
 
-def fit(opts, exe, step, cycle, density, remaining, *, run, crystal_receipt=None):
+def check_final(opts, run, step, cycle, reflections):
+    """Do not pay for another wavefunction if the structural handoff is invalid."""
+    if step is None or cycle is None or not 2 <= step <= int(opts['MAXCYCLE']):
+        raise ValueError('Invalid post-HAR step')
+    job = opts['JOBNAME']
+    prior = Path(f'{cycle}.tonto_cycle.{job}')
+    if prior.is_symlink() or json.loads((prior/'run.json').read_text()) != run:
+        raise ValueError('Wrong final HAR run')
+    crystal = opts['SCFCALCPROG'] == 'Crystal14'
+    info, state = _previous(prior, partial(read_cycle, opts=opts), crystal)
+    verify_convergence(prior, info)
+    if reflections is None or _digest(reflections) != info['inputs']['reflections']:
+        raise ValueError('Changed working reflection file before final SCF')
+    if (step != info['step'] or cycle != info['cycle'] or
+            (prior/f'{cycle}.{job}.fractional.cif1').read_text() != state.local_cif or
+            Path(job+'.xyz').read_text() != state.xyz(crystal=crystal)):
+        raise ValueError('Changed final geometry or cycle')
+    for dest in (f'{cycle+1}.tonto_cycle.{job}', f"{_next_density(info)}.{opts['SCFCALCPROG']}.cycle.{job}"):
+        if os.path.lexists(dest):
+            raise ValueError('Existing final cycle preserved: '+dest)
+
+
+def fit(opts, exe, step, cycle, density, remaining, *, run, crystal_receipt=None, final=False):
     if not run:
         raise ValueError('Missing HAR launch receipt')
     job = opts['JOBNAME']
@@ -291,15 +317,19 @@ def fit(opts, exe, step, cycle, density, remaining, *, run, crystal_receipt=None
         if prior.is_symlink() or json.loads((prior/'run.json').read_text()) != run:
             raise ValueError('Previous Tonto cycle belongs to another run')
         info, previous = _previous(prior, reader, crystal23)
-        if (info['converged'] or step != info['step']+1 or cycle != info['cycle']+1
+        if (info['converged'] is not final or step != info['step']+1 or cycle != info['cycle']+1
                 or density != _next_density(info)):
             raise ValueError('Unexpected HAR cycle sequence')
+    if final:
+        if previous is None or crystal_receipt is not None:
+            raise ValueError('Final residuals need a converged HAR and a new density')
+        verify_convergence(prior, info)
     folder = archive
     folder.mkdir()  # exclusive; an interrupted fit has no accepted.json
     _save(folder/'run.json', run)
     energy = _energy(Path(job+'.out')) if crystal23 else None
     gred = Path(job+'.GRED') if crystal23 else None
-    inputs, path = _stage_input(folder, job, molecular=program=='Tonto' or bool(external), cp2k=cp2k, external=external)
+    inputs, path = _stage_input(folder, job, molecular=program=='Tonto' or bool(external), cp2k=cp2k, external=external, final=final)
     if crystal_receipt is not None:
         if not crystal23 or step != 1 or density != cycle-1:
             raise ValueError('Unexpected CRYSTAL archive receipt')
@@ -326,6 +356,8 @@ def fit(opts, exe, step, cycle, density, remaining, *, run, crystal_receipt=None
     else:
         (folder/'cycle.nml').write_text(make_namelist(opts, folder/'input.cif'))
     inputs['namelist'] = _digest(folder/'cycle.nml')
+    if final:
+        inputs.update(stage_profile(prior, folder, previous))
     _save(folder/'inputs.json', dict(inputs=inputs, density_cycle=density, cycle=cycle, energy=energy))
     extra = {'save': True} if opts.get('FACTOR_MODE') == 'save' else {}
     if crystal23 and enabled(opts.get('CRYSTAL_CHECK_KRED')) != ('kred' in inputs):
@@ -349,11 +381,8 @@ def fit(opts, exe, step, cycle, density, remaining, *, run, crystal_receipt=None
     if cp2k and ((energy,inputs['density'],mokp) != _cp2k_density(original, job, density, cycle)
                  or _digest(precise) != inputs['geometry_from_input']):
         raise ValueError('Current CP2K density changed during the fit')
-    if enabled(opts.get('RESDENS')) or enabled(opts.get('SHELXL_RESIDUAL_MAP')):
-        # read_cycle fingerprints the archive. Finalize the standard map
-        # fields before that read, never during validation of a prior cycle.
-        from .residual_cif import update
-        update(folder, job)
+    if final:
+        return publish_maps(opts, folder, prior, info, inputs, cycle, density, energy)
     return _accept_fit(opts, folder, step, cycle, density, inputs, energy, previous, info if previous is not None else None)
 
 
@@ -415,13 +444,14 @@ def _accept_fit(opts, folder, step, cycle, density, inputs, energy, previous, in
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=('begin', 'complete', 'check-growth', 'fit'))
+    parser.add_argument('action', choices=('begin', 'complete', 'check-growth', 'fit', 'check-final', 'final'))
     parser.add_argument('--initial', type=Path)
     parser.add_argument('--options', type=Path, required=True)
     parser.add_argument('--tonto', required=True)
     parser.add_argument('--step', type=int)
     parser.add_argument('--cycle', type=int)
     parser.add_argument('--density', type=int)
+    parser.add_argument('--reflections', type=Path, help='Runtime reflection file, including any SHELX conversion')
     parser.add_argument('--crystal-receipt', type=Path)
     parser.add_argument('--run-json', help='Launch receipt from begin, held by the HAR shell')
     args = parser.parse_args()
@@ -440,6 +470,8 @@ def main():
                                     timeout=30, check=True)
         if 'capability: ha_adp_v2 ' not in result.stdout:
             raise ValueError('Normal ha_fit requires a Tonto build with ha_adp_v2')
+        if 'capability: ha_adp_final_v1 ' not in result.stdout:
+            raise ValueError('Final-SCF residuals need a Tonto build with ha_adp_final_v1')
         make_namelist(opts, opts['CIF'])
         # The first Tonto number isn't known until QC archive discovery.
         # Retain the binding in the shell until then, not in a second tree.
@@ -472,12 +504,16 @@ def main():
             if complete and radius:
                 check_fragment_labels(args.initial/'completion/complete.fractional.cif1', grown)
         return
+    if args.action == 'check-final':
+        check_final(opts, run, args.step, args.cycle, args.reflections)
+        return
+    final = args.action == 'final'
     if None in (args.step, args.cycle, args.density):
         raise ValueError('Need the HAR step, Tonto cycle and density number')
-    if not 1 <= args.step <= int(opts['MAXCYCLE']) or min(args.cycle, args.density) < 1:
+    if not 1 <= args.step <= int(opts['MAXCYCLE'])+int(final) or min(args.cycle, args.density) < 1:
         raise ValueError('Invalid HAR cycle bounds')
     fit(opts, exe, args.step, args.cycle, args.density, None, run=run,
-        crystal_receipt=args.crystal_receipt)
+        crystal_receipt=args.crystal_receipt, final=final)
 
 
 if __name__ == '__main__':

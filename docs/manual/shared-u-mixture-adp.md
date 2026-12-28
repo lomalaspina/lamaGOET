@@ -455,8 +455,10 @@ refines a single fraction for all targets.
 Use {ref}`F with sigma weights and optional extinction <positive-amplitudes>`
 or F² with sigma or SHELXL weights and optional extinction. Use a separate job
 folder and match the target, weights and reflection set for comparisons.
-The optional nominal FMAP 2 comparison writes both cell cubes from the
-same fit. Simultaneous wavefunction export is not supported here.
+After the last joint HAR fit, lamaGOET runs a final SCF at the fitted
+geometry and calculates the standard residual map without changing the fit.
+The optional nominal FMAP 2 comparison uses that same final wavefunction.
+Simultaneous wavefunction export is not supported here.
 
 The SCF supplies static atomic scattering factors. Tonto fits displacement
 parameters in least squares, not in the SCF. It retains atom identities,
@@ -602,8 +604,25 @@ component centres alone. The viewer combines coincident centres and shows
 their weights by marker area. **Local Gaussian ellipsoid only** shows the
 shared Gaussian centred at the mean. Neither view alone is the full PDF.
 
-Use **Open displacement cloud…** to open an explicitly identified
-`tonto.shared-u-mixture-adp` version-1 JSON artifact. The viewer checks the
+Use **Open displacement cloud…** to select the **archive CIF** from a
+joint U-mix fit or its final residual cycle. Select the atom if several
+targets are present. A version-1 Tonto U-mix CIF includes the
+[parameter and standard-uncertainty table](outputs.md#reading-the-fitted-shape-parameters-and-standard-uncertainties)
+and `_tonto_umix_matrix_*` rows. The population is reported alongside
+the logit, with $u(w)=w(1-w)u(s)$ when an ordinary logit SU exists.
+The other component has population $1-w$ and the same SU.
+
+To reconstruct the distribution, $D$ maps fractional to Cartesian
+coordinates in Å, $S$ carries asymmetric-unit vectors into the fitted
+frame, and each $R$ rotates a displacement at the fitted site. In the
+asymmetric unit, use $S^T U_{\mathrm{local}} S$ and the offsets
+$(1-w)S^T R d$ and $-w S^T R d$, with weights $w/|G|$ and $(1-w)/|G|$ for
+each site operation. Do not add the standard total U a second time.
+The table reconstructs the cloud, not the full refinement covariance or
+the wavefunction. Keep the numbered folder for an exact HAR restart.
+
+An older CIF without the extension cannot determine the distribution.
+Open its `positive.model.json` instead. The viewer checks the
 canonical component weights, target identity, site orbit, local covariance
 and total second moment. It plots the weighted positive Gaussian mixture,
 not an unweighted pair of point clouds. The equivalent ellipsoid represents

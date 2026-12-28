@@ -2588,7 +2588,7 @@ class MainWindow(QMainWindow):
         )
         display_controls.addWidget(self.follow_latest_cif, 1, 3, 1, 2)
         self.open_adp_cloud = QPushButton("Open displacement cloud…")
-        self.open_adp_cloud.setToolTip("Open a native Tonto curved.model.json artifact in a separate probability-cloud view. Does not change the loaded CIF or refinement model.")
+        self.open_adp_cloud.setToolTip("Open a Tonto displacement-model JSON or a U-mix archive CIF with its parameter table. Does not change the refinement model.")
         self.open_adp_cloud.clicked.connect(self._open_adp_cloud)
         display_controls.addWidget(self.open_adp_cloud, 1, 5)
         self.open_residual_cube = QPushButton('Open residual cube…')
@@ -6002,7 +6002,7 @@ class MainWindow(QMainWindow):
     def _open_adp_cloud(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(
             self, "Open native displacement model", str(self.options_path.parent) if hasattr(self, "options_path") else "",
-            "Tonto displacement model (*.json)", options=_dialog_options()
+            "Tonto displacement model (*.json *.cif);;U-mix archive CIF (*.cif);;Model JSON (*.json)", options=_dialog_options()
         )
         if not filename:
             return

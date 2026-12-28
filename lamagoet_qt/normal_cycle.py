@@ -235,8 +235,11 @@ def read_cycle(directory, source_cif, *, opts, crystal23=False):
         'summary','observations','geometry','covariance','local.cif','fragment.cif1','restart')]
     files += [manifest, *(path for _,path in paths), Path(source_cif)]
     files += [folder/(opts['JOBNAME']+'.archive.'+kind) for kind in ('fcf','cif')]
-    compare = enabled(opts.get('SHELXL_RESIDUAL_MAP'))
-    if compare or enabled(opts.get('RESDENS')):
+    # A saved-factor fit has no QC loop. Only that route writes in-fit
+    # maps. Current-density HAR evaluates them after the last SCF.
+    replay = opts.get('FACTOR_MODE') == 'replay'
+    compare = replay and enabled(opts.get('SHELXL_RESIDUAL_MAP'))
+    if replay and (compare or enabled(opts.get('RESDENS'))):
         files.append(folder/(opts['JOBNAME']+'.residual_density,cell.cube'))
     if compare:
         files.append(folder/(opts['JOBNAME']+'.shelxl_residual_density,cell.cube'))

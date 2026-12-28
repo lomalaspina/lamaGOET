@@ -359,10 +359,20 @@ physical motion. In an outer HAR, at least two accepted fits are needed;
 both the energy change and maximum shift/ESD must meet the chosen limits.
 
 Keep the [complete numbered cycle folder](outputs.md#finding-a-non-gaussian-adp-result).
-For the optional nominal SHELXL FMAP 2 comparison, the two cell cubes are
-computed before leaving the same fit, using its final complex factors,
-working reflection set and grid. Omitted observations are not restored.
-Do not reconstruct the maps by applying a Gaussian to the reporting CIF.
+For a full joint HAR, **converged fit** and **final residual map** are
+different steps. The last `ha_fit` changes the geometry. lamaGOET therefore
+runs the selected electronic-structure program once more at that refined
+geometry, partitions the new density, and asks Tonto for
+`ha_residuals_only`. The accepted positions, local U, displacement
+distribution, scale, extinction and λ/2 fraction are held fixed. There is
+no additional least-squares step. This final SCF does not count against
+the limit on fitting cycles.
+
+The standard map is automatic. The optional nominal SHELXL FMAP 2 map
+uses the same new complex factors, accepted observations and grid. Omitted
+reflections are not restored. A saved-factor replay is different by design:
+it evaluates the supplied density without an SCF. Do not reconstruct the
+maps by applying a Gaussian to the reporting CIF.
 
 ## Preparing a meaningful fragment
 

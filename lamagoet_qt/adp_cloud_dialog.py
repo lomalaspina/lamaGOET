@@ -33,7 +33,7 @@ class AdpCloudDialog(QDialog):
         self.setWindowTitle("Multi-harmonic angular ADP - probability cloud")
         self.resize(900, 760)
         self.model_files = model_paths(path)
-        self.model = CloudModel.read(self.model_files[0][1])
+        self.model = CloudModel.read(self.model_files[0][1], self.model_files[0][0])
         self._model_title()
         if self.model.data['target_label'] != self.model_files[0][0]:
             raise ValueError("Joint manifest and model atom identities disagree")
@@ -130,7 +130,7 @@ class AdpCloudDialog(QDialog):
     def _target_changed(self, index):
         try:
             label, path = self.model_files[index]
-            model = CloudModel.read(path)
+            model = CloudModel.read(path, label)
             if model.data['target_label'] != label:
                 raise ValueError("Joint manifest and model atom identities disagree")
             self.model = model

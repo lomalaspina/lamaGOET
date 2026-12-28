@@ -45,7 +45,9 @@ shared-phase model. The file name identifies the
 model family, not another refinement. Keep the whole cycle folder:
 the display CIF contains total U, not the local U needed for continuation.
 
-Check `status converged` in `ha_adp.summary` for the **structural fit**.
+Check `status converged` or `status constrained_converged` in `ha_adp.summary`
+for the **structural fit**. For constrained fits read the uncertainty
+qualification; directions excluded by the boundary have no ordinary ESD.
 `accepted.json` records the input hashes, source density number, energy
 and cycle status. Only the final converged HAR cycle has a matching
 `converged.json`. An interrupted folder is not proof of success.
@@ -59,8 +61,33 @@ See `process.log` and `stdout` if the step failed.
   geometry: use the molecular fragment (`ha_adp.fragment.cif1`) or the
   periodic asymmetric unit (`ha_adp.local.cif`) as appropriate. The runner
   prepares the next input automatically. Do not interchange these files.
-* When requested, `JOBNAME.residual_density,cell.cube` and the comparison
-  `JOBNAME.shelxl_residual_density,cell.cube` are in the same folder.
+* For full HAR the **next** numbered folder holds `residuals.json`,
+  `JOBNAME.residual_density,cell.cube` and, when requested, the comparison
+  `JOBNAME.shelxl_residual_density,cell.cube`. These use the final SCF.
+
+#### Reading the fitted shape parameters and standard uncertainties
+
+In an archive CIF produced by a joint `ha_fit`, search for
+`_tonto_adp_parameter_label`. Each row is keyed by the asymmetric-unit
+label and parameter name. Read `_value` and `_su` side by side, in the
+units in `_unit`. For example, a separation of 0.100 Å and an SU of
+0.004 Å would usually be printed as 0.100(4) Å. Separate columns preserve
+the full precision. These are Tonto extension fields. General CIF readers
+can continue to use the conventional total U tensor.
+
+* `local` reports the shared local Gaussian tensor in Å². The six entries
+  need not be independent. A component fixed by symmetry has role
+  `constrained` and SU `.`.
+* `shape` reports the fitted components: angular coefficients and angles
+  (and log length for a free radius), Lissajous amplitudes, relative phases
+  and rotations, independent-axis amplitudes, enabled overtones and
+  rotations, or U-mix separations and logit. The Cartesian frame is that
+  of the unique fragment representative. Winding numbers are fixed inputs.
+* `derived` gives quantities such as the population or mean length. These
+  do not add parameters. `?` denotes an unavailable uncertainty, including
+  an excluded shape direction at a boundary. When
+  `_tonto_adp_uncertainty` is `tangent_only`, the other SUs are conditional
+  on the active constraints, not confidence intervals away from them.
 
 Standalone model fits default to `1.tonto_cycle.JOBNAME`. Check
 `run.json` and the model summary for their status. Saved-factor replay
@@ -303,12 +330,18 @@ in joint ADP cycles and saved-factor replay. Geometry-only files and earlier
 cycles are not rewritten. The optional nominal FMAP 2 map is a separate
 comparison and never supplies these CIF values.
 
-For native molecular Tonto HAR, lamaGOET sets the grid before the final
-map and requests the optional comparison in the same Tonto process, while
-the fitted factors and molecular orbitals are still available. Both maps
-belong to that fit's cycle. An IAM-only run also uses its own reported
-unit-cell values when present. No extra SCF is needed for this CIF update.
-The update is performed by lamaGOET, not when starting Tonto directly.
+For full joint HAR with non-Gaussian ADPs, keep **both** numbered Tonto
+folders. The last fit contains `converged.json`, the restart, model and
+uncertainties. The next folder contains `residuals.json`, linking back to
+that fit, and the FCF and cell cube(s) from a fresh SCF at the fitted
+geometry. It also contains a copy of the fitted archive CIF with the
+standard map statistics. No parameters are refitted. A fit receipt alone
+does not establish successful completion of the final SCF or map.
+
+For ordinary native molecular Tonto HAR the optional comparison is requested
+in the same Tonto process as the standard map. An IAM-only run uses its own
+reported unit-cell values when present. The CIF update itself is performed
+by lamaGOET and requires no further SCF.
 
 `JOBNAME.lst` records the standard residual-density maximum, minimum, and
 r.m.s.; `JOBNAME.residual_density,cell.cube` is the spatial field. If

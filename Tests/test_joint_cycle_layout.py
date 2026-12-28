@@ -110,6 +110,84 @@ class JointCycleLayout(unittest.TestCase):
                     self.fit(2)
                 os.chdir('..')
 
+    def test_final_preflight_and_reuse_offset(self):
+        self.opts.update(MAXCYCLE='2', RESDENS='false', SHELXL_RESIDUAL_MAP='false')
+        self.assertFalse(self.fit(1))
+        Path('source.cif').write_text('local')
+        self.assertTrue(self.fit(2))
+        prior = Path('9.tonto_cycle.test')
+        def check():
+            job.check_final(self.opts, self.run_info, 2, 9, Path('obs'))
+        check()
+        for file in (Path('obs'), Path('test.xyz'), prior/'converged.json',
+                     prior/'9.test.fractional.cif1', prior/'ha_adp.restart'):
+            with self.subTest(file=file):
+                before = file.read_bytes()
+                file.write_bytes(before+b'changed')
+                with self.assertRaises(ValueError):
+                    check()
+                file.write_bytes(before)
+        Path('9.Crystal14.cycle.test').mkdir()
+        with self.assertRaisesRegex(ValueError, 'preserved'):
+            check()
+        # The last fit was 9 against density 8. The new SCF is 9 and Tonto 10.
+        for density in (8, 10):
+            with self.assertRaisesRegex(ValueError, 'cycle sequence'):
+                job.fit(self.opts,'tonto',3,10,density,None,run=self.run_info,final=True)
+        self.assertFalse(Path('10.tonto_cycle.test').exists())
+        self.assertEqual(self.native.call_count, 2)
+
+    def test_fixed_final_uses_new_gred_without_a_fit(self):
+        def simulate(folder, exe, remaining, density, option):
+            if folder.name != '10.tonto_cycle.test':
+                self.stub(folder, exe, remaining, density, option)
+                (folder/'ha_adp.observations').write_text('# h k l obs sig\n1 0 0 1 1\n0 1 0 1 1\n')
+                (folder/'ha_adp.summary').write_text(
+                    'family mixture\ntarget f2\ncertificate 0 0 0 0.25\nshape 1 2 3 4\n'
+                    'intensity_scale 1.15\nstatus converged\n')
+                (folder/'test.archive.cif').write_text('data_test\n_refine_ls_number_reflns 2\n')
+                return
+            self.assertEqual(density.read_text(), 'third density')
+            self.assertIn('ha_residuals_only', (folder/'stdin').read_text())
+            self.assertNotIn('ha_fit', (folder/'stdin').read_text())
+            self.assertEqual((folder/'cycle.nml').read_text(),'simulated restart')
+            self.assertEqual((folder/'accepted.profile').read_text().splitlines()[1:], ['2 f2 T F F','1.15 0 0'])
+            (folder/'ha_adp.map_summary').write_text(
+                'status evaluated_without_refinement\nfamily mixture\ntarget f2\nshape 1 2 3 4\n'
+                'intensity_scale 1.15\nextinction_factor 0\nlambda_half_fraction 0\n')
+            (folder/'ha_adp.map_factors').write_text('1 0 0 0 1 1\n0 1 0 0 1 1\n')
+            (folder/'test.residual_density,cell.cube').write_text('new cube')
+            (folder/'test.archive.fcf').write_text('new factors')
+            (folder/'stdout').write_text(
+                'Unit cell residual density:\nMaximum ... 1\nMinimum ... -1\nRMS ... 0.1\n'
+                'Wall-clock time taken for job "test" is , 30 seconds.\n')
+
+        def state(folder, source, crystal23, *, opts):
+            result = self.state(folder,source,crystal23,opts=opts)
+            for name in ('ha_adp.summary','test.archive.cif'):
+                result.provenance['sha256'][name] = job._digest(folder/name)
+            return result
+
+        self.native.side_effect = simulate
+        self.opts.update(MAXCYCLE='2', RESDENS='false', SHELXL_RESIDUAL_MAP='false')
+        with patch.object(job, 'read_cycle', side_effect=state):
+            self.assertFalse(self.fit(1))
+            Path('source.cif').write_text('local')
+            self.assertTrue(self.fit(2))
+            job.check_final(self.opts, self.run_info, 2, 9, Path('obs'))
+            Path('test.GRED').write_text('third density')
+            Path('stdin').write_text(Path('stdin').read_text().replace(
+                'ha_fit','ha_residuals_only\nput_minmax_residual_density'))
+            self.assertTrue(job.fit(self.opts,'tonto',3,10,9,None,run=self.run_info,final=True))
+        folder = Path('10.tonto_cycle.test')
+        record = json.loads((folder/'residuals.json').read_text())
+        self.assertEqual((record['fit_cycle'],record['density_cycle'],record['cycle']), (9,9,10))
+        self.assertEqual(record['inputs']['density'], job._digest(Path('test.GRED')))
+        self.assertEqual((folder/'10.test.archive.fcf').read_text(),'new factors')
+        self.assertIn('_refine_diff_density_min', (folder/'10.test.archive.cif').read_text())
+        self.assertNotIn('_refine_diff_density_min', Path('9.tonto_cycle.test/test.archive.cif').read_text())
+        self.assertFalse((folder/'accepted.json').exists())
+
     def test_older_verified_crystal_density_not_renumbered(self):
         base = Path.cwd()/'.lamagoet_qc_reuse'/'8.tonto_cycle.test.attempt-1'
         base.mkdir(parents=True)

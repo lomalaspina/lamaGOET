@@ -4465,7 +4465,7 @@ SCF_BLOCK_NOT_TONTO(){
                                 if [[ "$SCFCALCPROG" == "Crystal14" || "$SCFCALCPROG" == "CP2K" || "$SCFCALCPROG" == "Tonto" ]]; then
                                         echo "   phar_defragment" >> stdin
                                 fi
-			        echo "   ha_fit" >> stdin
+			        echo "   ${_ha_keyword:-ha_fit}" >> stdin
         			echo "" >> stdin
 	        	fi
                 fi
@@ -4496,7 +4496,7 @@ SCF_BLOCK_NOT_TONTO(){
                                 if [[ "$SCFCALCPROG" == "Crystal14" || "$SCFCALCPROG" == "CP2K" || "$SCFCALCPROG" == "Tonto" ]]; then
                                         echo "   phar_defragment" >> stdin
                                 fi
-			        echo "   ha_fit" >> stdin
+			        echo "   ${_ha_keyword:-ha_fit}" >> stdin
         			echo "" >> stdin
                         else
                                 echo "   put_cif" >> stdin
@@ -4633,7 +4633,7 @@ SCF_BLOCK_REST_TONTO(){
 	if [[ "$XCWONLY" != "true" && "$PLOT_TONTO" == "false" && "$POWDER_HAR" != "true" ]]; then
 		echo "   ! Make Hirshfeld structure factors" >> stdin
 		if [[ "${_joint_positive_har:-false}" == true ]]; then
-			echo "   ha_fit" >> stdin
+			echo "   ${_ha_keyword:-ha_fit}" >> stdin
 		else
 			RESIDUAL_DENSITY_GRID
 			echo "   refine_hirshfeld_atoms" >> stdin
@@ -4660,6 +4660,11 @@ REPORT_TONTO_HAR_CYCLE(){
 
 SCF_TO_TONTO(){
 	local _native_map=false
+	local _joint_action=fit _ha_keyword=ha_fit
+	if [[ "${_joint_positive_har:-false}" == true && "${_joint_final:-0}" == 1 ]]; then
+		_joint_action=final
+		_ha_keyword=ha_residuals_only
+	fi
 	TONTO_HEADER
 	if [ "$SCFCALCPROG" = "elmodb" ]; then
 		READ_ELMO_FCHK
@@ -4747,7 +4752,7 @@ SCF_TO_TONTO(){
 		if [[ "${_joint_positive_har:-false}" == true && "$SCFCALCPROG" == Crystal14 ]]; then
 			# One joint structural refinement, never a harmonic pre-fit.
 			echo "   phar_defragment" >> stdin
-			echo "   ha_fit" >> stdin
+			echo "   ${_ha_keyword:-ha_fit}" >> stdin
 		elif [[ "$SCFCALCPROG" != "Tonto" && "$SCFCALCPROG" != "CP2K" ]]; then
         	    SCF_BLOCK_NOT_TONTO
         	elif [ "$SCFCALCPROG" = "CP2K" ]; then
@@ -4758,7 +4763,7 @@ SCF_TO_TONTO(){
                     # and refined geometry. This runs on every cycle; atomic form
                     # factors are never reused across HAR cycles.
                     echo "   phar_defragment" >> stdin
-                    echo "   ha_fit" >> stdin
+                    echo "   ${_ha_keyword:-ha_fit}" >> stdin
                     if [[ "${_joint_positive_har:-false}" != true ]]; then
                         echo "   write_xtal23_xyz_file" >> stdin
                     fi
@@ -4778,10 +4783,8 @@ SCF_TO_TONTO(){
 			_lamagoet_native_map_request || exit 1
 		fi
        	fi
-	if [[ "${_joint_positive_har:-false}" == true &&
-	      ( "${RESDENS:-false}" == true || "${SHELXL_RESIDUAL_MAP:-false}" == true ) ]]; then
-		# Use THIS fit's final model-aware factors and working reflections,
-		# before leaving Tonto. Never reconstruct these maps from a total-U CIF.
+	if [[ "$_joint_action" == final ]]; then
+		# New SCF on the accepted geometry. Stage ha_residuals_only, not a fit.
 		RESIDUAL_DENSITY_GRID
 		echo '   put_minmax_residual_density' >> stdin
 		APPEND_SHELXL_RESIDUAL_MAP >> stdin
@@ -4806,7 +4809,7 @@ SCF_TO_TONTO(){
 		elif [[ "$_joint_step" == 1 && -n "${LAMAGOET_MOLECULAR_SOURCE_CYCLE:-}" ]]; then
 			source_cycle=$LAMAGOET_MOLECULAR_SOURCE_CYCLE
 		fi
-		_lamagoet_joint_har fit --run-json "$_joint_run" --step "$_joint_step" --cycle "$J" --density "$source_cycle" "${archive_args[@]}"
+		_lamagoet_joint_har "$_joint_action" --run-json "$_joint_run" --step "$_joint_step" --cycle "$J" --density "$source_cycle" "${archive_args[@]}"
 		return $?
 	fi
         if [[ "$NUMPROCTONTO" != "1" ]]; then
@@ -7892,8 +7895,8 @@ if [[ -n "${QC_REUSE_DIRECTORY:-}" ]]; then
 fi
 _joint_positive_har=false
 _lamagoet_joint_cycles() {
-    local _joint_step folder
-    for (( _joint_step=1; _joint_step<=MAXCYCLE; _joint_step++ )); do
+    local _joint_step folder _joint_final=0 result
+    for (( _joint_step=1; _joint_step<=MAXCYCLE+_joint_final; _joint_step++ )); do
         case "$SCFCALCPROG" in
             CP2K) TONTO_TO_CP2K || return 1 ;;
             Crystal14) TONTO_TO_CRYSTAL || return 1 ;;
@@ -7912,6 +7915,16 @@ _lamagoet_joint_cycles() {
             *) echo "ERROR: No joint ha_fit density adapter for $SCFCALCPROG" >&2; return 1 ;;
         esac
         SCF_TO_TONTO || return 1
+        if (( _joint_final )); then
+            result="$J.tonto_cycle.$JOBNAME"
+            [[ -s "$result/residuals.json" ]] || return 1
+            _lamagoet_list_result "$JOBNAME" "$result/stdout" --map required || return 1
+            if [[ "$SCFCALCPROG" == Crystal14 ]]; then
+                _lamagoet_finish_crystal_density || return 1
+            fi
+            echo "Joint HAR complete. Final SCF and residuals only: $result" | tee -a "$JOBNAME.lst"
+            return 0
+        fi
         folder="$J.tonto_cycle.$JOBNAME"
         if [[ ! -s "$folder/accepted.json" ]]; then
             echo "ERROR: No accepted Tonto result in $folder; stopping HAR." >&2
@@ -7919,12 +7932,13 @@ _lamagoet_joint_cycles() {
         fi
         if [[ -e "$folder/converged.json" ]]; then
             cmp -s "$folder/converged.json" "$folder/accepted.json" || return 1
-            _lamagoet_list_result "$JOBNAME" "$folder/stdout" --fit --cycle "$J" --joint --map optional || return 1
-            if [[ "$SCFCALCPROG" == Crystal14 ]]; then
-                _lamagoet_finish_crystal_density || return 1
-            fi
-            echo "Joint normal HAR converged. Model-aware FCF, CIF and clouds: $folder" | tee -a "$JOBNAME.lst"
-            return 0
+            _lamagoet_list_result "$JOBNAME" "$folder/stdout" --fit --cycle "$J" --joint || return 1
+            # As in ordinary HAR the standard final map is unconditional;
+            # RESDENS belongs to separate plot requests, not this last SCF.
+            _lamagoet_joint_har check-final --run-json "$_joint_run" --step "$_joint_step" \
+                --cycle "$J" --reflections "$HKL" || return 1
+            echo "HAR fit converged in $folder. Starting final SCF at fitted geometry for residuals only." | tee -a "$JOBNAME.lst"
+            _joint_final=1
         fi
     done
     echo "ERROR: Joint normal HAR did not converge within $MAXCYCLE cycles." | tee -a "$JOBNAME.lst" >&2
